@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superior MI</title><link rel="stylesheet" href="popup.css"></head>
+<body><header><div class="brand"><span class="mark">MI</span><div><strong>Superior MI</strong><small>Connected workspace</small></div></div><span class="version" id="version"></span></header>
+<main><div class="label">QUICK OVERVIEW</div><button class="connection" data-view="connections"><span class="network" aria-hidden="true"><svg viewBox="0 0 62 45"><path d="M30 22L9 8M30 22L54 8M30 22L54 37M30 22L9 37" stroke="#667b98" stroke-width="1.5"/><circle cx="30" cy="22" r="8" fill="#6299ed"/><g fill="#283d57" stroke="#829cbd"><circle cx="9" cy="8" r="5"/><circle cx="54" cy="8" r="5"/><circle cx="54" cy="37" r="5"/><circle cx="9" cy="37" r="5"/></g></svg></span><span class="summary"><strong>Bridge</strong><small id="bridge-status">Loading status…</small></span><span aria-hidden="true">›</span></button>
+<div class="quick-grid"><button data-view="modules"><strong>Modules</strong><small id="module-count">Loading…</small></button><button data-view="activity"><strong>Activity</strong><small id="activity-count">Loading…</small></button></div>
+<div class="label">APPLICATIONS</div><div id="apps" class="apps"></div><p id="error" role="alert"></p>
+<button class="primary" data-view="home">Open workspace <span aria-hidden="true">↗</span></button></main>
+<footer><span>Local-first · No telemetry</span><button data-view="updates">Updates</button></footer><script type="module" src="popup.js"></script></body></html>

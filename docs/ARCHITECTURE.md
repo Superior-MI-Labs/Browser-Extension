@@ -13,3 +13,6 @@ Internal version 1 request: {version:1,id,target,capability,input}. The only cal
 
 ## Distribution
 Manifest is the authoritative version. CI generates a ZIP, SHA-256, and release metadata from it. Public Pages preview is static; no credentials or private data. Development installs are manual; a later Web Store release uses Chrome-managed updates.
+
+## UI surfaces
+The toolbar popup is a compact status and navigation surface. The full workspace is a normal extension tab. Both read the same worker-owned state and shared application catalog. Side panels are intentionally not supported.

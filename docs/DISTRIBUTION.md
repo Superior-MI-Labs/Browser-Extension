@@ -5,3 +5,5 @@ Pages publishes a development ZIP and release.json generated from the packaged m
 For updates, open the workspace and choose Check for updates. Approve access to the release metadata host when prompted. The check compares the installed manifest version with public metadata; it sends no browsing content. If newer, download the ZIP, extract into the existing directory and click Reload on the extensions page. Preserve the directory and browser profile to retain extension identity and settings; do not uninstall first. Keep a backup of the previous directory. The SHA-256 on Pages can be used to verify package integrity, not as independent publisher authentication.
 
 No executable updates are downloaded or executed by the extension. Chrome Web Store publishing and its native update channel are future work. No self-hosted CRX signing keys or store listing are configured.
+
+The toolbar icon opens a compact popup. Open workspace launches a normal browser tab. No side panel is used or required.

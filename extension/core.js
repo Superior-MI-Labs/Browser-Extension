@@ -42,3 +42,14 @@ export function validateRelease(r){
  if(!r||r.schema!==1||r.package!=="superior-mi-extension.zip"||typeof r.sha256!=="string"||!/^[0-9a-f]{64}$/.test(r.sha256))throw Error("Invalid release metadata");
  compareVersions(r.version,r.version);return r;
 }
+
+export const APPLICATIONS=Object.freeze([
+ {name:"Atlas",url:"https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/"},
+ {name:"Atlas Worlds",url:"https://superior-mi-labs.github.io/Atlas-Worlds/"},
+ {name:"Studio",url:"https://github.com/Superior-MI-Labs/Superior-MI-Studio"},
+ {name:"All projects",url:"https://github.com/Superior-MI-Labs"}
+]);
+export function workspaceView(hash){
+ const v=String(hash??"").replace(/^#/,"");
+ return ["home","connections","modules","activity","updates"].includes(v)?v:"home";
+}
