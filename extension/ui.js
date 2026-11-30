@@ -225,17 +225,23 @@ function renderShield(){
  $("shield-error").textContent=shield?.error??"";
  $("shield-toggle").textContent=c.enabled?"Disable Shield":"Enable Shield";$("shield-toggle").disabled=!installed||!shield;
  $("shield-starter").checked=c.starter;$("shield-starter").disabled=!installed||!shield;
- for(const id of ["shield-domain-form","shield-exception-form"])$(id).querySelector("button").disabled=!installed||!shield;
+ for(const id of ["shield-domain-form","shield-exception-form","shield-import-form"])$(id).querySelector("button").disabled=!installed||!shield;
  $("shield-starter-list").replaceChildren(...STARTER_DOMAINS.map(d=>el("span",d)));
  for(const [id,values,op] of [["shield-domains",c.domains,"removeDomain"],["shield-exceptions",c.exceptions,"removeException"]]){
-  const target=$(id);target.replaceChildren();if(!values.length)target.append(el("p","No entries."));
-  for(const d of values){const row=el("div",undefined,"item");row.append(el("span",d),action("Remove",()=>shieldCommand("shield.configure",{action:op,value:d})));target.append(row);}
+  const target=$(id);target.replaceChildren();
+  const filtered=id==="shield-domains"?values.filter(d=>d.includes($("shield-domain-search").value.trim().toLowerCase())):values;
+  const visible=filtered.slice(0,100);
+  if(id==="shield-domains")$("shield-domain-visible").textContent=visible.length+" shown · "+filtered.length+" matching · "+values.length+" total"+(filtered.length>visible.length?" (refine your search)":"");
+  if(!visible.length)target.append(el("p","No entries."));
+  for(const d of visible){const row=el("div",undefined,"item");row.append(el("span",d),action("Remove",()=>shieldCommand("shield.configure",{action:op,value:d})));target.append(row);}
  }
 }
 async function shieldCommand(type,operation){
  const seq=++shieldSeq,out=await chrome.runtime.sendMessage({type,operation});if(out.error)throw Error(out.error);
  if(seq!==shieldSeq)return;shield=out.shield;render();
 }
+$("shield-domain-search").addEventListener("input",renderShield);
+$("shield-import-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await shieldCommand("shield.configure",{action:"importDomains",value:$("shield-import").value});$("shield-import-form").reset();});});
 $("shield-toggle").addEventListener("click",()=>safe(()=>shieldCommand("shield.configure",{action:"enabled",value:!shield?.enabled})));
 $("shield-starter").addEventListener("change",()=>safe(async()=>{try{await shieldCommand("shield.configure",{action:"starter",value:$("shield-starter").checked});}finally{renderShield();}}));
 for(const [form,field,actionName] of [["shield-domain-form","shield-domain","addDomain"],["shield-exception-form","shield-exception","addException"]]){

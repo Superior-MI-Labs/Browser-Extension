@@ -43,3 +43,5 @@ Local file access v0.4.6 is limited to exact paths granted from the local CLI. N
 The fixed development manifest key is public and does not prove publisher authenticity or remote device possession. Optional identity permission is confined to the separate companion, never the main extension. No credential storage or live OAuth requests. The local callback check grants no local or remote access.
 
 Companion preflight pins configured WorkOS authorization/token endpoints to the exact issuer, rejects unexpected callback parameters and offline refresh scope, and invalidates the one-time transaction on every callback outcome. No tokens fetched or stored. Stable development ID remains a public identifier, not a device credential.
+
+Shield v0.4.9 keeps custom domain imports local, validates complete imports before updating rules, detects unexpected owned-rule priority/conditions, and preserves site exceptions. This is not an EasyList parser or comprehensive ad blocker.
