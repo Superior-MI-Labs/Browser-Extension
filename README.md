@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.0 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.1 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -46,3 +46,5 @@ Gateway text frame validation and independent companion deadlines hardened. No p
 
 ## Browser Tools
 Open the toolbar on an ordinary web page and select Browser Tools. Inspect its title and origin, or select non-editable page text before opening the toolbar and choose Read selected text. No automatic collection, storage or external AI access. Uses `activeTab` and `scripting` permissions, not broad website host access.
+
+Open Command Center for searchable local commands, the live capability explorer and metadata-only diagnostics. See [release roadmap](docs/ROADMAP.md). No shell or remote executor.
