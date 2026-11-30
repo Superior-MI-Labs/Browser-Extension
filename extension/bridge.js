@@ -8,7 +8,10 @@ const textSchema=Object.freeze({type:"object",properties:{text:{type:"string",ma
 const statsSchema=Object.freeze({type:"object",properties:{characters:{type:"integer",minimum:0,maximum:1000},words:{type:"integer",minimum:0,maximum:1000}},required:["characters","words"]});
 const textResult=value=>record(value)&&boundedText(value.text)?{text:value.text}:null;
 const statsResult=value=>record(value)&&count(value.characters)&&count(value.words)&&value.words<=value.characters?{characters:value.characters,words:value.words}:null;
+export const AI_ENDPOINT="provider-ollama",AI_CAPABILITY="ai.generate";
+const aiOutput=value=>record(value)&&typeof value.text==="string"&&value.text.trim()&&value.text.length<=8000?{text:value.text}:null;
 const contracts=Object.freeze({
+ [AI_CAPABILITY]:Object.freeze({id:AI_CAPABILITY,name:"Generate isolated AI reply",input:textSchema,output:{type:"object",properties:{text:{type:"string",maxLength:8000}},required:["text"]},validateOutput:aiOutput}),
  echo:Object.freeze({id:"echo",name:"Echo text",input:textSchema,output:textSchema,validateOutput:textResult}),
  uppercase:Object.freeze({id:"uppercase",name:"Uppercase text",input:textSchema,output:textSchema,validateOutput:textResult}),
  "text.stats":Object.freeze({id:"text.stats",name:"Text statistics",input:textSchema,output:statsSchema,validateOutput:statsResult})
@@ -44,7 +47,7 @@ export class Registry{
  emit(){this.changed();}
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
-  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
+  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
  }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({source,target,capability})=>({source,target,capability})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
@@ -55,11 +58,17 @@ export class Registry{
   const group=this.catalog.get(a.id)?.group;
   if(group!==this.catalog.get(b.id)?.group)return false;
   if(group==="lab")return true;
-  return group==="adapters"&&this.links.has(this.linkKey(a.id,b.id));
+  return group==="adapters"&&this.catalog.get(a.id)?.kind==="adapter"&&this.links.has(this.linkKey(a.id,b.id));
+ }
+ registerProvider(model,transport){
+  if(!this.enabled||this.peers.has(AI_ENDPOINT)||typeof model!=="string"||!model||model.length>200)throw Error("AI endpoint unavailable or already enabled");
+  const e={id:AI_ENDPOINT,name:"Ollama AI",kind:"provider",group:"adapters",model,capability:AI_CAPABILITY,allowed:[AI_CAPABILITY]};
+  const peer={id:e.id,connection:this.uuid(),approved:true,described:true,declared:[AI_CAPABILITY],grants:[AI_CAPABILITY],recent:[],send:transport.send,close:transport.close};
+  this.catalog.set(e.id,e);this.peers.set(e.id,peer);this.broadcast();return peer;
  }
  setLink(from,fromConnection,to,toConnection,on){
   const a=this.peers.get(from),b=this.peers.get(to);
-  if(typeof on!=="boolean"||!this.enabled||!a?.approved||!b?.approved||a===b||a.connection!==fromConnection||b.connection!==toConnection||this.catalog.get(from)?.group!=="adapters"||this.catalog.get(to)?.group!=="adapters")throw Error("Select two approved, current adapter connections");
+  if(typeof on!=="boolean"||!this.enabled||!a?.approved||!b?.approved||a===b||a.connection!==fromConnection||b.connection!==toConnection||this.catalog.get(from)?.group!=="adapters"||this.catalog.get(to)?.group!=="adapters"||(this.catalog.get(from)?.kind!=="adapter"&&this.catalog.get(to)?.kind!=="adapter"))throw Error("Select two approved, current endpoint connections");
   const key=this.linkKey(from,to);
   if(on)this.links.set(key,{from,to});else{
    this.links.delete(key);
@@ -79,7 +88,7 @@ export class Registry{
   return identifySender(sender);
  }
  register(id,transport){
-  if(!this.enabled||!this.catalog.has(id)||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
+  if(!this.enabled||!this.catalog.has(id)||this.catalog.get(id).kind==="provider"||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
   const peer={id,send:transport.send,close:transport.close,connection:this.uuid(),approved:false,described:false,declared:this.catalog.get(id).kind==="lab"?[this.catalog.get(id).capability]:[],grants:[],recent:[]};
   peer.approvalTimer=setTimeout(()=>{if(!peer.approved)this.disconnect(peer);},60000);peer.approvalTimer?.unref?.();
   this.peers.set(id,peer);this.broadcast();
@@ -100,7 +109,7 @@ export class Registry{
   this.peers.delete(peer.id);clearTimeout(peer.approvalTimer);
   for(const [key,link] of this.links)if(link.from===peer.id||link.to===peer.id)this.links.delete(key);
   for(const p of [...this.pending.values()])if(p.source===peer.id||p.target===peer.id)this.finish(p,"disconnected",null);
-  try{peer.close();}catch{}this.broadcast();
+  try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider")this.catalog.delete(peer.id);this.broadcast();
  }
  finish(p,status,output){
   if(this.pending.get(p.route)!==p)return;
@@ -118,11 +127,11 @@ export class Registry{
   if(!peer.approved)throw Error("Connection not authorized");
   if(m.type==="call"){
    const target=this.peers.get(m.target),input=textResult(m.input);
-   if(!validId(m.id)||!this.canRoute(peer,target)||!target.grants.includes(m.capability)||!input)throw Error("Invalid or unauthorized request");
+   if(!validId(m.id)||!this.canRoute(peer,target)||!target.grants.includes(m.capability)||!input||(m.capability===AI_CAPABILITY&&!input.text.trim()))throw Error("Invalid or unauthorized request");
    if([...this.pending.values()].some(p=>p.source===peer.id&&p.id===m.id)||this.pending.size>=8)throw Error("Duplicate request or relay busy");
    const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);
    const p={route:this.uuid(),source:peer.id,target:target.id,id:m.id,capability:m.capability};
-   p.timer=setTimeout(()=>this.finish(p,"timeout",null),this.timeout);this.pending.set(p.route,p);
+   p.timer=setTimeout(()=>this.finish(p,"timeout",null),m.capability===AI_CAPABILITY?125000:this.timeout);this.pending.set(p.route,p);
    if(!this.send(target,{type:"invoke",version:PROTOCOL,route:p.route,source:peer.id,capability:p.capability,input}))this.finish(p,"disconnected",null);
    else this.emit();
   }else if(m.type==="resolve"){

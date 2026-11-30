@@ -13,7 +13,8 @@
 0.3.0: Ollama provider, user-operated toolbar chat, model discovery, session context, cancellation and loopback permission.
 0.3.1: fix toolbar scrolling and qualify compact viewport reachability.
 0.3.2: Ollama streaming, bounded request lifecycle and cancellation regression tests.
-0.3.x: provider reliability, explicitly authorized application-to-AI routing, Nexus integration and hosted-provider gateway.
+0.3.3: explicitly linked extension-adapter-to-Ollama routing, isolated prompts and provider lifecycle qualification.
+0.3.x: independent web application authentication, Nexus integration and hosted-provider gateway.
 0.4: expand Shield with properly licensed filter lists, richer controls and optional privacy inspection; assess cosmetic filtering separately.
 0.5: browser tools with opt-in per-site grants and visible activity.
 Later: optional native messaging companion and structured local project tools; developer command palette, workspace snapshots, workflow composition, MCP adapter.

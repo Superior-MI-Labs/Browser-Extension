@@ -67,7 +67,7 @@ function renderChat(){
 }
 async function chatCommand(type,extra={}){
  const seq=++chatSeq,out=await chrome.runtime.sendMessage({type,...extra});if(out.error)throw Error(out.error);
- if(seq!==chatSeq)return;const changed=!chat||chat.granted!==out.chat.granted||chat.model!==out.chat.model;chat=out.chat;if(changed)render();else renderChat();
+ if(seq!==chatSeq)return;const changed=!chat||chat.granted!==out.chat.granted||chat.model!==out.chat.model;chat=out.chat;if(changed){render();if(lab)renderLinks();}else renderChat();
 }
 $("chat-connect").addEventListener("click",()=>safe(async()=>{
  const granted=await chrome.permissions.request({origins:[OLLAMA_ORIGIN]});
@@ -128,7 +128,7 @@ function renderGraph(){
  }
  $("graph").replaceChildren(svg);
  const n=nodes.find(n=>n.id===selected);$("inspector-title").textContent=n.name;
- $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · "+(n.kind==="adapter"?"registered adapter":"demo endpoint");
+ $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · "+(n.kind==="adapter"?"registered adapter":n.kind==="provider"?"AI provider · "+n.model:"demo endpoint");
  $("node-controls").replaceChildren();
  if(n.id==="bridge"||n.id==="echo")$("node-controls").append(action(online?"Disable relay":"Enable relay",()=>request({type:"toggle",module:"bridge",enabled:!online})));
  else if(n.status!=="offline"){if(n.status==="pending")renderApproval($("node-controls"),n);else $("node-controls").append(action("Disconnect",()=>labCommand("lab.revoke",n)));}
@@ -162,6 +162,7 @@ function renderLab(){
  for(const e of lab.endpoints){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
   if(e.kind==="adapter")info.append(el("p",e.extensionId));
+  if(e.kind==="provider")info.append(el("p","Model: "+e.model+" · isolated prompts only"));
   if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
   if(e.kind==="adapter")row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
   $("lab-endpoints").append(row);
@@ -171,7 +172,10 @@ function renderLab(){
  renderLinks();
 }
 function renderLinks(){
- const peers=lab.endpoints.filter(e=>e.kind==="adapter"&&e.status==="connected");
+ const peers=lab.endpoints.filter(e=>["adapter","provider"].includes(e.kind)&&e.status==="connected");
+ const provider=peers.find(e=>e.kind==="provider");
+ $("ai-endpoint-status").textContent=provider?"Exposed: "+provider.model:chat?.granted&&chat?.model?"Selected: "+chat.model+" · not exposed":"Select a model in AI Chat Bridge first.";
+ $("ai-endpoint-enable").disabled=!!provider||!lab.enabled||!chat?.granted||!chat?.model;
  for(const id of ["link-from","link-to"]){
   const select=$(id),before=select.value;select.replaceChildren();
   for(const e of peers){const option=el("option",e.name);option.value=e.id;select.append(option);}
@@ -182,13 +186,14 @@ function renderLinks(){
  $("link-list").replaceChildren();
  for(const link of lab.links??[]){
   const a=peers.find(e=>e.id===link.from),b=peers.find(e=>e.id===link.to);if(!a||!b)continue;
-  const row=el("div",undefined,"item");row.append(el("span",a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
+  const row=el("div",undefined,"item");row.append(el("span",a.kind==="provider"?b.name+" → "+a.name:b.kind==="provider"?a.name+" → "+b.name:a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
  }
 }
 function setLink(a,b,enabled){
  if(!a||!b||a===b)throw Error("Choose two different approved adapters");
  return labCommand("lab.link",{},undefined,{from:a.id,to:b.id,fromConnection:a.connection,toConnection:b.connection,enabled});
 }
+$("ai-endpoint-enable").addEventListener("click",()=>safe(()=>labCommand("lab.ai.enable",{},undefined,{model:chat?.model})));
 $("link-form").addEventListener("submit",e=>{e.preventDefault();safe(()=>setLink(lab?.endpoints.find(p=>p.id===$("link-from").value),lab?.endpoints.find(p=>p.id===$("link-to").value),true));});
 async function labCommand(type,endpoint={},capabilities,extra={}){
  const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities,...extra});

@@ -197,6 +197,7 @@ class OllamaFixture(BaseHTTPRequestHandler):
         assert "tools" not in body
         import time
         text=body["messages"][-1]["content"]
+        if text=="isolated adapter prompt":assert body["messages"]==[{"role":"user","content":text}]
         self.send_response(200);self.send_header("Content-Type","application/x-ndjson");self.end_headers()
         try:
             self.wfile.write((json.dumps({"message":{"role":"assistant","content":"Fixture reply: "},"done":False})+"\n").encode());self.wfile.flush()
@@ -217,11 +218,19 @@ def qualify_chat():
         manifest["optional_host_permissions"].remove(origin)
         manifest["host_permissions"]=[origin]
         path.write_text(json.dumps(manifest))
-        ctx=pw.chromium.launch_persistent_context(str(tmp/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
+        adapter=tmp/"adapter";extract(DIST/"sdk/example-adapter-a.zip",adapter)
+        paths=",".join((str(ext),str(adapter)))
+        ctx=pw.chromium.launch_persistent_context(str(tmp/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+paths,"--load-extension="+paths,"--no-proxy-server"])
         try:
             ctx.set_default_timeout(12000)
-            worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
-            eid=worker.url.split("/")[2]
+            import time
+            deadline=time.monotonic()+15
+            workers={}
+            while time.monotonic()<deadline:
+                workers={w.url.rsplit("/",1)[-1]:w.url.split("/")[2] for w in ctx.service_workers if w.url.startswith("chrome-extension://")}
+                if {"worker.js","adapter-a-worker.js"}<=workers.keys():break
+                ctx.pages[0].wait_for_timeout(150)
+            eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
             pg.goto("chrome-extension://"+eid+"/popup.html")
             pg.get_by_role("button",name="AI Chat Bridge").click()
@@ -250,6 +259,30 @@ def qualify_chat():
             expect(pg.locator("#chat-status")).to_have_text("Model selected")
             pg.locator("#chat-clear").click()
             expect(pg.locator("#chat-messages")).to_contain_text("Start a conversation")
+            pg.locator("#chat-input").fill("private conversation");pg.locator("#chat-send").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: private conversation")
+            expect(pg.locator("#chat-status")).to_have_text("Model selected")
+            pg.get_by_role("button",name="Connections",exact=True).click()
+            pg.locator("#adapter-name").fill("AI test adapter");pg.locator("#adapter-id").fill(aid)
+            pg.get_by_role("button",name="Register adapter").click()
+            item=pg.locator("#lab-endpoints .item").filter(has_text="AI test adapter")
+            expect(item).to_contain_text(aid)
+            app=ctx.new_page();app.on("pageerror",lambda e: errors.append(str(e)));app.goto("chrome-extension://"+aid+"/adapter.html")
+            app.locator("#bridge").fill(eid);app.locator("#connect").click()
+            expect(item).to_contain_text("Text statistics");item.get_by_role("button",name="Approve selected").click()
+            expect(app.locator("#send")).to_be_disabled()
+            pg.locator("#ai-endpoint-enable").click()
+            expect(pg.locator("#lab-endpoints .item").filter(has_text="Ollama AI")).to_contain_text("fixture:latest")
+            expect(app.locator("#send")).to_be_disabled()
+            pg.locator("#link-from").select_option("ext-"+aid);pg.locator("#link-to").select_option("provider-ollama");pg.locator("#link-create").click()
+            expect(app.locator("#peer")).to_have_value("provider-ollama")
+            app.locator("#message").fill("isolated adapter prompt");app.locator("#send").click()
+            expect(app.locator("#result")).to_contain_text("Fixture reply: isolated adapter prompt")
+            pg.get_by_role("button",name="Unlink",exact=True).click();expect(app.locator("#send")).to_be_disabled()
+            pg.get_by_role("button",name="Home",exact=True).click();pg.get_by_role("button",name="AI Chat Bridge").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("private conversation")
+            expect(pg.locator("#chat-messages")).not_to_contain_text("isolated adapter prompt")
+            print("Adapter AI discovery, explicit link, isolated prompt, result and revocation PASS",flush=True)
             assert not errors,errors
             print("Ollama NDJSON fixture, incremental response, cancellation, session recovery and clear PASS (test-only pre-grant)",flush=True)
         finally:ctx.close()
