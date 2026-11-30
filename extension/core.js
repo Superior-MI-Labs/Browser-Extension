@@ -80,5 +80,5 @@ function changeWorkspace(state,request){
 }
 export function workspaceView(hash){
  const v=String(hash??"").replace(/^#/,"");
- return ["home","connections","modules","activity","updates","shield","chat","browser",developer","local","workspaces"].includes(v)?v:"home";
+ return ["home","connections","modules","activity","updates","shield","chat","browser","developer","local","workspaces"].includes(v)?v:"home";
 }

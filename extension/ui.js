@@ -5,7 +5,7 @@ import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
-import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
+import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,MAX_WORKSPACES,workspaceView} from "./core.js";
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
@@ -52,7 +52,7 @@ let workspaceDraft=null,workspaceBusy=false;
 function renderWorkspaces(){
  const items=state.workspaces??[],list=$("workspace-list"),query=$("workspace-search").value.trim().toLowerCase();
  $("workspace-summary").textContent=items.length+" saved locally";
- $("workspace-new").disabled=workspaceBusy||items.length>=24;
+ $("workspace-new").disabled=workspaceBusy||items.length>=MAX_WORKSPACES;
  list.replaceChildren();
  for(const w of items){
   const apps=w.apps.map(id=>APPLICATIONS.find(a=>a.id===id));
