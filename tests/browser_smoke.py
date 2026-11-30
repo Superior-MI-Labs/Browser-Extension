@@ -376,7 +376,7 @@ def run():
             # Independent named list lifecycle using real third-party requests.
             popup.locator("#shield-list-name").fill("Test community list")
             popup.locator("#shield-list-format").select_option("hosts")
-            popup.locator("#shield-list-input").fill("0.0.0.0 tracker.test")
+            popup.locator("#shield-list-input").fill("\n".join(["0.0.0.0 tracker.test"]+["0.0.0.0 zpack"+str(i)+".test" for i in range(999)]))
             popup.locator("#shield-list-form").get_by_role("button",name="Import list").click()
             pack=popup.locator("#shield-lists .item").filter(has_text="Test community list")
             expect(pack).to_contain_text("Disabled")
@@ -388,6 +388,7 @@ def run():
             assert probe(),"Disabled list must not block"
             pack.get_by_role("button",name="Enable list").click()
             expect(pack).to_contain_text("Enabled")
+            assert popup.evaluate("()=>chrome.declarativeNetRequest.getDynamicRules().then(r=>r.filter(x=>x.id>=10000&&x.id<=10004).length)") == 2
             assert not probe(),"Enabled imported list must block"
             pack.get_by_role("button",name="Disable list").click()
             expect(pack).to_contain_text("Disabled")

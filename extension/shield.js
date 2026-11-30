@@ -74,7 +74,7 @@ export function changeShield(raw,op){
 export function shieldStatus(config,rules,error=null){
  const c=normalizeShield(config),expected=shieldRules(c),actual=rules.filter(r=>OWNED_RULE_IDS.includes(r.id)).sort((a,b)=>a.id-b.id);
  const equal=(a,b)=>JSON.stringify([...(a??[])].sort())===JSON.stringify([...(b??[])].sort());
- const matches=expected.length===actual.length&&expected.every((want,i)=>{const got=actual[i];return got.id===want.id&&got.priority===1&&Object.keys(actual[0]).every(k=>["id","priority","action","condition"].includes(k))&&
+ const matches=expected.length===actual.length&&expected.every((want,i)=>{const got=actual[i];return got.id===want.id&&got.priority===1&&Object.keys(got).every(k=>["id","priority","action","condition"].includes(k))&&
   got.action?.type==="block"&&Object.keys(got.action).length===1&&got.condition?.domainType==="thirdParty"&&
   Object.keys(got.condition).every(k=>["requestDomains","domainType","resourceTypes","excludedInitiatorDomains"].includes(k))&&
   equal(got.condition.requestDomains,want.condition.requestDomains)&&equal(got.condition.excludedInitiatorDomains,want.condition.excludedInitiatorDomains)&&equal(got.condition.resourceTypes,want.condition.resourceTypes);});
