@@ -67,3 +67,5 @@ Registry.routeCapabilities derives potential directed operations from current gr
 
 ## Graph projection (v0.4.4)
 Authorized arrows and selected-node relationships derive only from linked registry candidate directions; transport spokes are distinct from authorization. Zoom and selection are UI-only transient state. Internal status operations reconcile expired approvals, leases and routes against the worker clock without relying on timer dispatch. No new permission store or external wire changes.
+
+The toolbar graph grows vertically with zoom instead of owning a nested vertical scrollport. The full workspace may scroll its graph, but vertical wheel events can propagate to the document at its boundaries. Chromium qualification tests both standard toolbar scrolling and wheel navigation through a zoomed graph.

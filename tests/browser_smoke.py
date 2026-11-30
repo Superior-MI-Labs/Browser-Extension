@@ -395,6 +395,19 @@ def run():
             popup.locator("#graph-zoom").fill("175")
             expect(popup.locator("#graph-zoom-value")).to_have_text("175%")
             expect(popup.locator("#graph svg")).to_have_attribute("style","width: 175%;")
+            # At zoom the graph may scroll horizontally, but must never trap vertical wheel input.
+            assert popup.locator("#graph").evaluate("el=>el.scrollHeight<=el.clientHeight+2")
+            popup.locator("#graph").scroll_into_view_if_needed()
+            graph_box=popup.locator("#graph").bounding_box()
+            assert graph_box
+            wheel_y=max(100,min(520,graph_box["y"]+graph_box["height"]/2))
+            popup.mouse.move(200,wheel_y)
+            for _ in range(12):
+                popup.mouse.wheel(0,1000)
+                popup.wait_for_timeout(40)
+                if popup.evaluate("()=>scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"):break
+            assert popup.evaluate("()=>scrollY+innerHeight>=document.scrollingElement.scrollHeight-2")
+            expect(popup.locator("footer")).to_be_in_viewport()
             popup.locator("#graph-fit").click()
             expect(popup.locator("#graph-zoom-value")).to_have_text("100%")
             popup.locator("#endpoint-search").fill("Packaged companion")
