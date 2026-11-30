@@ -70,3 +70,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.12: integrated client cross-repository protocol qualification against current pinned plugin reference; no silent target fallback, stale connection-instance denial and duplicate internal session/sender regression. Await reviewed WorkOS client and independent device proof before remote transport.
 
 0.4.13: first local Workspaces slice, saved application launch sets using existing catalog IDs. Account/device pairing remains separate; no cloud persistence or app data sync until qualified. Subsequent resource references will use application-owned IDs and revisions under organization ADR 001.
+
+0.4.14: independently managed user-imported filter lists, strict domain/hosts subset, disabled-by-default review, deterministic owned rule chunks and atomic rollback. Bundled community list licensing, provenance and compatibility review still required; no automatic fetch or cosmetic filtering.

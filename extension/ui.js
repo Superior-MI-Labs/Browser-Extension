@@ -2,7 +2,7 @@ import {atlasGraph,arrowSegment,endpointRelationships} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
-import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
+import {SHIELD_KEY,STARTER_DOMAINS,MAX_LISTS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
 import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,MAX_WORKSPACES,workspaceView} from "./core.js";
@@ -264,6 +264,11 @@ function renderShield(){
  $("shield-starter").checked=c.starter;$("shield-starter").disabled=!installed||!shield;
  for(const id of ["shield-domain-form","shield-exception-form","shield-import-form"])$(id).querySelector("button").disabled=!installed||!shield;
  $("shield-starter-list").replaceChildren(...STARTER_DOMAINS.map(d=>el("span",d)));
+ $("shield-list-form").querySelector("button").disabled=!installed||!shield||c.lists.length>=MAX_LISTS;
+ $("shield-lists").replaceChildren();
+ if(!c.lists.length)$("shield-lists").append(el("p","No imported lists."));
+ for(const p of c.lists){const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",p.name),el("p",p.domains.length+" domains · "+(p.enabled?"Enabled":"Disabled")));const detail=el("details"),summary=el("summary","Review domains"),items=el("p",p.domains.join(", "));items.style.overflowWrap="anywhere";detail.append(summary,items);info.append(detail);row.append(info,action(p.enabled?"Disable list":"Enable list",()=>shieldCommand("shield.configure",{action:"listEnabled",id:p.id,value:!p.enabled})),action("Remove list",()=>shieldCommand("shield.configure",{action:"removeList",id:p.id})));$("shield-lists").append(row);}
+
  for(const [id,values,op] of [["shield-domains",c.domains,"removeDomain"],["shield-exceptions",c.exceptions,"removeException"]]){
   const target=$(id);target.replaceChildren();
   const filtered=id==="shield-domains"?values.filter(d=>d.includes($("shield-domain-search").value.trim().toLowerCase())):values;
@@ -278,6 +283,7 @@ async function shieldCommand(type,operation){
  if(seq!==shieldSeq)return;shield=out.shield;render();
 }
 $("shield-domain-search").addEventListener("input",renderShield);
+$("shield-list-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await shieldCommand("shield.configure",{action:"addList",name:$("shield-list-name").value,format:$("shield-list-format").value,value:$("shield-list-input").value});$("shield-list-form").reset();});});
 $("shield-import-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await shieldCommand("shield.configure",{action:"importDomains",value:$("shield-import").value});$("shield-import-form").reset();});});
 $("shield-toggle").addEventListener("click",()=>safe(()=>shieldCommand("shield.configure",{action:"enabled",value:!shield?.enabled})));
 $("shield-starter").addEventListener("change",()=>safe(async()=>{try{await shieldCommand("shield.configure",{action:"starter",value:$("shield-starter").checked});}finally{renderShield();}}));

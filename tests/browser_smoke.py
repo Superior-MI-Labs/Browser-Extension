@@ -373,6 +373,30 @@ def run():
             popup.locator("#shield-toggle").click()
             expect(popup.locator("#shield-status")).to_have_text("Protection off")
             assert probe(), "Disabling protection must restore requests"
+            # Independent named list lifecycle using real third-party requests.
+            popup.locator("#shield-list-name").fill("Test community list")
+            popup.locator("#shield-list-format").select_option("hosts")
+            popup.locator("#shield-list-input").fill("0.0.0.0 tracker.test")
+            popup.locator("#shield-list-form").get_by_role("button",name="Import list").click()
+            pack=popup.locator("#shield-lists .item").filter(has_text="Test community list")
+            expect(pack).to_contain_text("Disabled")
+            # Existing custom domain could mask list behavior; remove it first.
+            for row in popup.locator("#shield-domains .item").filter(has_text="tracker.test").all():
+                row.get_by_role("button",name="Remove").click()
+            popup.locator("#shield-toggle").click()
+            expect(popup.locator("#shield-toggle")).to_have_text("Disable Shield")
+            assert probe(),"Disabled list must not block"
+            pack.get_by_role("button",name="Enable list").click()
+            expect(pack).to_contain_text("Enabled")
+            assert not probe(),"Enabled imported list must block"
+            pack.get_by_role("button",name="Disable list").click()
+            expect(pack).to_contain_text("Disabled")
+            assert probe(),"Disabled imported list must restore requests"
+            pack.get_by_role("button",name="Remove list").click()
+            expect(popup.locator("#shield-lists")).to_have_text("No imported lists.")
+            popup.locator("#shield-toggle").click()
+            expect(popup.locator("#shield-status")).to_have_text("Protection off")
+            print("Named imported hosts list enable, disable and removal PASS",flush=True)
             print("Shield network blocking, first-party preservation, site exception, disable PASS",flush=True)
             fixture.bring_to_front()
             denied=popup.evaluate("()=>chrome.runtime.sendMessage({type:'browser.inspect',mode:'details'})")
