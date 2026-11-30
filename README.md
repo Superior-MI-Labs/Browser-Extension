@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.3 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.4 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -52,3 +52,5 @@ Open Command Center for searchable local commands, the live capability explorer 
 Connection Atlas now filters endpoint views and monitors/cancels individual in-flight relay requests. Gateway companion supports a dedicated local session tab. No remote browser access is enabled.
 
 Connection Atlas previews the exact directional operations permitted by each eligible link. No new external capabilities.
+
+Connection Atlas distinguishes transport connections from directional authorized operations, supports graph zoom/fit, and shows selected endpoint relationships.

@@ -1,3 +1,4 @@
+import {atlasGraph,arrowSegment,endpointRelationships} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
@@ -190,28 +191,38 @@ if(installed){
 }
 function visibleEndpoints(){const q=$("endpoint-search").value.trim().toLowerCase(),status=$("endpoint-status-filter").value;return (lab?.endpoints??[]).filter(e=>(status==="all"||e.status===status)&&[e.name,e.id,e.role,e.kind,...e.capabilities.map(c=>c.id+" "+c.name)].join(" ").toLowerCase().includes(q));}
 function renderGraph(){
- const external=visibleEndpoints();
- const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 "+Math.max(220,Math.ceil(external.length/3)*70+135));svg.setAttribute("aria-label","Live bridge connection graph");
+ const external=visibleEndpoints(),online=state.enabled.bridge,projection=atlasGraph(external,lab,online),host=$("graph"),focused=document.activeElement?.dataset?.atlasNode;
+ const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 "+projection.height);svg.setAttribute("aria-label","Live bridge connection graph");
  function shape(tag,attrs,parent){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
- const online=state.enabled.bridge,active=new Set((lab?.routes??[]).flatMap(r=>[r.source,r.target]));
- const nodes=[{id:"bridge",x:170,y:105,name:"Bridge",status:online?"connected":"offline"},{id:"echo",x:170,y:28,name:"Local echo",status:online?"connected":"offline"},...external.map((e,i)=>({...e,x:55+(i%3)*115,y:165+Math.floor(i/3)*70}))];
+ const active=new Set((lab?.routes??[]).flatMap(r=>[r.source,r.target])),nodes=projection.nodes;
+ const defs=shape("defs",{},svg);for(const [id,color] of [["atlas-arrow","#a78bfa"],["atlas-active-arrow","#65c7bb"]]){const marker=shape("marker",{id,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"},defs);shape("path",{d:"M0 0 L10 5 L0 10 Z",fill:color},marker);}
+ svg.style.width=$("graph-zoom").value+"%";
  if(!nodes.some(n=>n.id===selected))selected="bridge";
  for(const n of nodes.slice(1))shape("line",{x1:170,y1:105,x2:n.x,y2:n.y,stroke:n.status==="connected"?"#65c7bb":n.status==="pending"?"#d9ac64":"#64748b","stroke-width":active.has(n.id)?3.5:n.status==="connected"?2.5:1.5,"stroke-dasharray":active.has(n.id)?"7 5":n.status==="connected"?"":"5 5",class:active.has(n.id)?"traffic-edge":""},svg);
- for(const link of lab?.links??[]){const a=nodes.find(n=>n.id===link.from),b=nodes.find(n=>n.id===link.to);if(a&&b)shape("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:"#a78bfa","stroke-width":2,"stroke-dasharray":"3 3"},svg);}
+ for(const link of projection.links){
+  const a=nodes.find(n=>n.id===link.from),b=nodes.find(n=>n.id===link.to),segment=arrowSegment(a,b,projection.links.some(d=>d.from===link.to&&d.to===link.from)?5:0);
+  if(segment){const edge=shape("line",{...segment,stroke:link.active?"#65c7bb":"#a78bfa","stroke-width":link.active?3:2,"stroke-dasharray":link.active?"7 5":"",class:link.active?"traffic-edge":"", "marker-end":link.active?"url(#atlas-active-arrow)":"url(#atlas-arrow)","data-authorized-edge":"true"},svg);shape("title",{},edge).textContent=a.name+" → "+b.name+": "+link.capabilities.join(", ");}
+ }
  for(const n of nodes){
-  const g=shape("g",{tabindex:"0",role:"button","aria-label":n.name+" "+n.status},svg);
+  const g=shape("g",{tabindex:"0",role:"button","aria-label":n.name+" "+n.status,"aria-pressed":String(selected===n.id),"data-atlas-node":n.id},svg);
   shape("circle",{cx:n.x,cy:n.y,r:n.id==="bridge"?35:24,fill:n.status==="connected"?"#203f56":"#243040",stroke:selected===n.id?"#8cb9ff":"#52677f","stroke-width":selected===n.id?3:1.5},g);
   shape("text",{x:n.x,y:n.y+4,"text-anchor":"middle",style:"font-size:10px"},g).textContent=n.id==="bridge"?"Bridge":n.id==="echo"?"Echo":n.id==="alpha"?"Alpha":n.id==="beta"?"Beta":n.name.slice(0,8);
   const choose=()=>{selected=n.id;renderGraph()};g.addEventListener("click",choose);g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose()}});
  }
- $("graph").replaceChildren(svg);
+ const left=host.scrollLeft,top=host.scrollTop;host.replaceChildren(svg);host.scrollLeft=left;host.scrollTop=top;
+ if(focused)Array.from(svg.querySelectorAll("[data-atlas-node]")).find(g=>g.dataset.atlasNode===focused)?.focus({preventScroll:true});
  const n=nodes.find(n=>n.id===selected);$("inspector-title").textContent=n.name;
  $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · "+(n.kind==="adapter"?"registered adapter":n.kind==="provider"?(n.mode==="handoff"?"Manual conversation handoff":"AI provider · "+n.model):"demo endpoint");
  $("node-controls").replaceChildren();
  if(n.id==="bridge"||n.id==="echo")$("node-controls").append(action(online?"Disable relay":"Enable relay",()=>request({type:"toggle",module:"bridge",enabled:!online})));
  else if(n.status!=="offline"){if(n.status==="pending")renderApproval($("node-controls"),n);else $("node-controls").append(action("Disconnect",()=>labCommand("lab.revoke",n)));}
+ const relationships=$("node-relationships");relationships.replaceChildren();
+ const related=endpointRelationships(lab,n.id);
+ if(related.length){relationships.append(el("h3","Authorized relationships"));for(const d of related)relationships.append(el("p",d.from+" → "+d.to+" · "+d.capabilities.join(", ")));}
  $("send").disabled=!online;
 }
+$("graph-zoom").addEventListener("input",()=>{$("graph-zoom-value").textContent=$("graph-zoom").value+"%";renderGraph();});
+$("graph-fit").addEventListener("click",()=>{$("graph-zoom").value="100";$("graph-zoom-value").textContent="100%";renderGraph();$("graph").scrollTo(0,0);});
 const selections=new Map();
 function renderApproval(parent,endpoint){
  if(endpoint.role==="client"){const button=action("Approve request-only client",()=>labCommand("lab.approve",endpoint,[]));button.disabled=!endpoint.described;parent.append(el("p","Echo-only client · 15-minute approval"),button);return;}

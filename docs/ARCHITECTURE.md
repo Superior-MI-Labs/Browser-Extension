@@ -64,3 +64,8 @@ The Atlas filters are projections of the existing registry snapshot and do not c
 
 ## Canonical link eligibility (v0.4.3)
 Registry.routeCapabilities derives potential directed operations from current grants, roles, trust groups and lease state. The same policy governs link eligibility, discovery and invocation. The internal snapshot projects candidate pairs and directions; the UI cannot create invalid or already existing links through its selector. Worker checks remain authoritative. Wall-clock checks reject expired pending approvals and late results even if timer dispatch is delayed. No protocol or permission expansion.
+
+## Graph projection (v0.4.4)
+Authorized arrows and selected-node relationships derive only from linked registry candidate directions; transport spokes are distinct from authorization. Zoom and selection are UI-only transient state. Internal status operations reconcile expired approvals, leases and routes against the worker clock without relying on timer dispatch. No new permission store or external wire changes.
+
+The toolbar graph grows vertically with zoom instead of owning a nested vertical scrollport. The full workspace may scroll its graph, but vertical wheel events can propagate to the document at its boundaries. Chromium qualification tests both standard toolbar scrolling and wheel navigation through a zoomed graph.
