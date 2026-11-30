@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "SMI Bridge Example Adapter",
+  "version": "1.0.0",
+  "description": "Non-sensitive Bridge qualification example.",
+  "background": {
+    "service_worker": "adapter-worker.js"
+  },
+  "action": {
+    "default_popup": "adapter.html"
+  }
+}

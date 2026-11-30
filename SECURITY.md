@@ -11,3 +11,5 @@ Since v0.2.0, external runtime ports are exposed only for the two fixed lab page
 Since v0.2.1, the public lab negotiates only bundled allowlisted operations, with selected per-instance grants. Declarations after approval are rejected; changing grants requires disconnect and fresh approval. Structured outputs are validated and sanitized. No new origins, permissions, sensitive operations or persisted payloads.
 
 Since v0.2.2, external extension connection attempts are enabled at manifest level. Only explicitly registered browser IDs with their own extension-origin sender URLs can register; each connection requires fresh capability approval. Lab and adapter trust groups cannot discover or route to each other. Registration data is local, and payloads are not stored. Unpacked extension IDs are not cryptographic publisher identities. No new host permissions or OS/browser-control operations.
+
+Since v0.2.3, approved adapters are not automatically allowed to communicate. A human creates an explicit instance-bound link between two approved endpoints; unlink cancels pending requests and disconnect removes links. No new permissions or web origins.

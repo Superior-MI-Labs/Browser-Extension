@@ -7,6 +7,7 @@
 0.2.0: bounded two-page lab transport, instance approval, capability discovery, bidirectional requests, cancellation, timeout and disconnect handling.
 0.2.1: negotiated capability lists, per-instance operation grants, structured result validation and live route projection.
 0.2.2: registered extension adapters, browser identity checks, lab/adapter isolation, shared SDK publication.
+0.2.3: explicit adapter links, pending approval expiration, Nexus launcher shortcut, downloadable SDK examples, Chromium qualification pipeline.
 0.2.x: validate real Chromium behavior; independently authenticated application SDK, scoped grants, general endpoint registration and reconnect policy before production integrations.
 0.3: authorized AI API/local model adapters and Nexus integration, with scoped access.
 0.4: Shield filtering feasibility using MV3 declarativeNetRequest and properly licensed filter lists; independent privacy permissions and tests.

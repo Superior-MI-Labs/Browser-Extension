@@ -7,3 +7,6 @@ Connect with new BridgeClient(bridgeId, onEvent, ["echo","text.stats"]). The cli
 Call: client.call(targetId, capabilityId, {text:"example"}) returns a request ID. Handle result/error events by ID. Incoming invoke has route, source, capability, input. Resolve with client.resolve(route,{text:"example"}) or for text.stats {characters:7,words:1}. Cancel with client.cancel(requestId). Disconnect releases all instance grants. Reconnect manually and reapprove. No persistent privilege, automatic retry or replay of in-flight operations.
 
 Limits: 12 registered adapters, one live connection per ID, 8 total in-flight requests, 30 calls/minute/peer, 10s timeout, 1000 UTF-16 code units input. Only bundled safe contracts available. No generic arbitrary tool execution. Future custom schemas, independent web app authentication, AI providers and native transports require separate qualification.
+
+## Explicit links (v0.2.3)
+After both adapters are approved, the user must select them and create a bidirectional link in Connection Atlas. Discovery and requests are limited to linked peers. Revoking a link cancels its pending requests. Disconnect removes all associated links and grants. Pending registration expires after 60 seconds; one capability declaration per connection. The downloadable example adapters demonstrate the same SDK without additional privileges.
