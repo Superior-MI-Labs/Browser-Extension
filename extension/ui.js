@@ -18,7 +18,7 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat"].includes(currentView)?"modules":currentView)));if(popup)document.querySelector("main").scrollTop=0;}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
@@ -205,6 +205,7 @@ for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("clic
 for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go));
 $("send").addEventListener("click",()=>safe(async()=>{const result=await request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text:$("echo").value}}});$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
+$("back-top").hidden=!popup;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
 $("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
 let updateRequest=0;
 function renderUpdate(u){

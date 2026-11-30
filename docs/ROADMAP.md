@@ -11,6 +11,7 @@
 0.2.4: opt-in Shield domain blocking, starter/custom lists, site exceptions, live browser network test.
 0.2.x: validate real Chromium behavior; independently authenticated application SDK, scoped grants, general endpoint registration and reconnect policy before production integrations.
 0.3.0: Ollama provider, user-operated toolbar chat, model discovery, session context, cancellation and loopback permission.
+0.3.1: fix toolbar scrolling and qualify compact viewport reachability.
 0.3.x: streaming and provider reliability, explicitly authorized application-to-AI routing, Nexus integration and hosted-provider gateway.
 0.4: expand Shield with properly licensed filter lists, richer controls and optional privacy inspection; assess cosmetic filtering separately.
 0.5: browser tools with opt-in per-site grants and visible activity.

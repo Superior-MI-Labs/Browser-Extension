@@ -37,3 +37,6 @@ Shield is an independently managed module, off by default. Local settings are ca
 
 ## AI provider foundation (v0.3.0)
 AI Chat Bridge has a narrow provider contract (models, generate) with a fixed loopback Ollama adapter. The internal worker owns generation lifecycle and session-only chat state; UI projects that state, with cancel/clear/disconnect. Each generation is bounded, stale results are discarded, and interrupted requests are never replayed. Optional host permission is explicitly granted; the public demo is inert. Provider invocation is deliberately not exposed to the external registry yet, pending application-specific authorization, quotas and data provenance. No credentials, tool calls or remote executable code.
+
+## Toolbar scroll ownership (v0.3.1)
+The popup uses the document as its sole vertical scrollport. Browser-imposed viewport sizing must not clip a fixed-height inner grid. Navigation sticks to the top while the content and footer scroll naturally. View navigation resets the document to the top. Qualification includes actual wheel input in short and narrow popup-sized viewports; native Vivaldi toolbar behavior requires manual verification.

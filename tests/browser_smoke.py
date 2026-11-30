@@ -19,6 +19,36 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.end_headers();self.wfile.write(body)
     def log_message(self,*args):pass
+def qualify_scroll(popup):
+    # Test real wheel input at constrained popup-sized viewports. Playwright click()
+    # automatically scrolls controls, so it alone cannot detect a trapped scrollport.
+    for width,height in ((420,560),(340,320)):
+        popup.set_viewport_size({"width":width,"height":height})
+        for view in ("home","connections","modules","shield","chat","activity","updates"):
+            popup.evaluate("(view)=>{location.hash=view}",view)
+            expect(popup.locator("#"+view)).to_be_visible()
+            # Start at top after navigation; assert the root is the scroll owner.
+            popup.evaluate("()=>window.scrollTo(0,0)")
+            before=popup.evaluate("()=>({height:document.scrollingElement.scrollHeight,viewport:innerHeight,main:getComputedStyle(document.querySelector('main')).overflowY})")
+            assert before["main"]=="visible",(view,before)
+            if before["height"]>before["viewport"]+2:
+                popup.mouse.move(width//2,height-30)
+                for _ in range(12):
+                    popup.mouse.wheel(0,1000)
+                    popup.wait_for_timeout(40)
+                    if popup.evaluate("()=>scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"):break
+                assert popup.evaluate("()=>scrollY>0 && scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"),(view,width,height)
+                footer=popup.locator("footer")
+                expect(footer).to_be_in_viewport()
+                expect(popup.locator("#back-top")).to_be_in_viewport()
+                popup.locator("#back-top").click()
+                assert popup.evaluate("()=>scrollY===0"),view
+            assert popup.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2"),(view,width,height)
+        popup.evaluate("()=>{location.hash='home'}")
+        expect(popup.locator("#home")).to_be_visible()
+    popup.set_viewport_size({"width":420,"height":560})
+    print("Toolbar document scrolling, wheel, sticky navigation, bottom controls and narrow viewport PASS",flush=True)
+
 def run():
     release=json.loads((DIST/"release.json").read_text())
     archive=DIST/release["package"]
@@ -56,6 +86,7 @@ def run():
             ctx.route(SITE+"**",serve)
             popup=page();popup.goto("chrome-extension://"+bridge+"/popup.html")
             expect(popup.locator("#mode")).to_have_text("v"+release["version"])
+            qualify_scroll(popup)
             popup.get_by_role("button",name="Connections",exact=True).click()
             expect(popup.locator("#extension-id")).to_have_value(bridge)
             popup.locator("#echo").fill("internal relay")
