@@ -50,8 +50,8 @@ export class Registry{
  emit(){this.changed();}
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
-  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
- }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({route,source,target,capability,startedAt,deadline})=>({route,source,target,capability,startedAt,deadline})),events:this.events.slice()};}
+  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:this.live(peer)?"connected":peer&&!peer.approved&&peer.approvalExpiresAt>this.clock()?"pending":"offline",connection:peer?.connection??null};
+ }),linkOptions:this.linkOptions(),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({route,source,target,capability,startedAt,deadline})=>({route,source,target,capability,startedAt,deadline})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
  broadcast(){const s=this.snapshot();for(const peer of this.peers.values()){
@@ -61,15 +61,28 @@ export class Registry{
  }this.emit();}
  live(p){return !!p?.approved&&(!p.expiresAt||p.expiresAt>this.clock());}
  linkKey(a,b){return [a,b].sort().join("|");}
- canRoute(a,b){
-  if(!this.live(a)||!this.live(b)||a===b)return false;
+ // One directional capability policy for discovery, link eligibility and dispatch.
+ routeCapabilities(a,b){
+  if(!this.enabled||!this.live(a)||!this.live(b)||a===b)return [];
   const source=this.catalog.get(a.id),target=this.catalog.get(b.id);
-  if(target?.role==="client")return false;
-  if(source?.role==="client")return target?.kind==="adapter"&&b.grants.includes("echo")&&this.links.has(this.linkKey(a.id,b.id));
-  const group=this.catalog.get(a.id)?.group;
-  if(group!==this.catalog.get(b.id)?.group)return false;
-  if(group==="lab")return true;
-  return group==="adapters"&&this.catalog.get(a.id)?.kind==="adapter"&&this.links.has(this.linkKey(a.id,b.id));
+  if(!source||!target||source.group!==target.group||target.role==="client")return [];
+  if(source.group==="lab")return [...b.grants];
+  if(source.group!=="adapters"||source.kind!=="adapter")return [];
+  if(source.role==="client")return target.kind==="adapter"&&b.grants.includes("echo")?["echo"]:[];
+  return [...b.grants];
+ }
+ linkOptions(){
+  const peers=[...this.peers.values()].filter(p=>this.catalog.get(p.id)?.group==="adapters"&&this.live(p)),options=[];
+  for(let i=0;i<peers.length;i++)for(let j=i+1;j<peers.length;j++){
+   const a=peers[i],b=peers[j],directions=[];
+   for(const [from,to] of [[a,b],[b,a]]){const capabilities=this.routeCapabilities(from,to);if(capabilities.length)directions.push({from:from.id,to:to.id,capabilities});}
+   if(directions.length)options.push({from:a.id,to:b.id,directions,linked:this.links.has(this.linkKey(a.id,b.id))});
+  }
+  return options;
+ }
+ canRoute(a,b){
+  if(!this.routeCapabilities(a,b).length)return false;
+  return this.catalog.get(a.id)?.group==="lab"||this.links.has(this.linkKey(a.id,b.id));
  }
  registerProvider(model,transport){
   if(typeof model!=="string"||!model||model.length>200)throw Error("Invalid model");
@@ -89,7 +102,7 @@ export class Registry{
   const a=this.peers.get(from),b=this.peers.get(to);
   if(typeof on!=="boolean"||!this.enabled||!this.live(a)||!this.live(b)||a===b||a.connection!==fromConnection||b.connection!==toConnection||this.catalog.get(from)?.group!=="adapters"||this.catalog.get(to)?.group!=="adapters"||(this.catalog.get(from)?.kind!=="adapter"&&this.catalog.get(to)?.kind!=="adapter"))throw Error("Select two approved, current endpoint connections");
   const key=this.linkKey(from,to);
-  if(on){const ea=this.catalog.get(from),eb=this.catalog.get(to);if((ea.role==="client"||eb.role==="client")&&!(ea.role==="client"&&eb.kind==="adapter"&&eb.role!=="client"&&b.grants.includes("echo")||eb.role==="client"&&ea.kind==="adapter"&&ea.role!=="client"&&a.grants.includes("echo")))throw Error("Request-only clients may link only to echo-capable adapters");}
+  if(on&&!this.routeCapabilities(a,b).length&&!this.routeCapabilities(b,a).length)throw Error("No permitted operations between these endpoints");
   if(on)this.links.set(key,{from,to});else{
    this.links.delete(key);
    for(const p of [...this.pending.values()])if(this.linkKey(p.source,p.target)===key)this.finish(p,"link-revoked",null);
@@ -110,6 +123,7 @@ export class Registry{
  register(id,transport){
   if(!this.enabled||!this.catalog.has(id)||this.catalog.get(id).kind==="provider"||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
   const peer={id,send:transport.send,close:transport.close,connection:this.uuid(),approved:false,described:false,declared:this.catalog.get(id).kind==="lab"?[this.catalog.get(id).capability]:[],grants:[],recent:[],used:new Set()};
+  peer.approvalExpiresAt=this.clock()+60000;
   peer.approvalTimer=setTimeout(()=>{if(!peer.approved)this.disconnect(peer);},60000);peer.approvalTimer?.unref?.();
   this.peers.set(id,peer);this.broadcast();
   // Existing v1 clients can still use their legacy operation; newer clients respond with a declaration.
@@ -118,6 +132,7 @@ export class Registry{
  }
  approve(id,connection,capabilities){
   const p=this.peers.get(id);
+  if(p&&!p.approved&&p.approvalExpiresAt<=this.clock()){this.disconnect(p);throw Error("Approval expired; reconnect");}
   if(!this.enabled||!p||p.approved||p.connection!==connection)throw Error("Connection changed; reconnect and approve again");
   const client=this.catalog.get(id).role==="client";
   if(client&&!p.described)throw Error("Wait for the client declaration");
@@ -145,6 +160,7 @@ export class Registry{
  receive(peer,m){
   if(!this.enabled||this.peers.get(peer.id)!==peer)throw Error("Connection not authorized");
   if(!m||m.version!==PROTOCOL)throw Error("Unsupported protocol");
+  if(!peer.approved&&peer.approvalExpiresAt<=this.clock()){this.disconnect(peer);throw Error("Approval expired; reconnect");}
   if(m.type==="describe"){
    if(peer.approved||peer.described)throw Error("Disconnect before changing capabilities");
    peer.declared=allowedCapabilities(this.catalog.get(peer.id),m.capabilities);peer.described=true;this.broadcast();return;
@@ -154,7 +170,7 @@ export class Registry{
   if(client&&!["call","cancel"].includes(m.type))throw Error("Request-only client");
   if(m.type==="call"){
    const target=this.peers.get(m.target),input=textResult(m.input);
-   if(!validId(m.id)||(client&&m.capability!=="echo")||!this.canRoute(peer,target)||!target.grants.includes(m.capability)||!input||(m.capability===AI_CAPABILITY&&!input.text.trim()))throw Error("Invalid or unauthorized request");
+   if(!validId(m.id)||(client&&m.capability!=="echo")||!this.canRoute(peer,target)||!this.routeCapabilities(peer,target).includes(m.capability)||!input||(m.capability===AI_CAPABILITY&&!input.text.trim()))throw Error("Invalid or unauthorized request");
    if([...this.pending.values()].some(p=>p.source===peer.id&&p.id===m.id)||this.pending.size>=8)throw Error("Duplicate request or relay busy");
    if(client&&(peer.used.has(m.id)||peer.used.size>=CLIENT_MAX_REQUESTS))throw Error("Request ID reused or client request limit reached");
    const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);if(client)peer.used.add(m.id);
@@ -165,6 +181,7 @@ export class Registry{
    else this.emit();
   }else if(m.type==="resolve"){
    const p=this.pending.get(m.route);if(!p||p.target!==peer.id)throw Error("Invalid result");
+   if(p.deadline<=this.clock()){this.finish(p,"timeout",null);throw Error("Request expired");}
    const source=this.peers.get(p.source);if(!this.live(source)){if(source)this.disconnect(source);else this.finish(p,"disconnected",null);throw Error("Request expired");}
    const output=contracts[p.capability].validateOutput(m.output);if(!output)throw Error("Result does not match capability contract");
    this.finish(p,"success",output);

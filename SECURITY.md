@@ -31,3 +31,5 @@ Browser Tools v0.4.0 declares activeTab and scripting. Only trusted internal pop
 The Command Center exposes only fixed human-operated UI actions and the existing echo test. It does not interpret code or grant additional capabilities. The diagnostic summary excludes endpoint names/IDs, URLs, model names, payloads and transcripts. The capability explorer displays schemas only; permissions remain in the existing registry. Selection ranges crossing editable content are rejected.
 
 Active route monitoring and cancellation are internal trusted UI operations. Snapshots contain routing metadata and deadlines but not message content. Filtering cannot change grants. Companion page closure tears down its connection; no automatic reconnect or transfer of approvals.
+
+Link eligibility and dispatch derive from the same directional grant policy. Request-only clients remain echo-only. Approval and result deadline checks use the worker clock independently of timer delivery. The local candidate projection is not published to external peers.

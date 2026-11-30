@@ -15,7 +15,8 @@ This is a dependency-ordered plan, not a calendar or a promise of feature comple
 
 ## Current batch
 0.4.1: command center, capability inspector, metadata-only diagnostics, shared echo action and selection range safety.
-0.4.2: searchable Connection Atlas, live metadata-only request monitoring and local cancellation, dedicated companion session tab. Remote gateway stays echo-only and network admission remains blocked on joint identity/deployment decisions.
+0.4.2: searchable Connection Atlas, live metadata-only request monitoring and local cancellation, dedicated companion session tab.
+0.4.3: registry-derived eligible links, directional capability preview, duplicate-link prevention and deadline hardening. Remote gateway stays echo-only and network admission remains blocked on joint identity/deployment decisions.
 
 ## Historical implementation record
 0.1: local workspace, module catalog, graph, internal echo relay, install/update distribution.

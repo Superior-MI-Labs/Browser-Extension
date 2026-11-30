@@ -33,3 +33,5 @@ Use `receiveText` for bounded UTF-8 JSON text frames; binary, oversized and malf
 
 ## Connection management (v0.4.2)
 The companion may be opened as a dedicated session tab. It holds its own runtime connection; no approval transfers from another page. Page hide closes the local SDK connection and aborts local work, with port disconnect as independent teardown. Connection Atlas can filter endpoints and cancel a specific active route using its worker-generated route ID. This is an internal UI-only operation, not a new external SDK capability. External registry messages remain unchanged. No network admission yet.
+
+Connection Atlas v0.4.3 previews eligible directional operations before creating a link. This is a local snapshot projection; the external v1 wire protocol is unchanged. Pending approvals and terminal results are checked against wall-clock deadlines as well as scheduled timers.

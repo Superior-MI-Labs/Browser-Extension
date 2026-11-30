@@ -22,3 +22,5 @@
 #command-list .item>div{min-width:0;overflow-wrap:anywhere}#command-result,#diagnostic-result,.capability-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:none}.capability-detail{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:6px}.capability-detail summary{cursor:pointer;overflow-wrap:anywhere}#diagnostic-status{font-size:12px}
 
 .atlas-filters{margin:12px 0}.atlas-filters select{display:block;width:100%;margin:5px 0 8px;padding:8px;color:inherit;background:#101620;border:1px solid var(--line);border-radius:6px;font:inherit}#endpoint-count{font-size:12px;color:var(--muted)}#active-routes .item>div{min-width:0;overflow-wrap:anywhere}#active-routes .item button{flex-shrink:0}
+
+#link-preview{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere}#link-preview p{margin:3px 0;font-size:12px}
