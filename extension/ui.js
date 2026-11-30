@@ -287,7 +287,7 @@ $("graph-zoom").addEventListener("input",()=>{$("graph-zoom-value").textContent=
 $("graph-fit").addEventListener("click",()=>{$("graph-zoom").value="100";$("graph-zoom-value").textContent="100%";renderGraph();$("graph").scrollTo(0,0);});
 const selections=new Map();
 function renderApproval(parent,endpoint){
- if(endpoint.role==="client"){const button=action("Approve request-only client",()=>labCommand("lab.approve",endpoint,[]));button.disabled=!endpoint.described;parent.append(el("p","Echo-only client · 15-minute approval"),button);return;}
+ if(endpoint.role==="client"){const button=action("Approve request-only client",()=>labCommand("lab.approve",endpoint,[]));button.disabled=!endpoint.described;parent.append(el("p",endpoint.internal?"Approve the local built-in echo diagnostic for 15 minutes. Other targets require separate links.":"Echo-only client · 15-minute approval"),button);return;}
  const key=endpoint.connection;
  const available=endpoint.capabilities.map(c=>c.id);
  let selected=selections.get(key);
@@ -315,7 +315,7 @@ function renderLab(){
  if(!visible.length)$("lab-endpoints").append(el("p","No matching endpoints."));
  for(const e of visible){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
-  if(e.kind==="adapter"){if(e.internal)info.append(el("p","Integrated local connection · no remote access"));else info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
+  if(e.kind==="adapter"){if(e.internal)info.append(el("p",e.role==="client"?"Integrated local connection · no remote access":"Built-in diagnostic · only integrated gateway may call"));else info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
   if(e.kind==="provider")info.append(el("p",e.mode==="handoff"?"Human-reviewed prompts and replies":"Model: "+e.model+" · isolated prompts only"));
   if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
   if(e.kind==="adapter"&&!e.internal)row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));

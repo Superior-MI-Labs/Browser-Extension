@@ -1,0 +1,4 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {redirectFor,verifyRedirect,createPkceTransaction} from "../website/sdk/oauth-preflight.js";
+test("main callback uses actual installed identity, not fixture ID",async()=>{const id="b".repeat(32),redirect=redirectFor(id),config={issuer:"https://auth.example.test",authorizationEndpoint:"https://auth.example.test/oauth2/authorize",tokenEndpoint:"https://auth.example.test/oauth2/token",clientId:"client",resource:"https://gateway.example.test/companion",scope:"openid",redirect};assert.equal(verifyRedirect(redirect,id),redirect);assert.throws(()=>verifyRedirect(redirect,"a".repeat(32)));await assert.rejects(createPkceTransaction(config,"a".repeat(32)));const t=await createPkceTransaction(config,id);const state=new URL(t.authorizationUrl).searchParams.get("state");assert.equal(t.consume(redirect+"?code=test&state="+state).redirect,redirect);});
