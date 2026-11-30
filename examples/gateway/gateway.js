@@ -31,4 +31,5 @@ $("send").addEventListener("click",async()=>{
  finally{if(job===controller)job=null;render();}
 });
 $("cancel").addEventListener("click",()=>job?.abort());
+window.addEventListener("pagehide",()=>{job?.abort();client?.disconnect();});
 render();

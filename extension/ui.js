@@ -42,6 +42,7 @@ function render(){
  renderChat();
  renderGraph();
  renderDeveloper();
+ renderRoutes();
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
@@ -187,10 +188,12 @@ if(installed){
  safe(()=>shieldCommand("shield.status"));
  chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[SHIELD_KEY])safe(()=>shieldCommand("shield.status"));});
 }
+function visibleEndpoints(){const q=$("endpoint-search").value.trim().toLowerCase(),status=$("endpoint-status-filter").value;return (lab?.endpoints??[]).filter(e=>(status==="all"||e.status===status)&&[e.name,e.id,e.role,e.kind,...e.capabilities.map(c=>c.id+" "+c.name)].join(" ").toLowerCase().includes(q));}
 function renderGraph(){
- const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 "+Math.max(220,Math.ceil((lab?.endpoints.length??0)/3)*70+135));svg.setAttribute("aria-label","Live bridge connection graph");
+ const external=visibleEndpoints();
+ const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 "+Math.max(220,Math.ceil(external.length/3)*70+135));svg.setAttribute("aria-label","Live bridge connection graph");
  function shape(tag,attrs,parent){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
- const online=state.enabled.bridge,external=lab?.endpoints??[],active=new Set((lab?.routes??[]).flatMap(r=>[r.source,r.target]));
+ const online=state.enabled.bridge,active=new Set((lab?.routes??[]).flatMap(r=>[r.source,r.target]));
  const nodes=[{id:"bridge",x:170,y:105,name:"Bridge",status:online?"connected":"offline"},{id:"echo",x:170,y:28,name:"Local echo",status:online?"connected":"offline"},...external.map((e,i)=>({...e,x:55+(i%3)*115,y:165+Math.floor(i/3)*70}))];
  if(!nodes.some(n=>n.id===selected))selected="bridge";
  for(const n of nodes.slice(1))shape("line",{x1:170,y1:105,x2:n.x,y2:n.y,stroke:n.status==="connected"?"#65c7bb":n.status==="pending"?"#d9ac64":"#64748b","stroke-width":active.has(n.id)?3.5:n.status==="connected"?2.5:1.5,"stroke-dasharray":active.has(n.id)?"7 5":n.status==="connected"?"":"5 5",class:active.has(n.id)?"traffic-edge":""},svg);
@@ -235,7 +238,9 @@ function renderLab(){
  for(const key of selections.keys())if(!lab.endpoints.some(e=>e.status==="pending"&&e.connection===key))selections.delete(key);
  $("lab-summary").textContent=lab.endpoints.filter(e=>e.status==="connected").length+" connected · "+lab.pending+" in flight";
  $("lab-endpoints").replaceChildren();
- for(const e of lab.endpoints){
+ const visible=visibleEndpoints();$("endpoint-count").textContent=visible.length+" of "+lab.endpoints.length+" registered endpoints";
+ if(!visible.length)$("lab-endpoints").append(el("p","No matching endpoints."));
+ for(const e of visible){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
   if(e.kind==="adapter"){info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
   if(e.kind==="provider")info.append(el("p",e.mode==="handoff"?"Human-reviewed prompts and replies":"Model: "+e.model+" · isolated prompts only"));
@@ -245,8 +250,20 @@ function renderLab(){
  }
  $("lab-events").replaceChildren();
  for(const e of [...lab.events].reverse().slice(0,6))$("lab-events").append(el("p",e.source+" → "+e.target+" · "+e.capability+" · "+e.status));
+ renderRoutes();
  renderLinks();
 }
+function renderRoutes(){
+ const list=$("active-routes");list.replaceChildren();
+ const routes=lab?.routes??[];
+ if(!routes.length){list.append(el("p",installed?"No active requests.":"Requires an installed extension."));return;}
+ const name=id=>lab.endpoints.find(e=>e.id===id)?.name??id;
+ for(const route of routes){const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",name(route.source)+" → "+name(route.target)),el("p",route.capability+" · started "+new Date(route.startedAt).toLocaleTimeString()+" · deadline "+new Date(route.deadline).toLocaleTimeString()));row.append(info,action("Cancel request",()=>labCommand("lab.cancelRoute",{},undefined,{route:route.route})));list.append(row);}
+}
+function refreshEndpointFilters(){renderGraph();renderLab();}
+$("endpoint-search").addEventListener("input",refreshEndpointFilters);
+$("endpoint-status-filter").addEventListener("change",refreshEndpointFilters);
+$("endpoint-reset").addEventListener("click",()=>{$("endpoint-search").value="";$("endpoint-status-filter").value="all";refreshEndpointFilters();});
 function renderLinks(){
  const peers=lab.endpoints.filter(e=>["adapter","provider"].includes(e.kind)&&e.status==="connected");
  const provider=peers.find(e=>e.id==="provider-ollama");

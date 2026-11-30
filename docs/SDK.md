@@ -30,3 +30,6 @@ The browser qualification additionally runs the pinned plugin session in a test-
 
 ## Transport boundary hardening (v0.3.7)
 Use `receiveText` for bounded UTF-8 JSON text frames; binary, oversized and malformed frames close the lease. Missing or invalid generation is a protocol failure, while well-formed stale generations are ignored. A separate companion-side request timer prevents a stalled SDK request from extending its deadline. Unknown SDK failures map only to fixed wire codes. Observer exceptions fail closed and cannot prevent port teardown. The combined Chromium fixture enters the same bounded text decoder used by a future transport. No network or credential handling has been enabled.
+
+## Connection management (v0.4.2)
+The companion may be opened as a dedicated session tab. It holds its own runtime connection; no approval transfers from another page. Page hide closes the local SDK connection and aborts local work, with port disconnect as independent teardown. Connection Atlas can filter endpoints and cancel a specific active route using its worker-generated route ID. This is an internal UI-only operation, not a new external SDK capability. External registry messages remain unchanged. No network admission yet.

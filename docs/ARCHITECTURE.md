@@ -58,3 +58,6 @@ The internal popup-only worker route invokes one bundled isolated-world top-fram
 
 ## Command Center (v0.4.1)
 UI commands are a fixed local catalog derived from module views plus existing echo/status actions. No terminal, arbitrary dispatch, external capabilities or second permission store. The capability explorer projects live registry schemas; listing does not grant invocation. Diagnostics are counts and booleans only and copied explicitly. Browser selection rejects ranges intersecting editable elements as well as editable endpoints. Preview remains isolated.
+
+## Live connection management (v0.4.2)
+The Atlas filters are projections of the existing registry snapshot and do not change discovery, grants or links. Active request metadata includes worker route ID and deadline, never inputs or outputs. Local cancel uses the existing terminal route lifecycle, not a second queue. The companion tab owns its connection until page close; no credentials or remote transport are present.
