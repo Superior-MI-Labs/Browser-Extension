@@ -71,6 +71,7 @@ export function labCommand(m){return enqueue(async()=>{
  await reconcileAI();
  if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection,m.capabilities);
  else if(m.type==="lab.revoke")registry.revoke(m.endpoint,m.connection);
+ else if(m.type==="lab.cancelRoute")registry.cancelRoute(m.route);
  else if(m.type==="lab.ai.enable")await enableAI(m.model);
  else if(m.type==="lab.handoff.enable")enableHandoff(m.service,m.link);
  else if(m.type==="lab.handoff.reply")completeHandoff(m,false);

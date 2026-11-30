@@ -51,7 +51,7 @@ export class Registry{
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
   return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
- }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({source,target,capability})=>({source,target,capability})),events:this.events.slice()};}
+ }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({route,source,target,capability,startedAt,deadline})=>({route,source,target,capability,startedAt,deadline})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
  broadcast(){const s=this.snapshot();for(const peer of this.peers.values()){
@@ -127,6 +127,7 @@ export class Registry{
   if(client){p.expiresAt=this.clock()+CLIENT_LEASE_MS;p.leaseTimer=setTimeout(()=>this.disconnect(p),CLIENT_LEASE_MS);p.leaseTimer?.unref?.();}
   this.broadcast();
  }
+ cancelRoute(route){const p=this.pending.get(route);if(!p)throw Error("Request is no longer active");this.finish(p,"cancelled",null);}
  revoke(id,connection){const p=this.peers.get(id);if(!p||p.connection!==connection)throw Error("Connection changed");this.disconnect(p);}
  disconnect(peer){
   if(this.peers.get(peer.id)!==peer)return;
@@ -157,8 +158,9 @@ export class Registry{
    if([...this.pending.values()].some(p=>p.source===peer.id&&p.id===m.id)||this.pending.size>=8)throw Error("Duplicate request or relay busy");
    if(client&&(peer.used.has(m.id)||peer.used.size>=CLIENT_MAX_REQUESTS))throw Error("Request ID reused or client request limit reached");
    const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);if(client)peer.used.add(m.id);
-   const p={route:this.uuid(),source:peer.id,target:target.id,id:m.id,capability:m.capability};
-   p.timer=setTimeout(()=>this.finish(p,"timeout",null),m.capability===AI_CAPABILITY?(target.id===HANDOFF_ENDPOINT?HANDOFF_TIMEOUT:125000):this.timeout);this.pending.set(p.route,p);
+   const duration=m.capability===AI_CAPABILITY?(target.id===HANDOFF_ENDPOINT?HANDOFF_TIMEOUT:125000):this.timeout;
+   const p={route:this.uuid(),source:peer.id,target:target.id,id:m.id,capability:m.capability,startedAt:now,deadline:now+duration};
+   p.timer=setTimeout(()=>this.finish(p,"timeout",null),duration);this.pending.set(p.route,p);
    if(!this.send(target,{type:"invoke",version:PROTOCOL,route:p.route,source:peer.id,capability:p.capability,input}))this.finish(p,"disconnected",null);
    else this.emit();
   }else if(m.type==="resolve"){
