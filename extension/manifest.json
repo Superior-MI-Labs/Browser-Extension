@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Superior MI Browser Extension",
+  "version": "0.1.0",
+  "description": "Local-first modular browser workspace and interoperability foundation.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "storage",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "https://superior-mi-labs.github.io/*"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open Superior MI Workspace"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "options_page": "index.html"
+}
