@@ -25,7 +25,7 @@ def qualify_scroll(popup):
     # automatically scrolls controls, so it alone cannot detect a trapped scrollport.
     for width,height in ((420,560),(340,320)):
         popup.set_viewport_size({"width":width,"height":height})
-        for view in ("home","connections","modules","shield","chat","activity","updates"):
+        for view in ("home","connections","modules","shield","chat","browser","activity","updates"):
             popup.evaluate("(view)=>{location.hash=view}",view)
             expect(popup.locator("#"+view)).to_be_visible()
             # Start at top after navigation; assert the root is the scroll owner.
@@ -322,6 +322,10 @@ def run():
             expect(popup.locator("#shield-status")).to_have_text("Protection off")
             assert probe(), "Disabling protection must restore requests"
             print("Shield network blocking, first-party preservation, site exception, disable PASS",flush=True)
+            fixture.bring_to_front()
+            denied=popup.evaluate("()=>chrome.runtime.sendMessage({type:'browser.inspect',mode:'details'})")
+            assert "error" in denied,denied
+            print("Browser inspection without host grant rejected PASS",flush=True)
             popup.get_by_role("button",name="Home",exact=True).click()
             popup.get_by_role("button",name="AI Chat Bridge").click()
             expect(popup.locator("#chat-status")).to_have_text("Not connected")
@@ -421,6 +425,9 @@ class OllamaFixture(BaseHTTPRequestHandler):
         self.send_response(200);self.send_header("Content-Type","application/json")
         self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
     def do_GET(self):
+        if self.path.startswith("/inspection"):
+            body=b'<!doctype html><title>Inspection fixture</title><p id="sample">Selected sample</p><input value="private form value"><div contenteditable="true">private editable text</div>'
+            self.send_response(200);self.send_header("Content-Type","text/html");self.end_headers();self.wfile.write(body);return
         if self.path!="/api/tags":self.send_error(404);return
         self.reply({"models":[{"name":"fixture:latest"}]})
     def do_POST(self):
@@ -466,7 +473,28 @@ def qualify_chat():
             eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
             pg.goto("chrome-extension://"+eid+"/popup.html")
+            pg.get_by_role("button",name="Browser Tools").click()
+            page=ctx.new_page();page.goto("http://127.0.0.1:11434/inspection?private=secret")
+            page.bring_to_front()
+            page.evaluate("()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('#sample'));getSelection().removeAllRanges();getSelection().addRange(range)}")
+            # An ordinary extension tab stands in for the native toolbar in headless CI.
+            # The fixture has a test-only loopback host grant; no native activeTab gesture.
+            pg.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(pg.locator("#browser-status")).to_have_text("Inspection complete.")
+            expect(pg.locator("#browser-title")).to_have_text("Inspection fixture")
+            expect(pg.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
+            expect(pg.locator("#browser-text")).to_have_value("Selected sample")
+            page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
+            pg.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(pg.locator("#browser-status")).to_have_text("No non-editable selection found.")
+            expect(pg.locator("#browser-text")).to_have_value("")
+            pg.locator("#browser-clear").evaluate("el=>el.click()")
+            expect(pg.locator("#browser-result")).to_be_hidden()
+            page.close()
+            pg.bring_to_front()
+            pg.get_by_role("button",name="Home",exact=True).click()
             pg.get_by_role("button",name="AI Chat Bridge").click()
+            print("Read-only page inspector, selected text, editable exclusion, origin-only and clear PASS (test-only host grant)",flush=True)
             expect(pg.locator("#chat-status")).to_have_text("Discover and select a model")
             # Exercise discovery via the real worker and HTTP fixture, not a JS mock.
             result=pg.evaluate("()=>chrome.runtime.sendMessage({type:'chat.models'})")

@@ -19,11 +19,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:false):state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -35,7 +35,7 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderShield();
  renderChat();
@@ -43,6 +43,24 @@ function render(){
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
+let inspectionSeq=0;
+function clearInspection(){
+ inspectionSeq++;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent=popup?"No inspection yet.":"Open the installed toolbar on a web page.";$("browser-clear").disabled=true;
+ $("browser-details").disabled=!popup;$("browser-selection").disabled=!popup;
+}
+async function inspectPage(mode){
+ clearInspection();const seq=inspectionSeq;$("browser-details").disabled=true;$("browser-selection").disabled=true;$("browser-clear").disabled=false;$("browser-status").textContent="Inspecting active page…";
+ try{
+  const result=await chrome.runtime.sendMessage({type:"browser.inspect",mode});if(seq!==inspectionSeq)return;if(result.error)throw Error(result.error);
+  const p=result.page;$("browser-title").textContent=p.title||"(Untitled)";$("browser-origin").textContent=p.origin;$("browser-text").value=p.selection;$("browser-truncated").textContent=p.truncated?"Selection limited to 4000 characters.":"";$("browser-result").hidden=false;
+  $("browser-status").textContent=mode==="selection"&&!p.selection?"No non-editable selection found.":"Inspection complete.";
+ }catch(e){if(seq===inspectionSeq)$("browser-status").textContent=e.message;}
+ finally{if(seq===inspectionSeq){$("browser-details").disabled=!popup;$("browser-selection").disabled=!popup;}}
+}
+$("browser-details").addEventListener("click",()=>inspectPage("details"));
+$("browser-selection").addEventListener("click",()=>inspectPage("selection"));
+$("browser-clear").addEventListener("click",clearInspection);
+clearInspection();
 for(const service of CHAT_SERVICES){const option=el("option",service.name);option.value=service.id;$("handoff-service").append(option);}
 function renderHandoff(){
  const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;

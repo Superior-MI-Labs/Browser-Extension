@@ -3,7 +3,7 @@ export const MODULES = Object.freeze([
  {id:"launcher",name:"Application Launcher",description:"Shortcuts to independent Superior MI projects",ready:true},
  {id:"chat",name:"AI Chat Bridge",description:"Existing chat handoff and optional Ollama model access",ready:true,managed:true,view:"chat"},
  {id:"shield",name:"Superior MI Shield",description:"Local third-party domain blocking and site exceptions",ready:true,managed:true,view:"shield"},
- {id:"browser",name:"Browser Tools",description:"Scoped browser inspection and interaction",ready:false},
+ {id:"browser",name:"Browser Tools",description:"User-triggered active-page details and selected text",ready:true,managed:true,view:"browser"},
  {id:"developer",name:"Developer Tools",description:"API explorer and command center",ready:false},
  {id:"workspaces",name:"Workspaces",description:"Saved project environments",ready:false},
  {id:"local",name:"Local Bridge",description:"Optional native companion",ready:false}
@@ -52,5 +52,5 @@ export const APPLICATIONS=Object.freeze([
 ]);
 export function workspaceView(hash){
  const v=String(hash??"").replace(/^#/,"");
- return ["home","connections","modules","activity","updates","shield","chat"].includes(v)?v:"home";
+ return ["home","connections","modules","activity","updates","shield","chat","browser"].includes(v)?v:"home";
 }

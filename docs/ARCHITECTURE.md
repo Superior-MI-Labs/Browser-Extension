@@ -52,3 +52,6 @@ The manual handoff and Ollama share provider peer registration and the ai.genera
 
 ## Request-only client role
 Reuse the registered companion adapter boundary for future authenticated outbound gateways. The locally selected client role has no exported operations and an echo-only directional link policy, explicit approval, short lease and bounded replay protection. SDK promises correlate existing v1 replies; no second router or grants. Remote authentication and installation binding remain separate gateway responsibilities.
+
+## Browser Tools foundation (v0.4.0)
+The internal popup-only worker route invokes one bundled isolated-world top-frame read function. Chrome activeTab permission supplies temporary access on invocation; no new host origins. Query active tab before and after the operation, verify exact page URL at injection, return origin only, bounded title and explicit non-editable selection. No page body, form values, cross-frame inspection, persistent results or external route. Public preview and full workspace cannot invoke it. Existing optional host permissions can also authorize their respective origins; the explicit local inspection action is still required. Native toolbar gesture is not simulated by headless CI; positive fixture uses a test-only existing loopback host grant.
