@@ -21,7 +21,7 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
+function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
@@ -47,7 +47,7 @@ function render(){
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
-let nativeGranted=false,nativeBusy=false,nativeEpoch=0;
+let nativeGranted=false,nativeBusy=false,nativeEpoch=0,nativeProjects=[];
 const nativePermission={permissions:["nativeMessaging"]};
 function renderNative(){
  $("native-extension-id").value=installed?chrome.runtime.id:"";
@@ -55,8 +55,9 @@ function renderNative(){
  $("native-status").textContent=!installed?"Requires installed extension.":nativeGranted?"Permission granted. Test companion to verify installation.":"No permission granted.";
  $("native-enable").disabled=!installed||nativeGranted||nativeBusy;$("native-disable").disabled=!installed||!nativeGranted;
  $("native-diagnostic").disabled=!installed||!nativeGranted||nativeBusy;$("native-echo").disabled=!installed||!nativeGranted||nativeBusy;
+ $("native-project-refresh").disabled=!installed||!nativeGranted||nativeBusy;$("native-project").disabled=!nativeGranted||nativeBusy||!nativeProjects.length;$("native-file").disabled=!nativeGranted||nativeBusy||!$("native-file").value;$("native-read").disabled=!nativeGranted||nativeBusy||!$("native-file").value;
 }
-async function nativeStatus(){if(installed){const out=await chrome.runtime.sendMessage({type:"local.status"});if(out.error)throw Error(out.error);nativeGranted=out.granted===true;}renderNative();render();}
+async function nativeStatus(){if(installed){const out=await chrome.runtime.sendMessage({type:"local.status"});if(out.error)throw Error(out.error);nativeGranted=out.granted===true;if(!nativeGranted)setNativeProjects([]);}renderNative();render();}
 async function nativeCall(type){
  if(nativeBusy||!nativeGranted)return;
  const epoch=++nativeEpoch;nativeBusy=true;renderNative();$("native-result").textContent="Testing…";
@@ -65,12 +66,43 @@ async function nativeCall(type){
  finally{nativeBusy=false;renderNative();}
 }
 $("native-enable").addEventListener("click",()=>safe(async()=>{await chrome.permissions.request(nativePermission);await nativeStatus();}));
-$("native-disable").addEventListener("click",()=>safe(async()=>{nativeEpoch++;$("native-result").textContent="";await chrome.permissions.remove(nativePermission);await nativeStatus();}));
+$("native-disable").addEventListener("click",()=>safe(async()=>{nativeEpoch++;$("native-result").textContent="";setNativeProjects([]);await chrome.permissions.remove(nativePermission);await nativeStatus();}));
 $("native-diagnostic").addEventListener("click",()=>nativeCall("local.diagnostic"));
 $("native-echo").addEventListener("click",()=>nativeCall("local.echo"));
 $("native-clear").addEventListener("click",()=>{nativeEpoch++;$("native-result").textContent="";});
+function clearNativeFile(){nativeEpoch++;$("native-file-text").value="";$("native-file-status").textContent="File content cleared.";}
+function renderNativeFiles(){
+ const selected=$("native-project").value,before=$("native-file").value,project=nativeProjects.find(p=>p.id===selected);
+ $("native-file").replaceChildren();
+ for(const file of project?.files??[]){const option=el("option",file);option.value=file;$("native-file").append(option);}
+ if(project?.files.includes(before))$("native-file").value=before;
+ clearNativeFile();renderNative();
+}
+function setNativeProjects(projects){
+ nativeProjects=projects;const before=$("native-project").value;$("native-project").replaceChildren();
+ for(const p of projects){const option=el("option",p.id);option.value=p.id;$("native-project").append(option);}
+ if(projects.some(p=>p.id===before))$("native-project").value=before;
+ renderNativeFiles();
+}
+async function nativeProjectCall(read){
+ if(nativeBusy||!nativeGranted)return;
+ if(!read)setNativeProjects([]);else clearNativeFile();
+ const epoch=++nativeEpoch;nativeBusy=true;renderNative();$("native-file-status").textContent=read?"Reading selected file…":"Loading local grants…";
+ try{
+  const out=await chrome.runtime.sendMessage(read?{type:"local.projects.read",project:$("native-project").value,file:$("native-file").value}:{type:"local.projects.list"});
+  if(epoch!==nativeEpoch)return;if(out.error)throw Error(out.error);
+  if(read){$("native-file-text").value=out.output.text;$("native-file-status").textContent="Read locally. Review before sharing.";}
+  else{setNativeProjects(out.output.projects);$("native-file-status").textContent=nativeProjects.length?"Select a granted file.":"No local file grants.";}
+ }catch(e){if(epoch===nativeEpoch)$("native-file-status").textContent=e.message;}
+ finally{nativeBusy=false;renderNative();}
+}
+$("native-project-refresh").addEventListener("click",()=>nativeProjectCall(false));
+$("native-read").addEventListener("click",()=>nativeProjectCall(true));
+$("native-project").addEventListener("change",renderNativeFiles);
+$("native-file").addEventListener("change",clearNativeFile);
+$("native-file-clear").addEventListener("click",clearNativeFile);
 renderNative();
-if(installed){safe(nativeStatus);chrome.permissions.onRemoved.addListener(p=>{if(p.permissions?.includes("nativeMessaging")){nativeEpoch++;$("native-result").textContent="";safe(nativeStatus);}});chrome.permissions.onAdded.addListener(p=>{if(p.permissions?.includes("nativeMessaging"))safe(nativeStatus);});}
+if(installed){safe(nativeStatus);chrome.permissions.onRemoved.addListener(p=>{if(p.permissions?.includes("nativeMessaging")){nativeEpoch++;$("native-result").textContent="";setNativeProjects([]);safe(nativeStatus);}});chrome.permissions.onAdded.addListener(p=>{if(p.permissions?.includes("nativeMessaging"))safe(nativeStatus);});}
 let commandBusy=false,commandEpoch=0;
 function echoRequest(text){return request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text}}});}
 function renderDeveloper(){
