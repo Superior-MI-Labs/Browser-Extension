@@ -1,3 +1,4 @@
+import {DEV_REDIRECT,CALLBACK_PATH,verifyRedirect} from "./oauth-preflight.js";
 import {BridgeClient} from "./client.js";
 const $=id=>document.getElementById(id);
 $("own").value=chrome.runtime.id;
@@ -33,3 +34,17 @@ $("send").addEventListener("click",async()=>{
 $("cancel").addEventListener("click",()=>job?.abort());
 window.addEventListener("pagehide",()=>{job?.abort();client?.disconnect();});
 render();
+
+const identityPermission={permissions:["identity"]};
+$("oauth-redirect").value=DEV_REDIRECT;
+async function identityStatus(){
+ const granted=await chrome.permissions.contains(identityPermission);
+ $("identity-revoke").disabled=!granted;
+ if(!granted){$("identity-status").textContent="Identity permission not granted.";return;}
+ try{verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH));$("identity-status").textContent="Browser callback verified. Login and pairing remain disabled.";}
+ catch{$("identity-status").textContent="Callback mismatch or identity API unavailable. Do not register this build.";}
+}
+$("identity-check").addEventListener("click",async()=>{try{await chrome.permissions.request(identityPermission);await identityStatus();}catch{$("identity-status").textContent="Identity permission unavailable."; }});
+$("identity-revoke").addEventListener("click",async()=>{try{await chrome.permissions.remove(identityPermission);await identityStatus();}catch{$("identity-status").textContent="Could not revoke; review browser extension permissions."; }});
+chrome.permissions.onRemoved.addListener(()=>identityStatus().catch(()=>{}));
+identityStatus().catch(()=>{$("identity-status").textContent="Identity API unavailable.";});

@@ -26,7 +26,7 @@ for role in ('A','B'):
         z.write(ext/'style.css','style.css')
 source=root/'examples'/'gateway'
 with zipfile.ZipFile(dist/'sdk'/'gateway-companion.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for name in ('manifest.json','gateway-worker.js','gateway.html','gateway.js'): z.write(source/name,name)
+    for name in ('manifest.json','gateway-worker.js','gateway.html','gateway.js','oauth-preflight.js'): z.write(source/name,name)
     z.write(root/'website'/'sdk'/'client.js','client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','companion-session.js')
     z.write(ext/'style.css','style.css')

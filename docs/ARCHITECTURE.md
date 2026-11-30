@@ -75,3 +75,6 @@ Native messaging is a separate OS transport, not a second application router. On
 
 ## Exact local file grants (v0.4.6)
 Host-owned, user-created scope file is the sole grant authority. The internal UI lists only named projects and exact relative paths, and explicitly reads a selected bounded UTF-8 file. No scanning, writes or commands. Open directories by descriptor without symlink following, verify bound root identity, open final file nonblocking/no-follow and require a regular single-link file. No external registry exposure. Root paths stay native; UI content is transient and cleared on permission revocation or leaving the view.
+
+## Companion OAuth preflight (v0.4.7)
+Separate development companion owns optional identity permission and the deterministic callback. Offline transaction helper creates random S256 verifier/state, binds one exact callback, validates state and optional issuer, expires after five minutes, consumes once. No authorization URL is launched, no tokens requested or stored. Hosted MCP OAuth is independent from future companion enrollment and Bridge local permission.
