@@ -25,7 +25,7 @@ def qualify_scroll(popup):
     # automatically scrolls controls, so it alone cannot detect a trapped scrollport.
     for width,height in ((420,560),(340,320)):
         popup.set_viewport_size({"width":width,"height":height})
-        for view in ("home","connections","modules","shield","chat","browser","developer","activity","updates"):
+        for view in ("home","connections","modules","shield","chat","browser","developer","local","activity","updates"):
             popup.evaluate("(view)=>{location.hash=view}",view)
             expect(popup.locator("#"+view)).to_be_visible()
             # Start at top after navigation; assert the root is the scroll owner.
@@ -347,6 +347,9 @@ def run():
             assert "Grant local Ollama access first" in result["error"],result
             assert not errors,errors
             print("Unmodified extension rejects ungranted Ollama access PASS",flush=True)
+            denied=popup.evaluate("()=>chrome.runtime.sendMessage({type:'local.diagnostic'})")
+            assert "Grant optional" in denied["error"],denied
+            print("Ungranted native access rejected PASS",flush=True)
             # Dedicated packaged companion, with a delayed echo fixture on an actual port.
             popup.get_by_role("button",name="Connections",exact=True).click()
             ia.get_by_role("button",name="Disconnect").click()
@@ -522,6 +525,8 @@ def qualify_chat():
         origin="http://127.0.0.1/*"
         manifest["optional_host_permissions"].remove(origin)
         manifest["host_permissions"]=[origin]
+        manifest["optional_permissions"].remove("nativeMessaging")
+        manifest["permissions"].append("nativeMessaging")
         path.write_text(json.dumps(manifest))
         adapter=tmp/"adapter";extract(DIST/"sdk/example-adapter-a.zip",adapter)
         paths=",".join((str(ext),str(adapter)))
@@ -538,6 +543,23 @@ def qualify_chat():
             eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
             pg.goto("chrome-extension://"+eid+"/popup.html")
+            # Actual native host registered in the isolated Chromium user-data dir.
+            extract(DIST/"sdk/local-bridge-linux.zip",tmp)
+            native=tmp/"local-bridge-linux"/"host.py";native.chmod(0o700)
+            manifest_dir=tmp/"profile"/"NativeMessagingHosts";manifest_dir.mkdir(exist_ok=True)
+            host_name="com.superior_mi.local_bridge"
+            (manifest_dir/(host_name+".json")).write_text(json.dumps({"name":host_name,"description":"CI diagnostic","path":str(native),"type":"stdio","allowed_origins":["chrome-extension://"+eid+"/"]}))
+            pg.get_by_role("button",name="Local Bridge").click()
+            expect(pg.locator("#native-diagnostic")).to_be_enabled()
+            pg.locator("#native-diagnostic").click()
+            expect(pg.locator("#native-result")).to_contain_text(host_name)
+            pg.locator("#native-text").fill("Native echo fixture")
+            pg.locator("#native-echo").click()
+            expect(pg.locator("#native-result")).to_contain_text("Native echo fixture")
+            pg.locator("#native-clear").click()
+            expect(pg.locator("#native-result")).to_have_text("")
+            pg.get_by_role("button",name="Home",exact=True).click()
+            print("Actual Chromium native messaging host diagnostic and echo PASS (test-only permission grant)",flush=True)
             pg.get_by_role("button",name="Browser Tools").click()
             page=ctx.new_page();page.goto("http://127.0.0.1:11434/inspection?private=secret")
             page.bring_to_front()

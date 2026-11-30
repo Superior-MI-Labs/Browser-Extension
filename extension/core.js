@@ -6,7 +6,7 @@ export const MODULES = Object.freeze([
  {id:"browser",name:"Browser Tools",description:"User-triggered active-page details and selected text",ready:true,managed:true,view:"browser"},
  {id:"developer",name:"Developer Tools",description:"Searchable command center, live capability explorer and diagnostics",ready:true,managed:true,view:"developer"},
  {id:"workspaces",name:"Workspaces",description:"Saved project environments",ready:false},
- {id:"local",name:"Local Bridge",description:"Optional native companion",ready:false}
+ {id:"local",name:"Local Bridge",description:"Optional native companion diagnostic and echo",ready:true,managed:true,view:"local"}
 ]);
 export const RELEASE_URL="https://superior-mi-labs.github.io/Browser-Extension/release.json";
 export const SITE_URL="https://superior-mi-labs.github.io/Browser-Extension/";
@@ -52,5 +52,5 @@ export const APPLICATIONS=Object.freeze([
 ]);
 export function workspaceView(hash){
  const v=String(hash??"").replace(/^#/,"");
- return ["home","connections","modules","activity","updates","shield","chat","browser","developer"].includes(v)?v:"home";
+ return ["home","connections","modules","activity","updates","shield","chat","browser","developer","local"].includes(v)?v:"home";
 }

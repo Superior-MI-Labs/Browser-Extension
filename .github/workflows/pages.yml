@@ -15,9 +15,11 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+      - run: python3 tests/native-host.test.py
       - run: |
           node --check extension/worker.js
           node --check extension/browser-tools.js
+          node --check extension/local-service.js
           node --check extension/commands.js
           node --check extension/atlas-view.js
           node --check extension/ui.js

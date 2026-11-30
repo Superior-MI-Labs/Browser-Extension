@@ -30,6 +30,9 @@ with zipfile.ZipFile(dist/'sdk'/'gateway-companion.zip','w',zipfile.ZIP_DEFLATED
     z.write(root/'website'/'sdk'/'client.js','client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','companion-session.js')
     z.write(ext/'style.css','style.css')
+with zipfile.ZipFile(dist/'sdk'/'local-bridge-linux.zip','w',zipfile.ZIP_DEFLATED) as z:
+    for name in ('host.py','install.py'): z.write(root/'native'/name,'local-bridge-linux/'+name)
+    z.write(root/'docs'/'LOCAL-BRIDGE.md','local-bridge-linux/README.md')
 version=json.loads((ext/'manifest.json').read_text())['version']
 (dist/'release.json').write_text(json.dumps({'schema':1,'version':version,'package':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()},indent=2)+'\n')
 (dist/'.nojekyll').touch()

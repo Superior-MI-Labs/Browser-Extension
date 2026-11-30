@@ -21,11 +21,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:m.id==="developer"?true:false):state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:m.id==="developer"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -37,7 +37,7 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):m.id==="developer"?"Command center ready":"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):m.id==="developer"?"Command center ready":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderShield();
  renderChat();
@@ -47,6 +47,30 @@ function render(){
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
+let nativeGranted=false,nativeBusy=false,nativeEpoch=0;
+const nativePermission={permissions:["nativeMessaging"]};
+function renderNative(){
+ $("native-extension-id").value=installed?chrome.runtime.id:"";
+ $("native-summary").textContent=nativeGranted?"Permission granted · test companion":"Optional native companion";
+ $("native-status").textContent=!installed?"Requires installed extension.":nativeGranted?"Permission granted. Test companion to verify installation.":"No permission granted.";
+ $("native-enable").disabled=!installed||nativeGranted||nativeBusy;$("native-disable").disabled=!installed||!nativeGranted;
+ $("native-diagnostic").disabled=!installed||!nativeGranted||nativeBusy;$("native-echo").disabled=!installed||!nativeGranted||nativeBusy;
+}
+async function nativeStatus(){if(installed){const out=await chrome.runtime.sendMessage({type:"local.status"});if(out.error)throw Error(out.error);nativeGranted=out.granted===true;}renderNative();render();}
+async function nativeCall(type){
+ if(nativeBusy||!nativeGranted)return;
+ const epoch=++nativeEpoch;nativeBusy=true;renderNative();$("native-result").textContent="Testing…";
+ try{const out=await chrome.runtime.sendMessage({type,text:$("native-text").value});if(epoch!==nativeEpoch)return;if(out.error)throw Error(out.error);$("native-result").textContent=JSON.stringify(out.output,null,2);}
+ catch(e){if(epoch===nativeEpoch)$("native-result").textContent=e.message;}
+ finally{nativeBusy=false;renderNative();}
+}
+$("native-enable").addEventListener("click",()=>safe(async()=>{await chrome.permissions.request(nativePermission);await nativeStatus();}));
+$("native-disable").addEventListener("click",()=>safe(async()=>{nativeEpoch++;$("native-result").textContent="";await chrome.permissions.remove(nativePermission);await nativeStatus();}));
+$("native-diagnostic").addEventListener("click",()=>nativeCall("local.diagnostic"));
+$("native-echo").addEventListener("click",()=>nativeCall("local.echo"));
+$("native-clear").addEventListener("click",()=>{nativeEpoch++;$("native-result").textContent="";});
+renderNative();
+if(installed){safe(nativeStatus);chrome.permissions.onRemoved.addListener(p=>{if(p.permissions?.includes("nativeMessaging")){nativeEpoch++;$("native-result").textContent="";safe(nativeStatus);}});chrome.permissions.onAdded.addListener(p=>{if(p.permissions?.includes("nativeMessaging"))safe(nativeStatus);});}
 let commandBusy=false,commandEpoch=0;
 function echoRequest(text){return request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text}}});}
 function renderDeveloper(){
