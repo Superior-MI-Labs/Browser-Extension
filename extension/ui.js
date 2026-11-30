@@ -15,7 +15,29 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;function renderGraph(){
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===currentView));if(popup)document.querySelector("main").scrollTop=0;}
+function render(){
+ $("mode").textContent=installed?"v"+version:"Isolated preview";
+ $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&state.enabled[m.id]).length+" enabled";
+ $("activity-summary").textContent=state.activity.length+" recent local calls";
+ $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
+ $("launcher").replaceChildren();
+ if(state.enabled.launcher){
+  for(const {name,url} of APPLICATIONS){
+   const a=el("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);
+  }
+ }else $("launcher").append(el("p","Application launcher disabled."));
+ $("module-list").replaceChildren();
+ for(const m of MODULES){
+  const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
+  const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);$("module-list").append(row);
+ }
+ renderGraph();
+ $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
+ for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
+}
+function renderGraph(){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 220");svg.setAttribute("aria-label","Live bridge connection graph");
  function shape(tag,attrs,parent){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
  const online=state.enabled.bridge,external=lab?.endpoints??[];
@@ -58,28 +80,6 @@ async function labCommand(type,endpoint={}){
 if(installed){
  safe(()=>labCommand("lab.status"));
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")safe(()=>labCommand("lab.status"));});
-}
-for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===currentView));if(popup)document.querySelector("main").scrollTop=0;}
-function render(){
- $("mode").textContent=installed?"v"+version:"Isolated preview";
- $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&state.enabled[m.id]).length+" enabled";
- $("activity-summary").textContent=state.activity.length+" recent local calls";
- $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
- $("launcher").replaceChildren();
- if(state.enabled.launcher){
-  for(const {name,url} of APPLICATIONS){
-   const a=el("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);
-  }
- }else $("launcher").append(el("p","Application launcher disabled."));
- $("module-list").replaceChildren();
- for(const m of MODULES){
-  const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);$("module-list").append(row);
- }
- renderGraph();
- $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
- for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
 for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>show(b.dataset.view));
 for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go));
