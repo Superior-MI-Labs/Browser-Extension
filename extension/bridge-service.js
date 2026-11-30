@@ -77,7 +77,7 @@ export function labCommand(m){return enqueue(async()=>{
  else if(m.type==="lab.handoff.decline")completeHandoff(m,true);
  else if(m.type==="lab.link")registry.setLink(m.from,m.fromConnection,m.to,m.toConnection,m.enabled);
  else if(m.type==="lab.adapter.add"){
-  const e=adapterDescriptor(m.extensionId,m.name);if(e.extensionId===chrome.runtime.id)throw Error("Cannot register this extension as its own adapter");
+  const e=adapterDescriptor(m.extensionId,m.name,m.role??"adapter");if(e.extensionId===chrome.runtime.id)throw Error("Cannot register this extension as its own adapter");
   if(adapters.some(a=>a.id===e.id))throw Error("Adapter is already registered");
   if(adapters.length>=12)throw Error("Adapter catalog is full (12)");
   const next=[...adapters,e];await chrome.storage.local.set({[ADAPTER_KEY]:next});adapters=registry.setAdapters(next);

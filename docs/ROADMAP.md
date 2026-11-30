@@ -21,3 +21,5 @@
 Later: optional native messaging companion and structured local project tools; developer command palette, workspace snapshots, workflow composition, MCP adapter.
 
 Each milestone must validate security boundaries, compatibility and user experience. No automatic expansion of privileges.
+
+0.3.5: request-only companion pilot and SDK request lifecycle. Remote gateway handshake and authentication require joint qualification.

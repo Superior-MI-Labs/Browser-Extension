@@ -49,3 +49,6 @@ Ollama is a worker-owned provider peer in the existing registry, not a second ro
 
 ## Human-reviewed conversation endpoint (v0.3.4)
 The manual handoff and Ollama share provider peer registration and the ai.generate contract. A fixed service catalog validates an optional user-entered conversation URL, which remains in worker memory and is visible only to internal UI. No external tab or page permissions. One pending human-reviewed request, correlated reply, decline, cancellation and five-minute deadline subject to worker suspension. Provider discovery advertises mode so clients can distinguish human handoff from inference.
+
+## Request-only client role
+Reuse the registered companion adapter boundary for future authenticated outbound gateways. The locally selected client role has no exported operations and an echo-only directional link policy, explicit approval, short lease and bounded replay protection. SDK promises correlate existing v1 replies; no second router or grants. Remote authentication and installation binding remain separate gateway responsibilities.
