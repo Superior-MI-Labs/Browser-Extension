@@ -1,3 +1,4 @@
+import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
 import {handleShield} from "./shield-service.js";
 import {labCommand,setLabEnabled} from "./bridge-service.js";
@@ -7,6 +8,10 @@ const KEY="smi.state.v1";
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(sender.url?.split(/[?#]/,1)[0])){reply({error:"Unauthorized sender"});return false;}
+ if(message?.type==="browser.inspect"){
+  if(sender.url?.split(/[?#]/,1)[0]!==chrome.runtime.getURL("popup.html")){reply({error:"Open the toolbar on the page to inspect it."});return false;}
+  inspectActivePage(chrome,message.mode).then(page=>reply({page}),e=>reply({error:e.message}));return true;
+ }
  if(["chat.status","chat.models","chat.select","chat.send","chat.cancel","chat.clear","chat.disconnect"].includes(message?.type)){handleChat(message).then(reply,e=>reply({error:e.message}));return true;}
  if(["shield.status","shield.configure"].includes(message?.type)){handleShield(message).then(reply,e=>reply({error:e.message}));return true;}
  if(["updates.status","updates.check","updates.configure"].includes(message?.type)){handleUpdate(message).then(update=>reply({update}),e=>reply({error:e.message}));return true;}

@@ -17,6 +17,7 @@ jobs:
       - run: npm test
       - run: |
           node --check extension/worker.js
+          node --check extension/browser-tools.js
           node --check extension/ui.js
           node --check extension/layout.js
           node --check extension/updates.js
