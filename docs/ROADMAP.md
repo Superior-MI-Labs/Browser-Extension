@@ -2,6 +2,7 @@
 
 0.1: local workspace, module catalog, graph, internal echo relay, install/update distribution.
 0.1.1: compact toolbar popup, full workspace navigation, remove side panel.
+0.1.2: toolbar-first interaction, shared UI and optional full workspace expansion.
 0.2: authenticated application SDK and two independent test endpoints; reconnect and cancellation semantics.
 0.3: authorized AI API/local model adapters and Nexus integration, with scoped access.
 0.4: Shield filtering feasibility using MV3 declarativeNetRequest and properly licensed filter lists; independent privacy permissions and tests.
