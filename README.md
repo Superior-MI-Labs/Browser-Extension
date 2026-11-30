@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.6 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.7 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -41,3 +41,5 @@ Use this software only with accounts, data and systems you are authorized to acc
 Request-only gateway companion pilot: local echo qualification, not an authenticated remote ChatGPT connection.
 
 Download the [local gateway companion](https://superior-mi-labs.github.io/Browser-Extension/sdk/) for echo-only SDK qualification. No remote authentication or ChatGPT connection yet.
+
+Gateway text frame validation and independent companion deadlines hardened. No production transport yet.

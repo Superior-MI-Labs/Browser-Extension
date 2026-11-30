@@ -6,7 +6,15 @@ const fields=(x,keys)=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.
 const opaque=x=>typeof x==="string"&&x.length>0&&x.length<=128&&!/[\x00-\x20\x7f]/.test(x);
 const textOk=x=>typeof x==="string"&&x.length>0&&x.length<=1000;
 const bounded=x=>{try{return new TextEncoder().encode(JSON.stringify(x)).byteLength<=MAX_FRAME;}catch{return false;}};
-const errorCode=e=>({Cancelled:"cancelled",Timeout:"timeout","link-revoked":"denied","Capability not available on an approved link":"denied",Disconnected:"unavailable",timeout:"timeout",cancelled:"cancelled"}[e?.message]??"unavailable");
+const errorCodes=new Map([["Cancelled","cancelled"],["Timeout","timeout"],["link-revoked","denied"],["Capability not available on an approved link","denied"],["Disconnected","unavailable"],["timeout","timeout"],["cancelled","cancelled"]]);
+const errorCode=e=>errorCodes.get(e?.message)??"unavailable";
+// At the future text transport boundary reject binary and oversized data BEFORE parsing.
+export function decodeGatewayFrame(text){
+ if(typeof text!=="string"||text.length>MAX_FRAME||new TextEncoder().encode(text).byteLength>MAX_FRAME)throw Error("Invalid gateway frame");
+ let frame;try{frame=JSON.parse(text);}catch{throw Error("Invalid gateway frame");}
+ if(!frame||typeof frame!=="object"||Array.isArray(frame))throw Error("Invalid gateway frame");
+ return frame;
+}
 
 export function createEchoCompanion({client,send,disconnect,now=Date.now}){
  if(!client||typeof client.request!=="function"||typeof client.disconnect!=="function"||typeof send!=="function"||typeof disconnect!=="function")throw Error("Invalid companion boundary");
@@ -21,7 +29,7 @@ export function createEchoCompanion({client,send,disconnect,now=Date.now}){
  function close(notify=true){
   if(state==="closed")return;
   state="closed";clearTimeout(timer);
-  const job=pending;pending=null;job?.controller.abort();
+  const job=pending;pending=null;if(job){clearTimeout(job.timer);job.controller.abort();}
   if(notify&&generation)try{send(envelope("revoked"));}catch{}
   try{client.disconnect();}catch{}
   try{disconnect();}catch{}
@@ -61,11 +69,12 @@ export function createEchoCompanion({client,send,disconnect,now=Date.now}){
    if(!fields(msg,["version","generation","type","expiresAt"])||msg.version!==V||msg.type!=="offer"||!opaque(msg.generation)||!Number.isSafeInteger(msg.expiresAt)||msg.expiresAt<=now()||msg.expiresAt>now()+MAX_LEASE){close();return;}
    generation=msg.generation;offerExpiry=msg.expiresAt;state="awaiting-selection";schedule();maybeReady();return;
   }
+  if(!opaque(msg.generation)){close();return;}
   if(msg.generation!==generation)return;
   if(msg.version!==V||state!=="ready"){close();return;}
   if(msg.type==="cancel"){
    if(!fields(msg,["version","generation","type","id"])||!opaque(msg.id)){close();return;}
-   if(pending?.id===msg.id){const job=pending;pending=null;job.controller.abort();sendFrame("error",{id:job.id,code:"cancelled"});}
+   if(pending?.id===msg.id){const job=pending;pending=null;clearTimeout(job.timer);job.controller.abort();sendFrame("error",{id:job.id,code:"cancelled"});}
    return;
   }
   if(msg.type!=="call"||!fields(msg,["version","generation","type","id","target","capability","input","deadline"])||!opaque(msg.id)||msg.target!==target||msg.capability!=="echo"||!fields(msg.input,["text"])||!textOk(msg.input.text)||!Number.isSafeInteger(msg.deadline)){close();return;}
@@ -75,22 +84,27 @@ export function createEchoCompanion({client,send,disconnect,now=Date.now}){
   if(msg.deadline>now()+MAX_CALL||msg.deadline>offerExpiry){close();return;}
   if(deadline<=now()){sendFrame("error",{id:msg.id,code:"timeout"});return;}
   if(pending){sendFrame("error",{id:msg.id,code:"unavailable"});return;}
-  const controller=new AbortController(),job={id:msg.id,controller,text:msg.input.text,deadline};
+  const controller=new AbortController(),job={id:msg.id,controller,text:msg.input.text,deadline,timer:null};
   pending=job;
+  // Independently bound the request even if an injected SDK fails to settle.
+  job.timer=setTimeout(()=>{
+   if(pending!==job||!alive())return;
+   pending=null;controller.abort();sendFrame("error",{id:job.id,code:"timeout"});
+  },Math.max(0,deadline-now()));
   Promise.resolve().then(()=>{
    if(pending!==job||!alive())throw Error("Cancelled");
    const remaining=deadline-now();if(remaining<=0)throw Error("Timeout");
    return client.request(target,"echo",{text:job.text},{signal:controller.signal,timeoutMs:remaining});
   }).then(output=>{
    if(pending!==job||!alive())return;
-   pending=null;
+   pending=null;clearTimeout(job.timer);
    if(now()>=deadline){sendFrame("error",{id:job.id,code:"timeout"});return;}
    if(!fields(output,["text"])||output.text!==job.text){close();return;}
    sendFrame("result",{id:job.id,output:{text:output.text}});
   },error=>{
    if(pending!==job||!alive())return;
-   pending=null;sendFrame("error",{id:job.id,code:now()>=deadline?"timeout":errorCode(error)});
+   pending=null;clearTimeout(job.timer);sendFrame("error",{id:job.id,code:now()>=deadline?"timeout":errorCode(error)});
   });
  }
- return Object.freeze({receive,select,observe,close:()=>close(false),status:()=>({state,expiresAt:Number.isFinite(expiresAt())?expiresAt():null,target,bridgeGeneration,pending:!!pending})});
+ return Object.freeze({receive,receiveText:text=>{if(state==="closed")return;let frame;try{frame=decodeGatewayFrame(text);}catch{close();return;}receive(frame);},select,observe,close:()=>close(false),status:()=>{alive();return {state,expiresAt:Number.isFinite(expiresAt())?expiresAt():null,target,bridgeGeneration,pending:!!pending};}});
 }
