@@ -321,6 +321,16 @@ def run():
             popup.locator("#shield-domain").fill("tracker.test")
             popup.get_by_role("button",name="Add domain",exact=True).click()
             expect(popup.locator("#shield-domains")).to_contain_text("tracker.test")
+
+            popup.get_by_text("Import domains in bulk",exact=True).click()
+            popup.locator("#shield-import").fill("other.test\nTRACKER.TEST\n# comment")
+            popup.get_by_role("button",name="Import domains",exact=True).click()
+            expect(popup.locator("#shield-domains")).to_contain_text("other.test")
+            popup.locator("#shield-domain-search").fill("other")
+            expect(popup.locator("#shield-domains")).not_to_contain_text("tracker.test")
+            popup.locator("#shield-domain-search").fill("")
+            expect(popup.locator("#shield-domains")).to_contain_text("tracker.test")
+
             popup.locator("#shield-toggle").click()
             expect(popup.locator("#shield-status")).to_have_text("Protection active")
             assert not probe(), "Shield should block third-party tracker request"
