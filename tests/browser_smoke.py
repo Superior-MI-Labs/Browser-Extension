@@ -83,7 +83,7 @@ def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
         output.put({"event":"eof"})
     Thread(target=read_lines,daemon=True).start()
     def send(**cmd):
-        proc.stdin.write(json.dumps(cmd)+"\\n");proc.stdin.flush()
+        proc.stdin.write(json.dumps(cmd)+"\n");proc.stdin.flush()
     def read(event):
         while True:
             result=output.get(timeout=8)
