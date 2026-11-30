@@ -1,6 +1,8 @@
 # Superior MI Browser Extension
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.1.2 is a development foundation, not a finished AI bridge or ad blocker.
+**[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
+
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.1.3 is a development foundation, not a finished AI bridge or ad blocker.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)

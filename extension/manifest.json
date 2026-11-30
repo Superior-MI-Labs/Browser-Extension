@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Browser Extension",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Local-first modular browser workspace and interoperability foundation.",
   "minimum_chrome_version": "116",
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://superior-mi-labs.github.io/*"

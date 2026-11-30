@@ -1,3 +1,4 @@
+import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
 import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
 document.body.insertAdjacentHTML("afterbegin",layout);
@@ -52,16 +53,47 @@ for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click"
 $("send").addEventListener("click",()=>safe(async()=>{const result=await request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text:$("echo").value}}});$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
+let updateRequest=0;
+function renderUpdate(u){
+ $("automatic-setting").hidden=false;
+ $("automatic").checked=u.automatic;
+ $("update-access").textContent=u.granted?(u.automatic?"Automatic checks enabled.":"Automatic checks disabled."):"Grant release-site access using Check for updates.";
+ $("last-check").textContent=u.lastSuccess?"Last successful check: "+new Date(u.lastSuccess).toLocaleString():"No successful check yet.";
+ const result=u.release&&u.granted?(u.available?"Update available: "+u.release.version:compareVersions(u.release.version,version)===0?"You are up to date.":"Installed build is newer than the published release."):"No release checked yet.";
+ $("update-result").textContent=result+(u.error&&u.granted?" Last check failed: "+u.error:"");
+ $("update-action").hidden=!u.available;
+ $("update-notice").hidden=!u.available;
+ $("update-notice").textContent=u.available?"Update available · v"+u.release.version+" ›":"";
+}
+async function updateCommand(type,extra={}){
+ const id=++updateRequest;
+ const out=await chrome.runtime.sendMessage({type,...extra});if(out.error)throw Error(out.error);
+ if(id===updateRequest)renderUpdate(out.update);
+}
+$("update-zip").href=PACKAGE_URL;
+$("automatic").addEventListener("change",()=>safe(async()=>{await updateCommand("updates.configure",{automatic:$("automatic").checked});}));
 $("check").addEventListener("click",()=>safe(async()=>{
- $("update-result").textContent="Checking…";
+ $("update-result").textContent="Checking…";$("check").disabled=true;
  try{
-  if(installed){const granted=await chrome.permissions.request({origins:["https://superior-mi-labs.github.io/*"]});if(!granted){$("update-result").textContent="Permission declined.";return;}}
-  const r=await fetch(installed?RELEASE_URL:new URL("../release.json",location.href),{credentials:"omit",redirect:"error",cache:"no-store"});
-  if(!r.ok)throw Error("Release metadata unavailable");
-  const release=validateRelease(await r.json());
-  $("update-result").textContent=installed?(compareVersions(release.version,version)>0?"Update available: "+release.version:compareVersions(release.version,version)===0?"You are up to date.":"Installed build is newer than the published preview."):"Published development build: "+release.version;
+  if(installed){
+   const granted=await chrome.permissions.request({origins:[UPDATE_ORIGIN]});
+   if(!granted){$("update-result").textContent="Permission declined.";return;}
+   await updateCommand("updates.check");
+  }else{
+   const release=await fetchRelease(new URL("../release.json",location.href));
+   $("update-result").textContent="Published development build: "+release.version;
+   $("update-action").hidden=false;
+   $("update-zip").textContent="Download development build ↓";
+  }
  }catch(e){$("update-result").textContent="Update check failed: "+e.message;}
+ finally{$("check").disabled=false;}
 }));
+if(installed){
+ safe(()=>updateCommand("updates.status"));
+ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[UPDATE_KEY])safe(()=>updateCommand("updates.status"));});
+ chrome.permissions.onRemoved.addListener(()=>safe(()=>updateCommand("updates.status")));
+ chrome.permissions.onAdded.addListener(()=>safe(()=>updateCommand("updates.status")));
+}
 show(workspaceView(location.hash));safe(()=>request({type:"state"}));
 if(installed)chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes["smi.state.v1"])safe(()=>request({type:"state"}));});
 window.addEventListener("hashchange",()=>show(workspaceView(location.hash)));
