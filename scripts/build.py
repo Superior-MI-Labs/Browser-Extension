@@ -13,6 +13,17 @@ archive=dist/'superior-mi-extension.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for p in sorted(ext.rglob('*')):
         if p.is_file(): z.write(p,Path('extension')/p.relative_to(ext))
+for role in ('A','B'):
+    source=root/'examples'/'adapter'
+    with zipfile.ZipFile(dist/'sdk'/f'example-adapter-{role.lower()}.zip','w',zipfile.ZIP_DEFLATED) as z:
+        manifest=json.loads((source/'manifest.json').read_text())
+        manifest['name']=f'SMI Example Adapter {role}'
+        manifest['background']['service_worker']=f'adapter-{role.lower()}-worker.js'
+        z.writestr('manifest.json',json.dumps(manifest,indent=2))
+        z.write(source/'adapter-worker.js',manifest['background']['service_worker'])
+        for name in ('adapter.html','adapter.js'): z.write(source/name,name)
+        z.write(root/'website'/'sdk'/'client.js','client.js')
+        z.write(ext/'style.css','style.css')
 version=json.loads((ext/'manifest.json').read_text())['version']
 (dist/'release.json').write_text(json.dumps({'schema':1,'version':version,'package':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()},indent=2)+'\n')
 (dist/'.nojekyll').touch()

@@ -44,6 +44,7 @@ function renderGraph(){
  const nodes=[{id:"bridge",x:170,y:105,name:"Bridge",status:online?"connected":"offline"},{id:"echo",x:170,y:28,name:"Local echo",status:online?"connected":"offline"},...external.map((e,i)=>({...e,x:55+(i%3)*115,y:165+Math.floor(i/3)*70}))];
  if(!nodes.some(n=>n.id===selected))selected="bridge";
  for(const n of nodes.slice(1))shape("line",{x1:170,y1:105,x2:n.x,y2:n.y,stroke:n.status==="connected"?"#65c7bb":n.status==="pending"?"#d9ac64":"#64748b","stroke-width":active.has(n.id)?3.5:n.status==="connected"?2.5:1.5,"stroke-dasharray":active.has(n.id)?"7 5":n.status==="connected"?"":"5 5",class:active.has(n.id)?"traffic-edge":""},svg);
+ for(const link of lab?.links??[]){const a=nodes.find(n=>n.id===link.from),b=nodes.find(n=>n.id===link.to);if(a&&b)shape("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:"#a78bfa","stroke-width":2,"stroke-dasharray":"3 3"},svg);}
  for(const n of nodes){
   const g=shape("g",{tabindex:"0",role:"button","aria-label":n.name+" "+n.status},svg);
   shape("circle",{cx:n.x,cy:n.y,r:n.id==="bridge"?35:24,fill:n.status==="connected"?"#203f56":"#243040",stroke:selected===n.id?"#8cb9ff":"#52677f","stroke-width":selected===n.id?3:1.5},g);
@@ -78,6 +79,7 @@ function renderApproval(parent,endpoint){
 function renderLab(){
  $("lab-install").hidden=!installed;
  $("adapter-panel").hidden=!installed;
+ $("link-panel").hidden=!installed;
  if(!lab)return;
  for(const key of selections.keys())if(!lab.endpoints.some(e=>e.status==="pending"&&e.connection===key))selections.delete(key);
  $("lab-summary").textContent=lab.endpoints.filter(e=>e.status==="connected").length+" connected · "+lab.pending+" in flight";
@@ -91,7 +93,28 @@ function renderLab(){
  }
  $("lab-events").replaceChildren();
  for(const e of [...lab.events].reverse().slice(0,6))$("lab-events").append(el("p",e.source+" → "+e.target+" · "+e.capability+" · "+e.status));
+ renderLinks();
 }
+function renderLinks(){
+ const peers=lab.endpoints.filter(e=>e.kind==="adapter"&&e.status==="connected");
+ for(const id of ["link-from","link-to"]){
+  const select=$(id),before=select.value;select.replaceChildren();
+  for(const e of peers){const option=el("option",e.name);option.value=e.id;select.append(option);}
+  if(peers.some(e=>e.id===before))select.value=before;
+ }
+ if(peers.length>1&&$("link-from").value===$("link-to").value)$("link-to").value=peers.find(e=>e.id!==$("link-from").value).id;
+ $("link-create").disabled=peers.length<2;
+ $("link-list").replaceChildren();
+ for(const link of lab.links??[]){
+  const a=peers.find(e=>e.id===link.from),b=peers.find(e=>e.id===link.to);if(!a||!b)continue;
+  const row=el("div",undefined,"item");row.append(el("span",a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
+ }
+}
+function setLink(a,b,enabled){
+ if(!a||!b||a===b)throw Error("Choose two different approved adapters");
+ return labCommand("lab.link",{},undefined,{from:a.id,to:b.id,fromConnection:a.connection,toConnection:b.connection,enabled});
+}
+$("link-form").addEventListener("submit",e=>{e.preventDefault();safe(()=>setLink(lab?.endpoints.find(p=>p.id===$("link-from").value),lab?.endpoints.find(p=>p.id===$("link-to").value),true));});
 async function labCommand(type,endpoint={},capabilities,extra={}){
  const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities,...extra});
  if(out.error)throw Error(out.error);

@@ -12,6 +12,7 @@ export function setLabEnabled(value){return enqueue(()=>registry.setEnabled(valu
 export function labCommand(m){return enqueue(async()=>{
  if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection,m.capabilities);
  else if(m.type==="lab.revoke")registry.revoke(m.endpoint,m.connection);
+ else if(m.type==="lab.link")registry.setLink(m.from,m.fromConnection,m.to,m.toConnection,m.enabled);
  else if(m.type==="lab.adapter.add"){
   const e=adapterDescriptor(m.extensionId,m.name);if(e.extensionId===chrome.runtime.id)throw Error("Cannot register this extension as its own adapter");
   if(adapters.some(a=>a.id===e.id))throw Error("Adapter is already registered");

@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.2.2 is a development foundation, includes a two-endpoint communication lab, not a finished AI bridge or ad blocker.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.2.3 is a development foundation, includes a two-endpoint communication lab, not a finished AI bridge or ad blocker.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -19,3 +19,5 @@ Click the toolbar icon for the primary interface. All current features work insi
 Open Connection Atlas in the installed extension, copy its extension ID into [Lab Alpha](https://superior-mi-labs.github.io/Browser-Extension/bridge-lab/alpha.html) and [Lab Beta](https://superior-mi-labs.github.io/Browser-Extension/bridge-lab/beta.html), then approve selected capabilities for both connections in the toolbar. Select a discovered operation (echo, uppercase or text statistics) and send non-sensitive test messages in either direction. Idle worker shutdown requires reconnecting and reapproval.
 
 [Developer SDK](https://superior-mi-labs.github.io/Browser-Extension/sdk/) · [Integration guide](docs/SDK.md). Register installed Chromium extension adapters by ID in Connection Atlas. The public lab and adapters are isolated.
+
+Installable example adapters and the SDK are available on the live developer page. Approved adapters need an explicit link before they can exchange requests.

@@ -8,3 +8,5 @@
 .grant-controls{display:flex;flex-direction:column;gap:5px;align-items:flex-start}.grant-choice{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}.grant-choice input{width:auto;margin:0;accent-color:#78a9ff}#lab-endpoints .item{flex-wrap:wrap;align-items:flex-start}.traffic-edge{animation:relay-flow .7s linear infinite}@keyframes relay-flow{to{stroke-dashoffset:-12}}@media(prefers-reduced-motion:reduce){.traffic-edge{animation:none}}
 
 #adapter-panel p{font-size:12px}#lab-endpoints .item p{overflow-wrap:anywhere}#lab-endpoints .item>div{min-width:0}#adapter-form label{font-size:12px}
+
+#link-panel p{font-size:12px}#link-panel select,#link-panel label{display:block;width:100%;margin:5px 0}#link-panel select{background:#192331;color:inherit;border:1px solid var(--line);border-radius:6px;padding:8px}#link-form button{margin-top:8px}#link-list .item{overflow-wrap:anywhere}

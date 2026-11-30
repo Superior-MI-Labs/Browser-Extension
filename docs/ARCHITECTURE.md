@@ -28,3 +28,6 @@ Protocol v1 remains additive. Each lab endpoint may declare a subset of its bund
 
 ## Registered adapters (v0.2.2)
 The registry now consumes a catalog of endpoint descriptors rather than assuming only two endpoints. Trusted UI can store up to 12 explicit extension-ID registrations. The browser-reported sender ID and matching extension-origin URL identify an adapter; registration alone does not grant capabilities. Fresh declarations and approval are required on every connection. Separate lab and adapter trust groups enforce discovery and routing isolation. A registration is not a publisher signature or authorization to perform privileged actions. The manifest permits external extension connection attempts, but the worker rejects unknown IDs; no new web origins or host permissions are granted. SDK has a public canonical entry point, bundled by consumers. See SDK.md.
+
+## Connection edges (v0.2.3)
+Adapter links are ephemeral registry edges created by the trusted UI using both current connection IDs. Discovery and dispatch share the same authorization predicate. Removing a link cancels matching pending routes. Disconnect removes its edges. Lab pages retain their isolated test routing. The graph projects approved links separately from relay connections. Pending approval expires after 60 seconds, and a declaration can occur once per connection.

@@ -44,6 +44,7 @@ export function validateRelease(r){
 }
 
 export const APPLICATIONS=Object.freeze([
+ {name:"Nexus",url:"https://superior-mi-labs.github.io/Backyard-Theorists/"},
  {name:"Atlas",url:"https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/"},
  {name:"Atlas Worlds",url:"https://superior-mi-labs.github.io/Atlas-Worlds/"},
  {name:"Studio",url:"https://github.com/Superior-MI-Labs/Superior-MI-Studio"},
