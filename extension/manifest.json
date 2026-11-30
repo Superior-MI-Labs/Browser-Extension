@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Browser Extension",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Local-first modular browser workspace and interoperability foundation.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -23,6 +23,9 @@
   "externally_connectable": {
     "matches": [
       "https://superior-mi-labs.github.io/Browser-Extension/bridge-lab/*"
+    ],
+    "ids": [
+      "*"
     ]
   }
 }
