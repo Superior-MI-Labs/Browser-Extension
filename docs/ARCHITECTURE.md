@@ -46,3 +46,6 @@ Ollama chat uses NDJSON streaming, bounded UTF-8 decoding, explicit terminal rec
 
 ## AI endpoint (v0.3.3)
 Ollama is a worker-owned provider peer in the existing registry, not a second routing system. A user exposes the current model and links an approved registered adapter to it. Discovery and dispatch share directional authorization: provider cannot originate calls, lab remains isolated. The provider reuses Ollama generation and shares a one-job gate with the human chat. No external prompt or reply enters the human transcript or activity storage. Provider binding and links are ephemeral; model changes, revoked loopback access, disconnect or worker shutdown revoke access. No automatic replay. Provider failures expose status only.
+
+## Human-reviewed conversation endpoint (v0.3.4)
+The manual handoff and Ollama share provider peer registration and the ai.generate contract. A fixed service catalog validates an optional user-entered conversation URL, which remains in worker memory and is visible only to internal UI. No external tab or page permissions. One pending human-reviewed request, correlated reply, decline, cancellation and five-minute deadline subject to worker suspension. Provider discovery advertises mode so clients can distinguish human handoff from inference.
