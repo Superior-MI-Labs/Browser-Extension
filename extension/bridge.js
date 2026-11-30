@@ -64,7 +64,7 @@ export class Registry{
  linkKey(a,b){return [a,b].sort().join("|");}
  // One directional capability policy for discovery, link eligibility and dispatch.
  routeCapabilities(a,b){
-  if(!this.enabled||!this.live(a)||!this.live(b)||a===b)return [];
+  if(!this.enabled||!this.live(a)||!this.live(b)||a===b||this.peers.get(a.id)!==a||this.peers.get(b.id)!==b)return [];
   const source=this.catalog.get(a.id),target=this.catalog.get(b.id);
   if(!source||!target||source.group!==target.group||target.role==="client")return [];
   if(source.group==="lab")return [...b.grants];
