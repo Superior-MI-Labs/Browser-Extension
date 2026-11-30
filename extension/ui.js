@@ -269,19 +269,35 @@ function renderLinks(){
  const provider=peers.find(e=>e.id==="provider-ollama");
  $("ai-endpoint-status").textContent=provider?"Exposed: "+provider.model:chat?.granted&&chat?.model?"Selected: "+chat.model+" · not exposed":"Select a model in AI Chat Bridge first.";
  $("ai-endpoint-enable").disabled=!!provider||!lab.enabled||!chat?.granted||!chat?.model;
- for(const id of ["link-from","link-to"]){
-  const select=$(id),before=select.value;select.replaceChildren();
-  for(const e of peers){const option=el("option",e.name);option.value=e.id;select.append(option);}
-  if(peers.some(e=>e.id===before))select.value=before;
- }
- if(peers.length>1&&$("link-from").value===$("link-to").value)$("link-to").value=peers.find(e=>e.id!==$("link-from").value).id;
- $("link-create").disabled=peers.length<2;
+ const options=lab.linkOptions??[],first=$("link-from"),before=first.value;
+ first.replaceChildren();
+ for(const e of peers.filter(e=>options.some(o=>o.from===e.id||o.to===e.id))){const option=el("option",e.name);option.value=e.id;first.append(option);}
+ if([...first.options].some(o=>o.value===before))first.value=before;
+ renderLinkTargets();
  $("link-list").replaceChildren();
  for(const link of lab.links??[]){
   const a=peers.find(e=>e.id===link.from),b=peers.find(e=>e.id===link.to);if(!a||!b)continue;
   const row=el("div",undefined,"item");row.append(el("span",a.role==="client"?a.name+" → "+b.name:b.role==="client"?b.name+" → "+a.name:a.kind==="provider"?b.name+" → "+a.name:b.kind==="provider"?a.name+" → "+b.name:a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
  }
 }
+function renderLinkTargets(){
+ const from=$("link-from").value,select=$("link-to"),before=select.value;
+ const options=(lab?.linkOptions??[]).filter(o=>o.from===from||o.to===from);
+ const names=new Map((lab?.endpoints??[]).map(e=>[e.id,e.name]));
+ select.replaceChildren();
+ for(const pair of options){const id=pair.from===from?pair.to:pair.from,option=el("option",names.get(id)+(pair.linked?" (linked)":""));option.value=id;select.append(option);}
+ if([...select.options].some(o=>o.value===before))select.value=before;
+ renderLinkPreview();
+}
+function renderLinkPreview(){
+ const from=$("link-from").value,to=$("link-to").value,pair=(lab?.linkOptions??[]).find(o=>o.from===from&&o.to===to||o.from===to&&o.to===from),names=new Map((lab?.endpoints??[]).map(e=>[e.id,e.name])),preview=$("link-preview");
+ preview.replaceChildren();
+ if(pair){for(const d of pair.directions)preview.append(el("p",names.get(d.from)+" → "+names.get(d.to)+": "+d.capabilities.join(", ")));if(pair.linked)preview.append(el("p","Already linked. Use Unlink below to revoke."));}
+ else preview.append(el("p","Approve two compatible endpoints to create a link."));
+ $("link-create").disabled=!pair||pair.linked;
+}
+$("link-from").addEventListener("change",renderLinkTargets);
+$("link-to").addEventListener("change",renderLinkPreview);
 function setLink(a,b,enabled){
  if(!a||!b||a===b)throw Error("Choose two different approved adapters");
  return labCommand("lab.link",{},undefined,{from:a.id,to:b.id,fromConnection:a.connection,toConnection:b.connection,enabled});

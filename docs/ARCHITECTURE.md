@@ -61,3 +61,6 @@ UI commands are a fixed local catalog derived from module views plus existing ec
 
 ## Live connection management (v0.4.2)
 The Atlas filters are projections of the existing registry snapshot and do not change discovery, grants or links. Active request metadata includes worker route ID and deadline, never inputs or outputs. Local cancel uses the existing terminal route lifecycle, not a second queue. The companion tab owns its connection until page close; no credentials or remote transport are present.
+
+## Canonical link eligibility (v0.4.3)
+Registry.routeCapabilities derives potential directed operations from current grants, roles, trust groups and lease state. The same policy governs link eligibility, discovery and invocation. The internal snapshot projects candidate pairs and directions; the UI cannot create invalid or already existing links through its selector. Worker checks remain authoritative. Wall-clock checks reject expired pending approvals and late results even if timer dispatch is delayed. No protocol or permission expansion.
