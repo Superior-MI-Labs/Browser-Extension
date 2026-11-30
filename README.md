@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.6 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.4.7 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -58,3 +58,5 @@ Connection Atlas distinguishes transport connections from directional authorized
 Local Bridge Linux diagnostic pilot: optional native messaging permission, separately installed one-shot host, fixed diagnostic and echo only. [Install/remove guide](docs/LOCAL-BRIDGE.md). No filesystem access or shell.
 
 Local Bridge supports user-created exact-file grants (small UTF-8 text only), no directory scanning or remote access. See [guide](docs/LOCAL-BRIDGE.md).
+
+Gateway companion development identity and optional OAuth callback verification prepared; no live companion authentication or remote transport.

@@ -364,6 +364,9 @@ def run():
             gid=workers["gateway-worker.js"]
             gp=page();gp.goto("chrome-extension://"+gid+"/gateway.html")
             expect(gp.locator("#own")).to_have_value(gid)
+            assert gid=="bakopgdliifmlicbakeolfafgbhelekp",gid
+            expect(gp.locator("#oauth-redirect")).to_have_value("https://bakopgdliifmlicbakeolfafgbhelekp.chromiumapp.org/oauth/companion")
+            expect(gp.locator("#identity-status")).to_have_text("Identity permission not granted.")
             popup.locator("#adapter-name").fill("Packaged companion")
             popup.locator("#adapter-id").fill(gid)
             popup.locator("#adapter-role").select_option("client")

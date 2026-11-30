@@ -56,3 +56,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.5: parallel Local Bridge diagnostic pilot, user-installed Linux host and optional permission, bounded native echo. This is the transport foundation for 0.6.x, not scoped filesystem or remote computer control. OAuth remains owned by the plugin project.
 
 0.4.6: explicit local project/file grants and bounded read-only text, independent of OAuth. Next: qualify installation on user hardware, review native scope lifecycle and only then consider individually approved remote capabilities.
+
+0.4.7: companion OAuth preflight, stable development redirect, optional identity permission and tested single-use PKCE transaction. Hosted ChatGPT OAuth works; independent companion pairing and authenticated WSS remain next gates.
