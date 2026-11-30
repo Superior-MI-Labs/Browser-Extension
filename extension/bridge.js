@@ -142,6 +142,11 @@ export class Registry{
   if(client){p.expiresAt=this.clock()+CLIENT_LEASE_MS;p.leaseTimer=setTimeout(()=>this.disconnect(p),CLIENT_LEASE_MS);p.leaseTimer?.unref?.();}
   this.broadcast();
  }
+ reconcileExpired(){
+  const now=this.clock();
+  for(const p of [...this.peers.values()])if(p.approved?p.expiresAt&&p.expiresAt<=now:p.approvalExpiresAt<=now)this.disconnect(p);
+  for(const route of [...this.pending.values()])if(route.deadline<=now)this.finish(route,"timeout",null);
+ }
  cancelRoute(route){const p=this.pending.get(route);if(!p)throw Error("Request is no longer active");this.finish(p,"cancelled",null);}
  revoke(id,connection){const p=this.peers.get(id);if(!p||p.connection!==connection)throw Error("Connection changed");this.disconnect(p);}
  disconnect(peer){

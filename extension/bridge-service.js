@@ -69,6 +69,7 @@ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="session"&&chang
 chrome.permissions.onRemoved.addListener(p=>{if(p.origins?.includes(OLLAMA_ORIGIN))enqueue(reconcileAI).catch(()=>{});});
 export function labCommand(m){return enqueue(async()=>{
  await reconcileAI();
+ registry.reconcileExpired();
  if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection,m.capabilities);
  else if(m.type==="lab.revoke")registry.revoke(m.endpoint,m.connection);
  else if(m.type==="lab.cancelRoute")registry.cancelRoute(m.route);

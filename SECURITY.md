@@ -33,3 +33,5 @@ The Command Center exposes only fixed human-operated UI actions and the existing
 Active route monitoring and cancellation are internal trusted UI operations. Snapshots contain routing metadata and deadlines but not message content. Filtering cannot change grants. Companion page closure tears down its connection; no automatic reconnect or transfer of approvals.
 
 Link eligibility and dispatch derive from the same directional grant policy. Request-only clients remain echo-only. Approval and result deadline checks use the worker clock independently of timer delivery. The local candidate projection is not published to external peers.
+
+The graph reads the worker's existing grant projection. Graph controls cannot authorize or invoke an operation. Internal status requests reconcile expired approvals, client leases and overdue routes without relying exclusively on timers.
