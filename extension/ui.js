@@ -1,3 +1,4 @@
+import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
@@ -7,7 +8,7 @@ document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
 const popup=installed&&document.documentElement.dataset.surface==="popup";
-let shield=null,shieldSeq=0,chat=null,chatSeq=0;
+let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
@@ -22,7 +23,7 @@ function show(view){currentView=workspaceView(view);for(const s of document.quer
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?chat?.granted&&!!chat?.model:false):state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -34,7 +35,7 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(chat?.granted&&chat?.model?"Model selected":"Connect a model"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderShield();
  renderChat();
@@ -42,9 +43,29 @@ function render(){
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
+for(const service of CHAT_SERVICES){const option=el("option",service.name);option.value=service.id;$("handoff-service").append(option);}
+function renderHandoff(){
+ const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;
+ $("handoff-form").hidden=active;$("handoff-enable").disabled=!installed||!lab?.enabled;
+ $("handoff-status").textContent=active?handoff.service.name+" connected · "+(pending?"request waiting":"link an approved application in Connection Atlas"):"No chat handoff connected.";
+ $("handoff-connected").hidden=!active;$("handoff-request").hidden=!pending;
+ if(active)$("handoff-open").href=handoff.service.url;else $("handoff-open").removeAttribute("href");
+ if(route!==handoffRoute){handoffRoute=route;$("handoff-reply").value="";$("handoff-feedback").textContent="";}
+ $("handoff-source").textContent=pending?.sourceName??"";$("handoff-prompt").value=pending?.text??"";
+}
+async function handoffAction(fn){$("handoff-error").textContent="";try{await fn();}catch(e){$("handoff-error").textContent=e.message;}}
+$("handoff-form").addEventListener("submit",e=>{e.preventDefault();handoffAction(()=>labCommand("lab.handoff.enable",{},undefined,{service:$("handoff-service").value,link:$("handoff-url").value}));});
+$("handoff-disconnect").addEventListener("click",()=>handoffAction(()=>labCommand("lab.revoke",lab?.endpoints.find(e=>e.id===HANDOFF_ENDPOINT)??{})));
+$("handoff-copy").addEventListener("click",async()=>{
+ try{await navigator.clipboard.writeText($("handoff-prompt").value);$("handoff-feedback").textContent="Copied. Review and paste into your chosen chat.";}
+ catch{$("handoff-prompt").focus();$("handoff-prompt").select();$("handoff-feedback").textContent="Select and copy the prompt using your keyboard.";}
+});
+$("handoff-reply-form").addEventListener("submit",e=>{e.preventDefault();handoffAction(()=>labCommand("lab.handoff.reply",{},undefined,{route:handoffRoute,text:$("handoff-reply").value}));});
+$("handoff-decline").addEventListener("click",()=>handoffAction(()=>labCommand("lab.handoff.decline",{},undefined,{route:handoffRoute})));
 function renderChat(){
  const c=chat??normalizeChat(null),ready=installed&&!!chat,allowed=ready&&chat.granted,busy=!!c.pending;
- $("chat-summary").textContent=allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect Ollama":"Requires installed extension";
+ $("chat-summary").textContent=handoff?handoff.service.name+(handoff.pending?" · request waiting":" · handoff"):allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect your preferred AI":"Requires installed extension";
+ renderHandoff();
  $("chat-status").textContent=!installed?"Preview only":!allowed?"Not connected":busy?"Generating…":c.model?"Model selected":"Discover and select a model";
  $("chat-connect").textContent=allowed?"Refresh models":"Connect";
  $("chat-connect").disabled=!ready||busy;
@@ -128,7 +149,7 @@ function renderGraph(){
  }
  $("graph").replaceChildren(svg);
  const n=nodes.find(n=>n.id===selected);$("inspector-title").textContent=n.name;
- $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · "+(n.kind==="adapter"?"registered adapter":n.kind==="provider"?"AI provider · "+n.model:"demo endpoint");
+ $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · "+(n.kind==="adapter"?"registered adapter":n.kind==="provider"?(n.mode==="handoff"?"Manual conversation handoff":"AI provider · "+n.model):"demo endpoint");
  $("node-controls").replaceChildren();
  if(n.id==="bridge"||n.id==="echo")$("node-controls").append(action(online?"Disable relay":"Enable relay",()=>request({type:"toggle",module:"bridge",enabled:!online})));
  else if(n.status!=="offline"){if(n.status==="pending")renderApproval($("node-controls"),n);else $("node-controls").append(action("Disconnect",()=>labCommand("lab.revoke",n)));}
@@ -162,7 +183,7 @@ function renderLab(){
  for(const e of lab.endpoints){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
   if(e.kind==="adapter")info.append(el("p",e.extensionId));
-  if(e.kind==="provider")info.append(el("p","Model: "+e.model+" · isolated prompts only"));
+  if(e.kind==="provider")info.append(el("p",e.mode==="handoff"?"Human-reviewed prompts and replies":"Model: "+e.model+" · isolated prompts only"));
   if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
   if(e.kind==="adapter")row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
   $("lab-endpoints").append(row);
@@ -173,7 +194,7 @@ function renderLab(){
 }
 function renderLinks(){
  const peers=lab.endpoints.filter(e=>["adapter","provider"].includes(e.kind)&&e.status==="connected");
- const provider=peers.find(e=>e.kind==="provider");
+ const provider=peers.find(e=>e.id==="provider-ollama");
  $("ai-endpoint-status").textContent=provider?"Exposed: "+provider.model:chat?.granted&&chat?.model?"Selected: "+chat.model+" · not exposed":"Select a model in AI Chat Bridge first.";
  $("ai-endpoint-enable").disabled=!!provider||!lab.enabled||!chat?.granted||!chat?.model;
  for(const id of ["link-from","link-to"]){
@@ -199,7 +220,7 @@ async function labCommand(type,endpoint={},capabilities,extra={}){
  const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities,...extra});
  if(out.error)throw Error(out.error);
  if(seq!==labSeq)return;
- lab=out.lab;$("extension-id").value=out.extensionId;render();renderLab();
+ lab=out.lab;handoff=out.handoff??null;$("extension-id").value=out.extensionId;render();renderLab();
 }
 $("adapter-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await labCommand("lab.adapter.add",{},undefined,{name:$("adapter-name").value,extensionId:$("adapter-id").value});$("adapter-form").reset();});});
 if(installed){
