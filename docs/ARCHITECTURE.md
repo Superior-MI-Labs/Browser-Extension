@@ -72,3 +72,6 @@ The toolbar graph grows vertically with zoom instead of owning a nested vertical
 
 ## Local Bridge diagnostic pilot (v0.4.5)
 Native messaging is a separate OS transport, not a second application router. Only authenticated internal extension UI can request fixed diagnostic/echo operations; the remote registry cannot invoke them. Browser permission is optional, host registration is user-operated with exact extension origin, each request uses one port with bounded deadline and correlation, and the host exits after one frame. No network, file operations, shell, persistent native service, or external capability exposure. Native host is unprivileged; future reviewed project scopes will require a distinct capability contract and tests.
+
+## Exact local file grants (v0.4.6)
+Host-owned, user-created scope file is the sole grant authority. The internal UI lists only named projects and exact relative paths, and explicitly reads a selected bounded UTF-8 file. No scanning, writes or commands. Open directories by descriptor without symlink following, verify bound root identity, open final file nonblocking/no-follow and require a regular single-link file. No external registry exposure. Root paths stay native; UI content is transient and cleared on permission revocation or leaving the view.

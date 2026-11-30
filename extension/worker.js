@@ -10,7 +10,7 @@ const localService=createLocalService(chrome);
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(sender.url?.split(/[?#]/,1)[0])){reply({error:"Unauthorized sender"});return false;}
- if(["local.status","local.diagnostic","local.echo"].includes(message?.type)){localService.handle(message).then(reply,e=>reply({error:e.message}));return true;}
+ if(["local.status","local.diagnostic","local.echo","local.projects.list","local.projects.read"].includes(message?.type)){localService.handle(message).then(reply,e=>reply({error:e.message}));return true;}
  if(message?.type==="browser.inspect"){
   if(sender.url?.split(/[?#]/,1)[0]!==chrome.runtime.getURL("popup.html")){reply({error:"Open the toolbar on the page to inspect it."});return false;}
   inspectActivePage(chrome,message.mode).then(page=>reply({page}),e=>reply({error:e.message}));return true;

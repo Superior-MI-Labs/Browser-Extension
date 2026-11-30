@@ -33,6 +33,32 @@ class NativeTests(unittest.TestCase):
         self.assertNotEqual(invoke({"version":1,"id":"one","operation":"diagnostic"},"https://example.test/").returncode,0)
         for data in [b"",struct.pack("=I",8193),struct.pack("=I",4)+b"{}",struct.pack("=I",0)]:
             with self.assertRaises(ValueError):host.read_frame(io.BytesIO(data))
+    def test_exact_read_grants(self):
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);(root/"allowed.txt").write_text("test",encoding="utf-8")
+            (root/"other.txt").write_text("not granted",encoding="utf-8")
+            info=root.stat();project={"root":t,"dev":info.st_dev,"ino":info.st_ino,"files":["allowed.txt"]}
+            self.assertEqual(host.read_project_file(project,"allowed.txt"),"test")
+            for name in ["other.txt","../other.txt","/etc/passwd",".git/config"]:
+                with self.assertRaises(ValueError):host.read_project_file(project,name)
+            (root/"allowed.txt").unlink()
+            (root/"allowed.txt").symlink_to(root/"other.txt")
+            with self.assertRaises(OSError):host.read_project_file(project,"allowed.txt")
+            (root/"allowed.txt").unlink()
+            os.link(root/"other.txt",root/"allowed.txt")
+            with self.assertRaises(ValueError):host.read_project_file(project,"allowed.txt")
+            (root/"allowed.txt").unlink()
+            (root/"allowed.txt").write_bytes(b"x"*4097)
+            with self.assertRaises(ValueError):host.read_project_file(project,"allowed.txt")
+            (root/"allowed.txt").unlink()
+            os.mkfifo(root/"allowed.txt")
+            with self.assertRaises(ValueError):host.read_project_file(project,"allowed.txt")
+            scope=root/"projects.json"
+            host.save_scopes({"demo":project},scope)
+            self.assertEqual(host.read_scopes(scope),{"demo":project})
+            scope.chmod(0o644)
+            with self.assertRaises(ValueError):host.read_scopes(scope)
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as t:
             path,m=install.registration(t,"a"*32,ROOT/"native/host.py")
