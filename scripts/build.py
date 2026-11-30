@@ -11,6 +11,8 @@ preview.mkdir()
 for name in ('index.html','style.css','ui.js','core.js','layout.js','updates.js','shield.js','chat.js','handoff.js','commands.js','atlas-view.js'): shutil.copy2(ext/name,preview/name)
 archive=dist/'superior-mi-extension.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+    z.write(root/'website'/'sdk'/'client.js','extension/sdk/client.js')
+    z.write(root/'website'/'sdk'/'companion-session.js','extension/sdk/companion-session.js')
     for p in sorted(ext.rglob('*')):
         if p.is_file(): z.write(p,Path('extension')/p.relative_to(ext))
 for role in ('A','B'):

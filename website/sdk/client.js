@@ -1,9 +1,10 @@
 // SMI Bridge protocol v1. A request-only companion uses an explicit empty declaration.
 export class BridgeClient{
- constructor(id,onEvent=()=>{},capabilities){
+ constructor(id,onEvent=()=>{},capabilities,{internal=false}={}){
   if(!/^[a-p]{32}$/.test(id))throw Error("Enter the extension ID shown in Connection Atlas.");
   if(!globalThis.chrome?.runtime?.connect)throw Error("Chrome extension messaging unavailable.");
-  this.onEvent=onEvent;this.pending=new Map();this.registry=null;this.port=chrome.runtime.connect(id,{name:"smi.bridge.v1"});
+  this.onEvent=onEvent;this.pending=new Map();this.registry=null;if(internal&&(id!==chrome.runtime.id||!Array.isArray(capabilities)||capabilities.length))throw Error("Invalid internal gateway client");
+  this.port=internal?chrome.runtime.connect({name:"smi.gateway.local.v1"}):chrome.runtime.connect(id,{name:"smi.bridge.v1"});
   this.port.onMessage.addListener(m=>{
    if(m?.version!==1||!this.port)return;
    if(m.type==="describe-request"&&Array.isArray(capabilities)){this.send({type:"describe",capabilities});return;}

@@ -89,8 +89,8 @@ export function labCommand(m){return enqueue(async()=>{
  }else if(m.type!=="lab.status")throw Error("Unknown lab operation");
  return {lab:registry.snapshot(),extensionId:chrome.runtime.id,handoff:handoffStatus()};
 });}
-chrome.runtime.onConnectExternal.addListener(port=>{
- if(port.name!=="smi.bridge.v1"){port.disconnect();return;}
+function bindPort(port,internal=false){
+ if(port.name!==(internal?"smi.gateway.local.v1":"smi.bridge.v1")){port.disconnect();return;}
  let peer=null,closed=false;
  port.onDisconnect.addListener(()=>{closed=true;if(peer)registry.disconnect(peer);});
  port.onMessage.addListener(m=>{
@@ -99,8 +99,16 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  });
  enqueue(()=>{
   if(closed)return;
+  const transport={send:m=>port.postMessage(m),close:()=>port.disconnect()};
+  if(internal){peer=registry.registerInternalGateway(transport);return;}
   const id=registry.identify(port.sender);
   if(!id)throw Error("Unregistered sender");
-  peer=registry.register(id,{send:m=>port.postMessage(m),close:()=>port.disconnect()});
+  peer=registry.register(id,transport);
  }).catch(()=>{try{port.disconnect();}catch{}});
+}
+chrome.runtime.onConnectExternal.addListener(port=>bindPort(port));
+chrome.runtime.onConnect.addListener(port=>{
+ if(port.name!=="smi.gateway.local.v1")return;
+ if(port.sender?.id!==chrome.runtime.id||port.sender?.url!==chrome.runtime.getURL("gateway.html")||port.sender?.tab?.incognito||port.sender?.frameId!==0){port.disconnect();return;}
+ bindPort(port,true);
 });

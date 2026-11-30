@@ -62,3 +62,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.8: qualify actual native identity redirect across extraction paths and tighten offline PKCE boundary. Next: reviewed public-client configuration, real interactive login and independent device proof, authenticated channel admission.
 
 0.4.9: merge independent Shield bulk domain controls with v0.4.8 companion identity baseline; preserve local-only Shield authorization and reserve companion release changes for the agreed OAuth contract. Parallel tracks tracked in issue #29.
+
+0.4.10: integrated main-extension gateway local qualification, no additional user-installed browser extension. Coordinate approved main ID/redirect and device proof before live OAuth. Organization architecture ADR 001 defines independent cloud plugin path.
