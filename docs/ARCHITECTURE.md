@@ -9,7 +9,7 @@
 - No arbitrary remote code, shell execution, webpage access or credential extraction.
 
 ## Initial protocol
-Internal version 1 request: {version:1,id,target,capability,input}. The only callable operation is local.echo with bounded text input. A structured result includes the request ID, target, capability and output. External messaging is deliberately disabled in this version. Module toggles are local preferences; planned modules cannot be enabled. Future transports must enforce endpoint identity and authorization independently of caller-supplied data.
+Internal version 1 request: {version:1,id,target,capability,input}. The only callable operation is local.echo with bounded text input. A structured result includes the request ID, target, capability and output. External messaging in v0.2 is limited to the two qualification pages described below. Module toggles are local preferences; planned modules cannot be enabled. Future transports must enforce endpoint identity and authorization independently of caller-supplied data.
 
 ## Distribution
 Manifest is the authoritative version. CI generates a ZIP, SHA-256, and release metadata from it. Public Pages preview is static; no credentials or private data. Development installs are manual; a later Web Store release uses Chrome-managed updates.
@@ -19,3 +19,6 @@ The toolbar popup is the primary interaction surface, with every current feature
 
 ## Update manager
 A worker-owned update service serializes checks and stores release metadata separately from workspace state. The browser alarms API schedules periodic checks after user-granted release-site access. Popup and full workspace consume the same status, and the badge projects update availability. Fixed metadata and package URLs; no remote executable code.
+
+## External lab transport (v0.2.0)
+Chrome runtime ports connect two fixed HTTPS demo endpoints. The worker derives identity from the browser-reported exact top-level URL, not a claimed endpoint ID. Each ephemeral connection requires toolbar approval and is bound to its own instance. Only echo and uppercase text capabilities are advertised; approved peers can call each other. Requests are correlated, bounded to 1000 characters, eight concurrent calls and 30 calls/minute per endpoint; timeouts, cancellation and disconnects fail closed. No payloads are persisted. Registry events are volatile. Worker suspension drops approvals and requires manual reconnection. There is no artificial keepalive. Shared-origin GitHub Pages paths are not independent security principals: do not send private data or expand privileges on this lab transport. Production integration needs independently authenticated application identity and scoped grants. SDK lives under website/bridge-lab/sdk.js.

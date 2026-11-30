@@ -2,3 +2,5 @@
 .header-actions{display:flex;align-items:center;gap:8px}.quick-overview{margin:16px 0}.connection-summary{display:flex;width:100%;align-items:center;text-align:left;gap:12px;padding:12px}.connection-summary svg{width:74px;height:40px;flex-shrink:0}.connection-summary span:nth-of-type(1){flex:1}.quick-overview small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.quick-grid button{text-align:left}.quick-overview strong{display:block}.header-actions button{white-space:nowrap}#error:empty{display:none}
 
 .update-setting{display:flex;align-items:center;gap:8px;margin:12px 0}.update-setting input{width:auto;margin:0;accent-color:#78a9ff}.update-notice{display:block;width:100%;text-align:left;background:#315c96;margin:10px 0}#update-action{padding:10px 0}#update-action .install{font-weight:600}#last-check,#update-access{font-size:12px}
+
+.lab-links{display:flex;flex-wrap:wrap;gap:12px;margin:9px 0}.lab-links a{padding:7px;border:1px solid var(--line);border-radius:6px}#lab-events p{font-size:11px;margin:4px 0}#lab-install p{font-size:12px}

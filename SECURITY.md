@@ -5,3 +5,5 @@ No telemetry, external messages, content scripts, native messaging, broad host p
 Do not expose a generic eval or remote shell. Treat page content and AI output as untrusted. Future adapters require per-endpoint and per-resource authorization, user confirmation for consequential actions, bounded execution, revocation and tests. Report security issues privately to the maintainers.
 
 Since v0.1.3, the alarms permission schedules release metadata checks only after optional origin access has been granted. No automatic installation, browsing data upload, or remotely hosted executable code.
+
+Since v0.2.0, external runtime ports are exposed only for the two fixed lab pages, exact top-level URL checked in worker, ephemeral explicit approval required. GitHub Pages shares an origin across project paths: the lab is not a trusted boundary for sensitive information. Only bounded text echo/uppercase are available. No filesystem, browser automation, AI, credentials or other internal operations are reachable. Disabling the relay revokes all lab connections. Reapproval required after worker shutdown.
