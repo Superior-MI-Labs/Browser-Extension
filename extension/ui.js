@@ -1,7 +1,10 @@
+import {layout} from "./layout.js";
 import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
+document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
-let state=initialState(),selected="bridge";
+const popup=installed&&document.documentElement.dataset.surface==="popup";
+let state=initialState(),selected="bridge",currentView="home";
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
  let out=installed?await chrome.runtime.sendMessage(q):apply(state,q);
@@ -11,9 +14,12 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==view;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===view));}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===currentView));if(popup)document.querySelector("main").scrollTop=0;}
 function render(){
- $("mode").textContent=installed?"Installed extension":"Isolated preview";
+ $("mode").textContent=installed?"v"+version:"Isolated preview";
+ $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · no external endpoints":"Local relay disabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&state.enabled[m.id]).length+" enabled";
+ $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
  if(state.enabled.launcher){
@@ -45,7 +51,7 @@ for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("clic
 for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go));
 $("send").addEventListener("click",()=>safe(async()=>{const result=await request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text:$("echo").value}}});$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
-$("open-workspace").hidden=!installed;$("open-workspace").addEventListener("click",()=>window.open(chrome.runtime.getURL("index.html"),"_blank","noopener"));
+$("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
 $("check").addEventListener("click",()=>safe(async()=>{
  $("update-result").textContent="Checking…";
  try{
@@ -57,4 +63,5 @@ $("check").addEventListener("click",()=>safe(async()=>{
  }catch(e){$("update-result").textContent="Update check failed: "+e.message;}
 }));
 show(workspaceView(location.hash));safe(()=>request({type:"state"}));
+if(installed)chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes["smi.state.v1"])safe(()=>request({type:"state"}));});
 window.addEventListener("hashchange",()=>show(workspaceView(location.hash)));

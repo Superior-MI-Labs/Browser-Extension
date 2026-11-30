@@ -15,4 +15,4 @@ Internal version 1 request: {version:1,id,target,capability,input}. The only cal
 Manifest is the authoritative version. CI generates a ZIP, SHA-256, and release metadata from it. Public Pages preview is static; no credentials or private data. Development installs are manual; a later Web Store release uses Chrome-managed updates.
 
 ## UI surfaces
-The toolbar popup is a compact status and navigation surface. The full workspace is a normal extension tab. Both read the same worker-owned state and shared application catalog. Side panels are intentionally not supported.
+The toolbar popup is the primary interaction surface, with every current feature available in-place. The full workspace is an optional expansion of the current view in a normal extension tab. Both mount one bundled layout and controller, share worker-owned state and the application catalog, and differ only in compact styling and the Expand control. Side panels are intentionally not supported.
