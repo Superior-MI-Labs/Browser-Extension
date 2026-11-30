@@ -1,7 +1,7 @@
 export const MODULES = Object.freeze([
  {id:"bridge",name:"Bridge Core",description:"Local capability routing and connection graph",ready:true},
  {id:"launcher",name:"Application Launcher",description:"Shortcuts to independent Superior MI projects",ready:true},
- {id:"chat",name:"AI Chat Bridge",description:"User-operated Ollama model discovery and chat",ready:true,managed:true,view:"chat"},
+ {id:"chat",name:"AI Chat Bridge",description:"Existing chat handoff and optional Ollama model access",ready:true,managed:true,view:"chat"},
  {id:"shield",name:"Superior MI Shield",description:"Local third-party domain blocking and site exceptions",ready:true,managed:true,view:"shield"},
  {id:"browser",name:"Browser Tools",description:"Scoped browser inspection and interaction",ready:false},
  {id:"developer",name:"Developer Tools",description:"API explorer and command center",ready:false},

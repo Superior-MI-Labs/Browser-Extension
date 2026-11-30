@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.3 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.4 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -31,3 +31,9 @@ Open AI Chat Bridge in the toolbar, connect to Ollama on your own computer, sele
 The toolbar uses native document scrolling, sticky navigation and a return-to-top control. All views remain accessible in constrained popup heights.
 
 Ollama chat now streams responses incrementally, with bounded generation and cancellation.
+
+### Existing AI chat handoff
+Select ChatGPT, Gemini, Grok or Claude in AI Chat Bridge. Optionally enter a conversation URL, connect and link an approved adapter in Connection Atlas. Review each incoming prompt, copy it into your chat manually, and return a reviewed reply. No chat-page access, API credentials or automatic submission. See the [SDK guide](docs/SDK.md).
+
+### Responsible use
+Use this software only with accounts, data and systems you are authorized to access, and comply with applicable service terms and law. This development software is provided as-is, without warranties to the extent permitted by applicable law. Review data before sharing it. Users are responsible for their choices and actions; this notice does not override mandatory legal obligations or third-party rights.

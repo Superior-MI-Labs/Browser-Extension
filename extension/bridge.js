@@ -1,3 +1,4 @@
+import {HANDOFF_ENDPOINT,HANDOFF_TIMEOUT,selectChatService} from "./handoff.js";
 // Version 1 external protocol; capability lists and structured operations are additive.
 export const PROTOCOL=1;
 export const LAB_ROOT="https://superior-mi-labs.github.io/Browser-Extension/bridge-lab/";
@@ -11,7 +12,7 @@ const statsResult=value=>record(value)&&count(value.characters)&&count(value.wor
 export const AI_ENDPOINT="provider-ollama",AI_CAPABILITY="ai.generate";
 const aiOutput=value=>record(value)&&typeof value.text==="string"&&value.text.trim()&&value.text.length<=8000?{text:value.text}:null;
 const contracts=Object.freeze({
- [AI_CAPABILITY]:Object.freeze({id:AI_CAPABILITY,name:"Generate isolated AI reply",input:textSchema,output:{type:"object",properties:{text:{type:"string",maxLength:8000}},required:["text"]},validateOutput:aiOutput}),
+ [AI_CAPABILITY]:Object.freeze({id:AI_CAPABILITY,name:"Request AI reply",input:textSchema,output:{type:"object",properties:{text:{type:"string",maxLength:8000}},required:["text"]},validateOutput:aiOutput}),
  echo:Object.freeze({id:"echo",name:"Echo text",input:textSchema,output:textSchema,validateOutput:textResult}),
  uppercase:Object.freeze({id:"uppercase",name:"Uppercase text",input:textSchema,output:textSchema,validateOutput:textResult}),
  "text.stats":Object.freeze({id:"text.stats",name:"Text statistics",input:textSchema,output:statsSchema,validateOutput:statsResult})
@@ -47,11 +48,11 @@ export class Registry{
  emit(){this.changed();}
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
-  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
+  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
  }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({source,target,capability})=>({source,target,capability})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
- broadcast(){const s=this.snapshot();for(const peer of this.peers.values())this.send(peer,{type:"registry",version:PROTOCOL,approved:peer.approved,endpoints:peer.approved?s.endpoints.filter(e=>e.status==="connected"&&(e.id===peer.id||this.canRoute(peer,this.peers.get(e.id)))).map(({id,capability,capabilities})=>({id,capability,capabilities})):[]});this.emit();}
+ broadcast(){const s=this.snapshot();for(const peer of this.peers.values())this.send(peer,{type:"registry",version:PROTOCOL,approved:peer.approved,endpoints:peer.approved?s.endpoints.filter(e=>e.status==="connected"&&(e.id===peer.id||this.canRoute(peer,this.peers.get(e.id)))).map(({id,name,mode,capability,capabilities})=>({id,name,mode,capability,capabilities})):[]});this.emit();}
  linkKey(a,b){return [a,b].sort().join("|");}
  canRoute(a,b){
   if(!a?.approved||!b?.approved||a===b)return false;
@@ -61,8 +62,16 @@ export class Registry{
   return group==="adapters"&&this.catalog.get(a.id)?.kind==="adapter"&&this.links.has(this.linkKey(a.id,b.id));
  }
  registerProvider(model,transport){
-  if(!this.enabled||this.peers.has(AI_ENDPOINT)||typeof model!=="string"||!model||model.length>200)throw Error("AI endpoint unavailable or already enabled");
-  const e={id:AI_ENDPOINT,name:"Ollama AI",kind:"provider",group:"adapters",model,capability:AI_CAPABILITY,allowed:[AI_CAPABILITY]};
+  if(typeof model!=="string"||!model||model.length>200)throw Error("Invalid model");
+  return this.addProvider({id:AI_ENDPOINT,name:"Ollama AI",mode:"ollama",model},transport);
+ }
+ registerHandoff(serviceId,transport){
+  const service=selectChatService(serviceId);
+  return this.addProvider({id:HANDOFF_ENDPOINT,name:service.name+" · handoff",mode:"handoff",model:"Human-reviewed handoff"},transport);
+ }
+ addProvider(details,transport){
+  if(!this.enabled||this.peers.has(details.id))throw Error("AI endpoint unavailable or already enabled");
+  const e={...details,kind:"provider",group:"adapters",capability:AI_CAPABILITY,allowed:[AI_CAPABILITY]};
   const peer={id:e.id,connection:this.uuid(),approved:true,described:true,declared:[AI_CAPABILITY],grants:[AI_CAPABILITY],recent:[],send:transport.send,close:transport.close};
   this.catalog.set(e.id,e);this.peers.set(e.id,peer);this.broadcast();return peer;
  }
@@ -131,7 +140,7 @@ export class Registry{
    if([...this.pending.values()].some(p=>p.source===peer.id&&p.id===m.id)||this.pending.size>=8)throw Error("Duplicate request or relay busy");
    const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);
    const p={route:this.uuid(),source:peer.id,target:target.id,id:m.id,capability:m.capability};
-   p.timer=setTimeout(()=>this.finish(p,"timeout",null),m.capability===AI_CAPABILITY?125000:this.timeout);this.pending.set(p.route,p);
+   p.timer=setTimeout(()=>this.finish(p,"timeout",null),m.capability===AI_CAPABILITY?(target.id===HANDOFF_ENDPOINT?HANDOFF_TIMEOUT:125000):this.timeout);this.pending.set(p.route,p);
    if(!this.send(target,{type:"invoke",version:PROTOCOL,route:p.route,source:peer.id,capability:p.capability,input}))this.finish(p,"disconnected",null);
    else this.emit();
   }else if(m.type==="resolve"){
