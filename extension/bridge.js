@@ -22,6 +22,7 @@ export const ENDPOINTS=Object.freeze({
  beta:Object.freeze({id:"beta",name:"Lab Beta",capability:"uppercase",allowed:Object.freeze(["uppercase","text.stats"]),url:LAB_ROOT+"beta.html"})
 });
 export const isExtensionId=x=>typeof x==="string"&&/^[a-p]{32}$/.test(x);
+export const INTERNAL_GATEWAY="internal-gateway";
 export const CLIENT_LEASE_MS=900000,CLIENT_MAX_REQUESTS=256;
 export function adapterDescriptor(id,name,role="adapter"){
  if(!["adapter","client"].includes(role))throw Error("Invalid adapter role");
@@ -50,7 +51,7 @@ export class Registry{
  emit(){this.changed();}
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
-  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:this.live(peer)?"connected":peer&&!peer.approved&&peer.approvalExpiresAt>this.clock()?"pending":"offline",connection:peer?.connection??null};
+  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,internal:e.internal===true,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:this.live(peer)?"connected":peer&&!peer.approved&&peer.approvalExpiresAt>this.clock()?"pending":"offline",connection:peer?.connection??null};
  }),linkOptions:this.linkOptions(),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({route,source,target,capability,startedAt,deadline})=>({route,source,target,capability,startedAt,deadline})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
@@ -112,13 +113,18 @@ export class Registry{
  setEnabled(on){this.enabled=on===true;if(!this.enabled)for(const peer of [...this.peers.values()])this.disconnect(peer);this.broadcast();}
  setAdapters(raw){
   const next=normalizeAdapters(raw);
-  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!next.some(n=>n.id===id&&n.role===e.role)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
+  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!e.internal&&!next.some(n=>n.id===id&&n.role===e.role)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
   for(const e of next)this.catalog.set(e.id,e);
   this.broadcast();return next;
  }
  identify(sender){
   if(sender?.id){if(!isExtensionId(sender.id)||sender.tab?.incognito||typeof sender.url!=="string"||!sender.url.startsWith("chrome-extension://"+sender.id+"/"))return null;const id="ext-"+sender.id;return this.catalog.has(id)?id:null;}
   return identifySender(sender);
+ }
+ registerInternalGateway(transport){
+  if(!this.enabled||this.peers.has(INTERNAL_GATEWAY))throw Error("Gateway session unavailable or already connected");
+  this.catalog.set(INTERNAL_GATEWAY,{id:INTERNAL_GATEWAY,name:"Integrated AI gateway",kind:"adapter",internal:true,role:"client",group:"adapters",allowed:[],capability:null});
+  try{return this.register(INTERNAL_GATEWAY,transport);}catch(e){this.catalog.delete(INTERNAL_GATEWAY);throw e;}
  }
  register(id,transport){
   if(!this.enabled||!this.catalog.has(id)||this.catalog.get(id).kind==="provider"||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
@@ -154,7 +160,7 @@ export class Registry{
   this.peers.delete(peer.id);clearTimeout(peer.approvalTimer);clearTimeout(peer.leaseTimer);
   for(const [key,link] of this.links)if(link.from===peer.id||link.to===peer.id)this.links.delete(key);
   for(const p of [...this.pending.values()])if(p.source===peer.id||p.target===peer.id)this.finish(p,"disconnected",null);
-  try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider")this.catalog.delete(peer.id);this.broadcast();
+  try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider"||this.catalog.get(peer.id)?.internal)this.catalog.delete(peer.id);this.broadcast();
  }
  finish(p,status,output){
   if(this.pending.get(p.route)!==p)return;

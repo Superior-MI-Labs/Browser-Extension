@@ -45,3 +45,5 @@ The fixed development manifest key is public and does not prove publisher authen
 Companion preflight pins configured WorkOS authorization/token endpoints to the exact issuer, rejects unexpected callback parameters and offline refresh scope, and invalidates the one-time transaction on every callback outcome. No tokens fetched or stored. Stable development ID remains a public identifier, not a device credential.
 
 Shield v0.4.9 keeps custom domain imports local, validates complete imports before updating rules, detects unexpected owned-rule priority/conditions, and preserves site exceptions. This is not an EasyList parser or comprehensive ad blocker.
+
+Integrated gateway port v0.4.10 accepts only exact top-level installed gateway.html sender and a fixed reserved client identity. Existing registry approval, explicit echo links, expiry and revocation still apply. No external self-registration, extra permission, token or network. Test fixture remains independently qualified.

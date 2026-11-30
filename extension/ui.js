@@ -315,10 +315,10 @@ function renderLab(){
  if(!visible.length)$("lab-endpoints").append(el("p","No matching endpoints."));
  for(const e of visible){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
-  if(e.kind==="adapter"){info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
+  if(e.kind==="adapter"){if(e.internal)info.append(el("p","Integrated local connection · no remote access"));else info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
   if(e.kind==="provider")info.append(el("p",e.mode==="handoff"?"Human-reviewed prompts and replies":"Model: "+e.model+" · isolated prompts only"));
   if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
-  if(e.kind==="adapter")row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
+  if(e.kind==="adapter"&&!e.internal)row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
   $("lab-endpoints").append(row);
  }
  $("lab-events").replaceChildren();
@@ -393,6 +393,7 @@ for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click"
 $("send").addEventListener("click",()=>safe(async()=>{const result=await echoRequest($("echo").value);$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=!popup;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
+$("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
 $("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
 let updateRequest=0;
 function renderUpdate(u){

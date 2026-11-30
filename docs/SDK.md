@@ -43,3 +43,5 @@ The unpacked development companion uses a fixed public manifest key so its ID st
 
 ## Companion OAuth preflight qualification (v0.4.8)
 The transaction helper accepts explicit reviewed WorkOS issuer, authorization and token endpoints, client ID, canonical resource and scopes. It rejects alternate endpoint origins/paths, callback token parameters, duplicate parameters and offline_access, consumes callbacks once, and releases references to verifier/state on completion or cancellation (JavaScript cannot guarantee memory erasure). No network or actual login is wired. An isolated relocated companion with a test-only identity permission grant qualifies the actual Chromium getRedirectURL API. The native permission dialog and Vivaldi remain operator tests. No WorkOS configuration is created by the extension.
+
+The external gateway companion is a developer fixture, not required for regular onboarding. Main extension v0.4.10 contains its own gateway page and shared SDK internal request-only connection. No remote authentication or privileges yet.
