@@ -91,7 +91,7 @@ def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
             if result["event"]==event:return result
     def from_gateway(kind):
         result=read("frame")["frame"];assert result["type"]==kind,result
-        gp.evaluate("frame=>window.wireSession.receive(frame)",result)
+        gp.evaluate("frame=>window.wireSession.receiveText(JSON.stringify(frame))",result)
         return result
     def to_gateway(kind):
         gp.wait_for_function("kind=>window.wireFrames.some(f=>f.type===kind)",arg=kind)

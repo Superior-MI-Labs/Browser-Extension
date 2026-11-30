@@ -16,7 +16,7 @@ export class BridgeClient{
   });
   this.port.onDisconnect.addListener(()=>{const reason=chrome.runtime.lastError?.message;this.closed(reason);});
  }
- notify(event){try{this.onEvent(event);}catch{/* Observers cannot interrupt request settlement or teardown. */}}
+ notify(event){try{this.onEvent(event);}catch{if(this.port)this.disconnect();}}
  closed(reason){if(!this.port)return;this.port=null;this.registry=null;for(const job of [...this.pending.values()])job.finish(Error("Disconnected"));this.notify({type:"disconnected",reason});}
  send(message){if(!this.port)throw Error("Connect first");this.port.postMessage({...message,version:1});}
  call(target,capability,input){const id=crypto.randomUUID();this.send({type:"call",id,target,capability,input:typeof input==="string"?{text:input}:input});return id;}
