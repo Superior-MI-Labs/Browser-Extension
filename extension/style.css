@@ -4,3 +4,5 @@
 .update-setting{display:flex;align-items:center;gap:8px;margin:12px 0}.update-setting input{width:auto;margin:0;accent-color:#78a9ff}.update-notice{display:block;width:100%;text-align:left;background:#315c96;margin:10px 0}#update-action{padding:10px 0}#update-action .install{font-weight:600}#last-check,#update-access{font-size:12px}
 
 .lab-links{display:flex;flex-wrap:wrap;gap:12px;margin:9px 0}.lab-links a{padding:7px;border:1px solid var(--line);border-radius:6px}#lab-events p{font-size:11px;margin:4px 0}#lab-install p{font-size:12px}
+
+.grant-controls{display:flex;flex-direction:column;gap:5px;align-items:flex-start}.grant-choice{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}.grant-choice input{width:auto;margin:0;accent-color:#78a9ff}#lab-endpoints .item{flex-wrap:wrap;align-items:flex-start}.traffic-edge{animation:relay-flow .7s linear infinite}@keyframes relay-flow{to{stroke-dashoffset:-12}}@media(prefers-reduced-motion:reduce){.traffic-edge{animation:none}}

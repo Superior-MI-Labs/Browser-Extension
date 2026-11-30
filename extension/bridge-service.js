@@ -5,7 +5,7 @@ const ready=chrome.storage.local.get("smi.state.v1").then(s=>registry.setEnabled
 export async function setLabEnabled(value){await ready;registry.setEnabled(value);}
 export async function labCommand(m){
  await ready;
- if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection);
+ if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection,m.capabilities);
  else if(m.type==="lab.revoke")registry.revoke(m.endpoint,m.connection);
  else if(m.type!=="lab.status")throw Error("Unknown lab operation");
  return {lab:registry.snapshot(),extensionId:chrome.runtime.id};

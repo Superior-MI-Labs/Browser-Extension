@@ -40,10 +40,10 @@ function render(){
 function renderGraph(){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 220");svg.setAttribute("aria-label","Live bridge connection graph");
  function shape(tag,attrs,parent){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
- const online=state.enabled.bridge,external=lab?.endpoints??[];
+ const online=state.enabled.bridge,external=lab?.endpoints??[],active=new Set((lab?.routes??[]).flatMap(r=>[r.source,r.target]));
  const nodes=[{id:"bridge",x:170,y:105,name:"Bridge",status:online?"connected":"offline"},{id:"echo",x:170,y:28,name:"Local echo",status:online?"connected":"offline"},...external.map((e,i)=>({...e,x:i?275:65,y:165}))];
  if(!nodes.some(n=>n.id===selected))selected="bridge";
- for(const n of nodes.slice(1))shape("line",{x1:170,y1:105,x2:n.x,y2:n.y,stroke:n.status==="connected"?"#65c7bb":n.status==="pending"?"#d9ac64":"#64748b","stroke-width":n.status==="connected"?2.5:1.5,"stroke-dasharray":n.status==="connected"?"":"5 5"},svg);
+ for(const n of nodes.slice(1))shape("line",{x1:170,y1:105,x2:n.x,y2:n.y,stroke:n.status==="connected"?"#65c7bb":n.status==="pending"?"#d9ac64":"#64748b","stroke-width":active.has(n.id)?3.5:n.status==="connected"?2.5:1.5,"stroke-dasharray":active.has(n.id)?"7 5":n.status==="connected"?"":"5 5",class:active.has(n.id)?"traffic-edge":""},svg);
  for(const n of nodes){
   const g=shape("g",{tabindex:"0",role:"button","aria-label":n.name+" "+n.status},svg);
   shape("circle",{cx:n.x,cy:n.y,r:n.id==="bridge"?35:24,fill:n.status==="connected"?"#203f56":"#243040",stroke:selected===n.id?"#8cb9ff":"#52677f","stroke-width":selected===n.id?3:1.5},g);
@@ -52,27 +52,45 @@ function renderGraph(){
  }
  $("graph").replaceChildren(svg);
  const n=nodes.find(n=>n.id===selected);$("inspector-title").textContent=n.name;
- $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+n.capability+" · demo endpoint";
+ $("inspector-detail").textContent=n.id==="bridge"?"Routes validated requests.":n.id==="echo"?"Local test endpoint, not an AI model.":n.status+" · "+(n.capabilities.map(c=>c.name).join(", ")||"No advertised capabilities")+" · demo endpoint";
  $("node-controls").replaceChildren();
  if(n.id==="bridge"||n.id==="echo")$("node-controls").append(action(online?"Disable relay":"Enable relay",()=>request({type:"toggle",module:"bridge",enabled:!online})));
- else if(n.status!=="offline")$("node-controls").append(action(n.status==="pending"?"Approve connection":"Disconnect",()=>labCommand(n.status==="pending"?"lab.approve":"lab.revoke",n)));
+ else if(n.status!=="offline"){if(n.status==="pending")renderApproval($("node-controls"),n);else $("node-controls").append(action("Disconnect",()=>labCommand("lab.revoke",n)));}
  $("send").disabled=!online;
+}
+const selections=new Map();
+function renderApproval(parent,endpoint){
+ const key=endpoint.connection;
+ const available=endpoint.capabilities.map(c=>c.id);
+ let selected=selections.get(key);
+ if(!selected||selected.signature!==available.join("|")){selected={signature:available.join("|"),ids:new Set(available)};selections.set(key,selected);}
+ const group=el("div",undefined,"grant-controls");
+ const controls=[];
+ const approve=action("Approve selected",()=>labCommand("lab.approve",endpoint,[...selected.ids]));
+ approve.disabled=!selected.ids.size;
+ for(const cap of endpoint.capabilities){
+  const label=el("label",undefined,"grant-choice"),input=el("input");input.type="checkbox";input.checked=selected.ids.has(cap.id);controls.push(input);
+  input.addEventListener("change",()=>{if(input.checked)selected.ids.add(cap.id);else selected.ids.delete(cap.id);approve.disabled=!selected.ids.size;renderGraph();renderLab();});
+  label.append(input,document.createTextNode(cap.name));group.append(label);
+ }
+ group.append(approve);parent.append(group);
 }
 function renderLab(){
  $("lab-install").hidden=!installed;
  if(!lab)return;
+ for(const key of selections.keys())if(!lab.endpoints.some(e=>e.status==="pending"&&e.connection===key))selections.delete(key);
  $("lab-summary").textContent=lab.endpoints.filter(e=>e.status==="connected").length+" connected · "+lab.pending+" in flight";
  $("lab-endpoints").replaceChildren();
  for(const e of lab.endpoints){
-  const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+e.capability));row.append(info);
-  if(e.status!=="offline")row.append(action(e.status==="pending"?"Approve":"Disconnect",()=>labCommand(e.status==="pending"?"lab.approve":"lab.revoke",e)));
+  const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
+  if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
   $("lab-endpoints").append(row);
  }
  $("lab-events").replaceChildren();
  for(const e of [...lab.events].reverse().slice(0,6))$("lab-events").append(el("p",e.source+" → "+e.target+" · "+e.capability+" · "+e.status));
 }
-async function labCommand(type,endpoint={}){
- const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection});
+async function labCommand(type,endpoint={},capabilities){
+ const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities});
  if(out.error)throw Error(out.error);
  if(seq!==labSeq)return;
  lab=out.lab;$("extension-id").value=out.extensionId;render();renderLab();

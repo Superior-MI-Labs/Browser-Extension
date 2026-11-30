@@ -7,3 +7,5 @@ Do not expose a generic eval or remote shell. Treat page content and AI output a
 Since v0.1.3, the alarms permission schedules release metadata checks only after optional origin access has been granted. No automatic installation, browsing data upload, or remotely hosted executable code.
 
 Since v0.2.0, external runtime ports are exposed only for the two fixed lab pages, exact top-level URL checked in worker, ephemeral explicit approval required. GitHub Pages shares an origin across project paths: the lab is not a trusted boundary for sensitive information. Only bounded text echo/uppercase are available. No filesystem, browser automation, AI, credentials or other internal operations are reachable. Disabling the relay revokes all lab connections. Reapproval required after worker shutdown.
+
+Since v0.2.1, the public lab negotiates only bundled allowlisted operations, with selected per-instance grants. Declarations after approval are rejected; changing grants requires disconnect and fresh approval. Structured outputs are validated and sanitized. No new origins, permissions, sensitive operations or persisted payloads.
