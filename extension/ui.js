@@ -1,3 +1,4 @@
+import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
 import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
@@ -5,6 +6,7 @@ document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
 const popup=installed&&document.documentElement.dataset.surface==="popup";
+let shield=null,shieldSeq=0;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
@@ -15,11 +17,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===currentView));if(popup)document.querySelector("main").scrollTop=0;}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(currentView==="shield"?"modules":currentView)));if(popup)document.querySelector("main").scrollTop=0;}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&state.enabled[m.id]).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?m.id==="shield"&&shield?.active:state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -31,11 +33,40 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);$("module-list").append(row);
+  if(m.managed){info.append(el("p",shield?.active?"Protection active":installed?"Protection off":"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
+ renderShield();
  renderGraph();
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
+}
+function renderShield(){
+ const c=shield??normalizeShield(null);
+ $("shield-summary").textContent=shield?.active?shield.activeDomains+" blocked domains configured":installed?"Protection off":"Requires installed extension";
+ $("shield-status").textContent=shield?.active?"Protection active":installed?(c.enabled?"No active blocking rule":"Protection off"):"Preview only";
+ $("shield-count").textContent=shield?shield.selected+" selected domains · "+shield.exceptions.length+" site exceptions":"Install the extension to activate protection.";
+ $("shield-error").textContent=shield?.error??"";
+ $("shield-toggle").textContent=c.enabled?"Disable Shield":"Enable Shield";$("shield-toggle").disabled=!installed||!shield;
+ $("shield-starter").checked=c.starter;$("shield-starter").disabled=!installed||!shield;
+ for(const id of ["shield-domain-form","shield-exception-form"])$(id).querySelector("button").disabled=!installed||!shield;
+ $("shield-starter-list").replaceChildren(...STARTER_DOMAINS.map(d=>el("span",d)));
+ for(const [id,values,op] of [["shield-domains",c.domains,"removeDomain"],["shield-exceptions",c.exceptions,"removeException"]]){
+  const target=$(id);target.replaceChildren();if(!values.length)target.append(el("p","No entries."));
+  for(const d of values){const row=el("div",undefined,"item");row.append(el("span",d),action("Remove",()=>shieldCommand("shield.configure",{action:op,value:d})));target.append(row);}
+ }
+}
+async function shieldCommand(type,operation){
+ const seq=++shieldSeq,out=await chrome.runtime.sendMessage({type,operation});if(out.error)throw Error(out.error);
+ if(seq!==shieldSeq)return;shield=out.shield;render();
+}
+$("shield-toggle").addEventListener("click",()=>safe(()=>shieldCommand("shield.configure",{action:"enabled",value:!shield?.enabled})));
+$("shield-starter").addEventListener("change",()=>safe(async()=>{try{await shieldCommand("shield.configure",{action:"starter",value:$("shield-starter").checked});}finally{renderShield();}}));
+for(const [form,field,actionName] of [["shield-domain-form","shield-domain","addDomain"],["shield-exception-form","shield-exception","addException"]]){
+ $(form).addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await shieldCommand("shield.configure",{action:actionName,value:$(field).value});$(form).reset();});});
+}
+if(installed){
+ safe(()=>shieldCommand("shield.status"));
+ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[SHIELD_KEY])safe(()=>shieldCommand("shield.status"));});
 }
 function renderGraph(){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 340 "+Math.max(220,Math.ceil((lab?.endpoints.length??0)/3)*70+135));svg.setAttribute("aria-label","Live bridge connection graph");

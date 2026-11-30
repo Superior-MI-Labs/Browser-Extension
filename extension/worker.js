@@ -1,3 +1,4 @@
+import {handleShield} from "./shield-service.js";
 import {labCommand,setLabEnabled} from "./bridge-service.js";
 import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
@@ -5,6 +6,7 @@ const KEY="smi.state.v1";
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(sender.url?.split(/[?#]/,1)[0])){reply({error:"Unauthorized sender"});return false;}
+ if(["shield.status","shield.configure"].includes(message?.type)){handleShield(message).then(reply,e=>reply({error:e.message}));return true;}
  if(["updates.status","updates.check","updates.configure"].includes(message?.type)){handleUpdate(message).then(update=>reply({update}),e=>reply({error:e.message}));return true;}
  if(["lab.status","lab.approve","lab.revoke","lab.adapter.add","lab.adapter.remove","lab.link"].includes(message?.type)){labCommand(message).then(reply,e=>reply({error:e.message}));return true;}
  const run=queue.then(async()=>{

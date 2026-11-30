@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.2.3 is a development foundation, includes a two-endpoint communication lab, not a finished AI bridge or ad blocker.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.2.4 is a development foundation, includes a two-endpoint communication lab, includes early Shield domain blocking, not a finished AI bridge or comprehensive ad blocker.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -21,3 +21,6 @@ Open Connection Atlas in the installed extension, copy its extension ID into [La
 [Developer SDK](https://superior-mi-labs.github.io/Browser-Extension/sdk/) · [Integration guide](docs/SDK.md). Register installed Chromium extension adapters by ID in Connection Atlas. The public lab and adapters are isolated.
 
 Installable example adapters and the SDK are available on the live developer page. Approved adapters need an explicit link before they can exchange requests.
+
+## Superior MI Shield
+Open Modules → Superior MI Shield in the toolbar. Opt in to local third-party blocking using the small starter list or your own domains, and add site exceptions when needed. No browsing history or ad counts are collected. The declarativeNetRequest permission is required and may trigger browser approval when upgrading.

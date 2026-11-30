@@ -31,3 +31,6 @@ The registry now consumes a catalog of endpoint descriptors rather than assuming
 
 ## Connection edges (v0.2.3)
 Adapter links are ephemeral registry edges created by the trusted UI using both current connection IDs. Discovery and dispatch share the same authorization predicate. Removing a link cancels matching pending routes. Disconnect removes its edges. Lab pages retain their isolated test routing. The graph projects approved links separately from relay connections. Pending approval expires after 60 seconds, and a declaration can occur once per connection.
+
+## Superior MI Shield (v0.2.4)
+Shield is an independently managed module, off by default. Local settings are canonical; one owned dynamic DNR rule (ID 10000) projects selected domains and initiating-site exceptions. A serialized worker controller updates the browser rule atomically and persists configuration, rolling back on storage failure; startup reconciles the saved configuration. Status reads actual browser rules rather than inventing blocked counts. No webRequest, content scripts, broad read permissions, telemetry or external bridge access. The starter list is deliberately small; full filter subscriptions and cosmetic rules are future work.

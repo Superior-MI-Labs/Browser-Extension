@@ -2,7 +2,7 @@ export const MODULES = Object.freeze([
  {id:"bridge",name:"Bridge Core",description:"Local capability routing and connection graph",ready:true},
  {id:"launcher",name:"Application Launcher",description:"Shortcuts to independent Superior MI projects",ready:true},
  {id:"chat",name:"AI Chat Bridge",description:"Authorized AI connections and conversation routing",ready:false},
- {id:"shield",name:"Superior MI Shield",description:"Ad and tracker protection",ready:false},
+ {id:"shield",name:"Superior MI Shield",description:"Local third-party domain blocking and site exceptions",ready:true,managed:true,view:"shield"},
  {id:"browser",name:"Browser Tools",description:"Scoped browser inspection and interaction",ready:false},
  {id:"developer",name:"Developer Tools",description:"API explorer and command center",ready:false},
  {id:"workspaces",name:"Workspaces",description:"Saved project environments",ready:false},
@@ -13,7 +13,7 @@ export const SITE_URL="https://superior-mi-labs.github.io/Browser-Extension/";
 export function initialState(){return {enabled:{bridge:true,launcher:true},activity:[]};}
 export function normalize(raw){
  const s=initialState();
- for(const m of MODULES.filter(m=>m.ready)) if(typeof raw?.enabled?.[m.id]==="boolean")s.enabled[m.id]=raw.enabled[m.id];
+ for(const m of MODULES.filter(m=>m.ready&&!m.managed)) if(typeof raw?.enabled?.[m.id]==="boolean")s.enabled[m.id]=raw.enabled[m.id];
  if(Array.isArray(raw?.activity))s.activity=raw.activity.filter(x=>x&&typeof x.id==="string"&&x.target==="local.echo"&&x.capability==="echo"&&Number.isFinite(x.at)).slice(-30).map(({id,target,capability,at})=>({id,target,capability,at}));
  return s;
 }
@@ -23,7 +23,7 @@ export function apply(raw,request){
  if(request.type==="state")return {state:s};
  if(request.type==="toggle"){
   const m=MODULES.find(m=>m.id===request.module);
-  if(!m?.ready||typeof request.enabled!=="boolean")throw Error("Module unavailable");
+  if(!m?.ready||m.managed||typeof request.enabled!=="boolean")throw Error("Module unavailable");
   s.enabled[m.id]=request.enabled;return {state:s};
  }
  if(request.type==="call"){
@@ -52,5 +52,5 @@ export const APPLICATIONS=Object.freeze([
 ]);
 export function workspaceView(hash){
  const v=String(hash??"").replace(/^#/,"");
- return ["home","connections","modules","activity","updates"].includes(v)?v:"home";
+ return ["home","connections","modules","activity","updates","shield"].includes(v)?v:"home";
 }
