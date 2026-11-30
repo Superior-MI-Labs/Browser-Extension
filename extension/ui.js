@@ -1,4 +1,4 @@
-import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL} from "./core.js";
+import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
 let state=initialState(),selected="bridge";
@@ -17,7 +17,7 @@ function render(){
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
  if(state.enabled.launcher){
-  for(const [name,url] of [["Atlas","https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/"],["Atlas Worlds","https://superior-mi-labs.github.io/Atlas-Worlds/"],["Studio","https://github.com/Superior-MI-Labs/Superior-MI-Studio"],["All projects","https://github.com/Superior-MI-Labs"]]){
+  for(const {name,url} of APPLICATIONS){
    const a=el("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);
   }
  }else $("launcher").append(el("p","Application launcher disabled."));
@@ -56,4 +56,5 @@ $("check").addEventListener("click",()=>safe(async()=>{
   $("update-result").textContent=installed?(compareVersions(release.version,version)>0?"Update available: "+release.version:compareVersions(release.version,version)===0?"You are up to date.":"Installed build is newer than the published preview."):"Published development build: "+release.version;
  }catch(e){$("update-result").textContent="Update check failed: "+e.message;}
 }));
-show("home");safe(()=>request({type:"state"}));
+show(workspaceView(location.hash));safe(()=>request({type:"state"}));
+window.addEventListener("hashchange",()=>show(workspaceView(location.hash)));
