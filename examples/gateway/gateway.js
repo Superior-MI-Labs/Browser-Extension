@@ -37,8 +37,10 @@ render();
 
 const identityPermission={permissions:["identity"]};
 $("oauth-redirect").value=DEV_REDIRECT;
+let identitySeq=0;
 async function identityStatus(){
- const granted=await chrome.permissions.contains(identityPermission);
+ const seq=++identitySeq,granted=await chrome.permissions.contains(identityPermission);
+ if(seq!==identitySeq)return;
  $("identity-revoke").disabled=!granted;
  if(!granted){$("identity-status").textContent="Identity permission not granted.";return;}
  try{verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH));$("identity-status").textContent="Browser callback verified. Login and pairing remain disabled.";}
@@ -47,4 +49,5 @@ async function identityStatus(){
 $("identity-check").addEventListener("click",async()=>{try{await chrome.permissions.request(identityPermission);await identityStatus();}catch{$("identity-status").textContent="Identity permission unavailable."; }});
 $("identity-revoke").addEventListener("click",async()=>{try{await chrome.permissions.remove(identityPermission);await identityStatus();}catch{$("identity-status").textContent="Could not revoke; review browser extension permissions."; }});
 chrome.permissions.onRemoved.addListener(()=>identityStatus().catch(()=>{}));
+chrome.permissions.onAdded.addListener(()=>identityStatus().catch(()=>{}));
 identityStatus().catch(()=>{$("identity-status").textContent="Identity API unavailable.";});
