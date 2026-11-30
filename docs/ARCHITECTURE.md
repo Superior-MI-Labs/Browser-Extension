@@ -43,3 +43,6 @@ The popup uses the document as its sole vertical scrollport. Browser-imposed vie
 
 ## Streaming provider lifecycle (v0.3.2)
 Ollama chat uses NDJSON streaming, bounded UTF-8 decoding, explicit terminal records, and canonical assistant text only. Progress is written to session storage at most four times per second per job; the same session state drives popup and full workspace. A 25-second inactivity deadline and 120-second absolute limit protect resource use; cancellation, revocation and stale job checks prevent late results entering history. Partial output is transient and discarded on interruption. Browser worker shutdown can still interrupt requests; no artificial keepalive or automatic replay.
+
+## AI endpoint (v0.3.3)
+Ollama is a worker-owned provider peer in the existing registry, not a second routing system. A user exposes the current model and links an approved registered adapter to it. Discovery and dispatch share directional authorization: provider cannot originate calls, lab remains isolated. The provider reuses Ollama generation and shares a one-job gate with the human chat. No external prompt or reply enters the human transcript or activity storage. Provider binding and links are ephemeral; model changes, revoked loopback access, disconnect or worker shutdown revoke access. No automatic replay. Provider failures expose status only.

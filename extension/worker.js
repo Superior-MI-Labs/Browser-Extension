@@ -10,7 +10,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(["chat.status","chat.models","chat.select","chat.send","chat.cancel","chat.clear","chat.disconnect"].includes(message?.type)){handleChat(message).then(reply,e=>reply({error:e.message}));return true;}
  if(["shield.status","shield.configure"].includes(message?.type)){handleShield(message).then(reply,e=>reply({error:e.message}));return true;}
  if(["updates.status","updates.check","updates.configure"].includes(message?.type)){handleUpdate(message).then(update=>reply({update}),e=>reply({error:e.message}));return true;}
- if(["lab.status","lab.approve","lab.revoke","lab.adapter.add","lab.adapter.remove","lab.link"].includes(message?.type)){labCommand(message).then(reply,e=>reply({error:e.message}));return true;}
+ if(["lab.status","lab.approve","lab.revoke","lab.adapter.add","lab.adapter.remove","lab.link","lab.ai.enable"].includes(message?.type)){labCommand(message).then(reply,e=>reply({error:e.message}));return true;}
  const run=queue.then(async()=>{
   const stored=await chrome.storage.local.get(KEY);
   const out=apply(stored[KEY]??initialState(),message);

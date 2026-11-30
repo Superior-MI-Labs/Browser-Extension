@@ -1,5 +1,6 @@
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat,selectModel,beginChat,progressChat,finishChat,ollama,IDLE_MS,TOTAL_MS} from "./chat.js";
-let queue=Promise.resolve(),generation=null;
+let queue=Promise.resolve(),generation=null,remote=null;
+const remoteRecent=[];
 function enqueue(fn){const run=queue.then(fn);queue=run.catch(()=>{});return run;}
 const load=async()=>normalizeChat((await chrome.storage.session.get(CHAT_KEY))[CHAT_KEY]);
 const granted=()=>chrome.permissions.contains({origins:[OLLAMA_ORIGIN]});
@@ -42,7 +43,7 @@ function start(c){
   .then(output=>complete(output,null),error=>complete(null,error.message))
   .catch(e=>console.warn("Chat state update failed:",e.name));
 }
-function stop(){if(generation){const job=generation;generation=null;job.clear();job.controller.abort();}}
+function stop(){if(generation){const job=generation;generation=null;job.clear();job.controller.abort();}if(remote)remote.controller.abort();}
 export function handleChat(m){return enqueue(async()=>{
  await ready;let c=await load();
  if(m.type==="chat.status")return {chat:await status(c)};
@@ -55,14 +56,17 @@ export function handleChat(m){return enqueue(async()=>{
  if(m.type==="chat.cancel"){stop();if(c.pending)c=await save(finishChat(c,c.pending.id,null,"Request cancelled."));}
  else if(m.type==="chat.clear"){stop();c=await save({...c,messages:[],pending:null,error:null});}
  else if(m.type==="chat.models"){
+  if(remote)throw Error("An application AI request is running. Wait or unlink its connection.");
   if(c.pending)throw Error("Cancel the current request first");
   try{
    const models=await ollama.models(),model=models.includes(c.model)?c.model:null;
    c=await save({...c,models,model,messages:model?c.messages:[],error:models.length?null:"No models found. Install a model in Ollama first."});
   }catch(e){c=await save({...c,error:e.message});}
  }else if(m.type==="chat.select"){
+  if(remote)throw Error("An application AI request is running. Wait or unlink its connection.");
   if(c.pending)throw Error("Cancel the current request first");c=await save(selectModel(c,m.model));
  }else if(m.type==="chat.send"){
+  if(remote)throw Error("An application AI request is running. Wait or unlink its connection.");
   c=await save(beginChat(c,m.text,crypto.randomUUID()));start(c);
  }else throw Error("Unknown chat operation");
  return {chat:await status(c)};
@@ -71,3 +75,23 @@ chrome.permissions.onRemoved.addListener(p=>{
  if(!p.origins?.some(o=>o===OLLAMA_ORIGIN))return;
  enqueue(async()=>{stop();await chrome.storage.session.remove(CHAT_KEY);}).catch(()=>{});
 });
+
+/** External generation reuses the provider, never the human transcript. */
+export function providerModel(){return enqueue(async()=>{await ready;const c=await load();return await granted()?c.model:null;});}
+export async function generateForAdapter(expectedModel,text,signal){
+ const job=await enqueue(async()=>{
+  await ready;const c=await load();
+  if(signal.aborted||!await granted()||c.model!==expectedModel||!c.model)throw Error("Provider unavailable");
+  if(generation||remote||c.pending)throw Error("Provider busy");
+  const now=Date.now();while(remoteRecent.length&&remoteRecent[0]<=now-60000)remoteRecent.shift();
+  if(remoteRecent.length>=4)throw Error("AI request rate limit");
+  remoteRecent.push(now);const controller=new AbortController();const job={controller,model:c.model};remote=job;return job;
+ });
+ const combined=AbortSignal.any([signal,job.controller.signal,AbortSignal.timeout(TOTAL_MS)]);
+ let idle;
+ const activity=()=>{clearTimeout(idle);idle=setTimeout(()=>job.controller.abort(),IDLE_MS);};
+ try{
+  activity();
+  return await ollama.generate(job.model,[{role:"user",content:text}],globalThis.fetch,combined,{onActivity:activity});
+ }finally{clearTimeout(idle);await enqueue(()=>{if(remote===job)remote=null;});}
+}

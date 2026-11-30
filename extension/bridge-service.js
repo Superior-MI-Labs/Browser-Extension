@@ -1,4 +1,6 @@
-import {Registry,PROTOCOL,adapterDescriptor,normalizeAdapters} from "./bridge.js";
+import {Registry,PROTOCOL,adapterDescriptor,normalizeAdapters,AI_ENDPOINT} from "./bridge.js";
+import {providerModel,generateForAdapter} from "./chat-service.js";
+import {CHAT_KEY,OLLAMA_ORIGIN} from "./chat.js";
 import {normalize} from "./core.js";
 const ADAPTER_KEY="smi.adapters.v1";
 export const registry=new Registry({changed:()=>{chrome.runtime.sendMessage({type:"lab.changed"}).catch(()=>{});}});
@@ -9,9 +11,38 @@ const ready=chrome.storage.local.get(["smi.state.v1",ADAPTER_KEY]).then(s=>{
 let queue=Promise.resolve();
 function enqueue(fn){const run=queue.then(()=>ready).then(fn);queue=run.catch(()=>{});return run;}
 export function setLabEnabled(value){return enqueue(()=>registry.setEnabled(value));}
+async function enableAI(expectedModel){
+ const model=await providerModel();
+ if(!model||model!==expectedModel)throw Error("Select an Ollama model in AI Chat Bridge first");
+ const jobs=new Map();let peer;
+ const close=()=>{for(const controller of jobs.values())controller.abort();jobs.clear();};
+ function send(m){
+  if(m.type==="cancelled"){jobs.get(m.route)?.abort();jobs.delete(m.route);return;}
+  if(m.type!=="invoke")return;
+  const p=registry.pending.get(m.route);
+  if(!p||p.target!==AI_ENDPOINT)return;
+  if(jobs.size){registry.finish(p,"provider-busy",null);return;}
+  const controller=new AbortController();jobs.set(m.route,controller);
+  generateForAdapter(model,m.input.text,controller.signal).then(text=>{
+   if(jobs.get(m.route)===controller&&!controller.signal.aborted&&registry.peers.get(AI_ENDPOINT)===peer)
+    registry.receive(peer,{type:"resolve",version:PROTOCOL,route:m.route,output:{text}});
+  }).catch(()=>{
+   if(jobs.get(m.route)===controller&&registry.pending.get(m.route)===p)registry.finish(p,"provider-error",null);
+  }).finally(()=>{if(jobs.get(m.route)===controller)jobs.delete(m.route);});
+ }
+ peer=registry.registerProvider(model,{send,close});
+}
+async function reconcileAI(){
+ const peer=registry.peers.get(AI_ENDPOINT);if(!peer)return;
+ if(await providerModel()!==registry.catalog.get(AI_ENDPOINT)?.model&&registry.peers.get(AI_ENDPOINT)===peer)registry.disconnect(peer);
+}
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="session"&&changes[CHAT_KEY]&&changes[CHAT_KEY].oldValue?.model!==changes[CHAT_KEY].newValue?.model)enqueue(reconcileAI).catch(()=>{});});
+chrome.permissions.onRemoved.addListener(p=>{if(p.origins?.includes(OLLAMA_ORIGIN))enqueue(reconcileAI).catch(()=>{});});
 export function labCommand(m){return enqueue(async()=>{
+ await reconcileAI();
  if(m.type==="lab.approve")registry.approve(m.endpoint,m.connection,m.capabilities);
  else if(m.type==="lab.revoke")registry.revoke(m.endpoint,m.connection);
+ else if(m.type==="lab.ai.enable")await enableAI(m.model);
  else if(m.type==="lab.link")registry.setLink(m.from,m.fromConnection,m.to,m.toConnection,m.enabled);
  else if(m.type==="lab.adapter.add"){
   const e=adapterDescriptor(m.extensionId,m.name);if(e.extensionId===chrome.runtime.id)throw Error("Cannot register this extension as its own adapter");
