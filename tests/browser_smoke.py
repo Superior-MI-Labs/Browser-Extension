@@ -142,6 +142,67 @@ def run():
             expect(popup.locator("#shield-status")).to_have_text("Protection off")
             assert probe(), "Disabling protection must restore requests"
             print("Shield network blocking, first-party preservation, site exception, disable PASS",flush=True)
+            popup.get_by_role("button",name="Home",exact=True).click()
+            popup.get_by_role("button",name="AI Chat Bridge").click()
+            expect(popup.locator("#chat-status")).to_have_text("Not connected")
+            expect(popup.locator("#chat-send")).to_be_disabled()
+            result=popup.evaluate("()=>chrome.runtime.sendMessage({type:'chat.models'})")
+            assert "Grant local Ollama access first" in result["error"],result
             assert not errors,errors
+            print("Unmodified extension rejects ungranted Ollama access PASS",flush=True)
         finally:ctx.close()
-if __name__=="__main__":run()
+class OllamaFixture(BaseHTTPRequestHandler):
+    def reply(self,value):
+        body=json.dumps(value).encode()
+        self.send_response(200);self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+    def do_GET(self):
+        if self.path!="/api/tags":self.send_error(404);return
+        self.reply({"models":[{"name":"fixture:latest"}]})
+    def do_POST(self):
+        if self.path!="/api/chat":self.send_error(404);return
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body["model"]=="fixture:latest" and body["stream"] is False
+        assert "tools" not in body
+        self.reply({"message":{"role":"assistant","content":"Fixture reply: "+body["messages"][-1]["content"]}})
+    def log_message(self,*args):pass
+
+def qualify_chat():
+    with TemporaryDirectory() as tmp,sync_playwright() as pw,ThreadingHTTPServer(("127.0.0.1",11434),OllamaFixture) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        tmp=Path(tmp);extract(DIST/"superior-mi-extension.zip",tmp)
+        ext=tmp/"extension"
+        # Test-only pre-grant: headless automation cannot approve the native permission dialog.
+        path=ext/"manifest.json";manifest=json.loads(path.read_text())
+        origin="http://127.0.0.1/*"
+        manifest["optional_host_permissions"].remove(origin)
+        manifest["host_permissions"]=[origin]
+        path.write_text(json.dumps(manifest))
+        ctx=pw.chromium.launch_persistent_context(str(tmp/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
+        try:
+            ctx.set_default_timeout(12000)
+            worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+            eid=worker.url.split("/")[2]
+            pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
+            pg.goto("chrome-extension://"+eid+"/popup.html")
+            pg.get_by_role("button",name="AI Chat Bridge").click()
+            expect(pg.locator("#chat-status")).to_have_text("Discover and select a model")
+            # Exercise discovery via the real worker and HTTP fixture, not a JS mock.
+            result=pg.evaluate("()=>chrome.runtime.sendMessage({type:'chat.models'})")
+            assert result["chat"]["models"]==["fixture:latest"],result
+            pg.locator("#chat-model").select_option("fixture:latest")
+            expect(pg.locator("#chat-status")).to_have_text("Model selected")
+            pg.locator("#chat-input").fill("first message");pg.locator("#chat-send").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: first message")
+            pg.reload();pg.get_by_role("button",name="AI Chat Bridge").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: first message")
+            pg.locator("#chat-input").fill("second message");pg.locator("#chat-send").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: second message")
+            pg.locator("#chat-clear").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Start a conversation")
+            assert not errors,errors
+            print("Ollama HTTP fixture, model discovery, chat, session recovery and clear PASS (test-only pre-grant)",flush=True)
+        finally:ctx.close()
+if __name__=="__main__":
+    run()
+    qualify_chat()

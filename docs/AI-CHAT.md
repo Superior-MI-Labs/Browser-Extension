@@ -1,0 +1,13 @@
+# AI Chat Bridge: Ollama (v0.3.0)
+
+The installed extension can chat with a locally accessible Ollama server using its documented /api/tags and /api/chat endpoints. It never uses a consumer AI website's DOM, login session, cookies or credentials.
+
+1. Install Ollama from https://ollama.com/ and install a local model compatible with your hardware.
+2. Run Ollama listening on loopback at 127.0.0.1:11434. Keep it private; do not bind the unauthenticated service to a public interface.
+3. Open the extension toolbar, AI Chat Bridge, and Connect. Grant optional loopback access. If Ollama rejects the extension origin, configure OLLAMA_ORIGINS for the exact chrome-extension:// ID shown in Setup and privacy, then restart Ollama. Do not use wildcard origins.
+4. Refresh models, select one, and send a short message. Selecting a different model clears the current conversation. Cancel stops the extension's request; server-side work may take time to stop.
+5. Disconnect clears session data and revokes loopback permission. New chat clears conversation without disconnecting.
+
+See https://docs.ollama.com/api/chat and https://docs.ollama.com/faq. Chrome host permission syntax covers the loopback host rather than a single port; the implementation fetches only fixed endpoints on port 11434, with redirects and credentials disabled. No cloud API keys. Ollama can itself be configured for remote models; choose a truly local installed model for offline operation.
+
+Conversation and model selection use browser session storage, not persistent local storage. Up to six complete turns retained, maximum 4000 input characters, 8000 displayed output characters, 768 generated tokens and 25-second request deadline. The worker marks interrupted generations rather than replaying them. No streaming, tool calls, external model invocation or Nexus data exchange yet. A mock HTTP server qualifies protocol and browser interaction; actual model output and performance depend on the local installation.
