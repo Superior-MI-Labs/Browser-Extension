@@ -5,7 +5,7 @@ import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
-import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,workspaceView} from "./core.js";
+import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,SITE_URL,APPLICATIONS,MAX_WORKSPACES,workspaceView} from "./core.js";
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
@@ -21,11 +21,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
+function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:m.id==="developer"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:m.id==="developer"||m.id==="workspaces"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -37,8 +37,9 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):m.id==="developer"?"Command center ready":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):m.id==="developer"?"Command center ready":m.id==="workspaces"?"Local launch sets":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
+ renderWorkspaces();
  renderShield();
  renderChat();
  renderGraph();
@@ -47,6 +48,42 @@ function render(){
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
 }
+let workspaceDraft=null,workspaceBusy=false;
+function renderWorkspaces(){
+ const items=state.workspaces??[],list=$("workspace-list"),query=$("workspace-search").value.trim().toLowerCase();
+ $("workspace-summary").textContent=items.length+" saved locally";
+ $("workspace-new").disabled=workspaceBusy||items.length>=MAX_WORKSPACES;
+ list.replaceChildren();
+ for(const w of items){
+  const apps=w.apps.map(id=>APPLICATIONS.find(a=>a.id===id));
+  if(query&&![w.name,...apps.map(a=>a.name)].join(" ").toLowerCase().includes(query))continue;
+  const panel=el("div",undefined,"workspace-card"),title=el("strong",w.name),links=el("div",undefined,"workspace-links"),controls=el("div",undefined,"workspace-actions");
+  panel.append(title);
+  for(const a of apps){const link=el("a",a.name);link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";links.append(link);}
+  const edit=action("Edit",()=>editWorkspace(w)),remove=action("Remove",async()=>{if(!window.confirm("Remove workspace "+w.name+"? Application data is unchanged."))return;await request({type:"workspace.remove",id:w.id,expectedRevision:w.revision});if(workspaceDraft?.id===w.id)closeWorkspace();});
+  edit.disabled=remove.disabled=workspaceBusy;controls.append(edit,remove);panel.append(links,controls);list.append(panel);
+ }
+ if(!list.childElementCount)list.append(el("p",query?"No matching workspaces.":"No saved workspaces."));
+}
+function editWorkspace(w){
+ workspaceDraft=w?{id:w.id,expectedRevision:w.revision}:{};$("workspace-editor").hidden=false;
+ $("workspace-editor-title").textContent=w?"Edit workspace":"New workspace";$("workspace-name").value=w?.name??"";
+ $("workspace-editor-status").textContent="";$("workspace-apps").replaceChildren();
+ for(const a of APPLICATIONS){const label=el("label",undefined,"grant-choice"),input=el("input");input.type="checkbox";input.value=a.id;input.checked=!!w?.apps.includes(a.id);label.append(input,document.createTextNode(a.name));$("workspace-apps").append(label);}
+ $("workspace-name").focus();
+}
+function closeWorkspace(){workspaceDraft=null;$("workspace-editor").hidden=true;$("workspace-name").value="";$("workspace-apps").replaceChildren();$("workspace-editor-status").textContent="";}
+$("workspace-new").addEventListener("click",()=>editWorkspace(null));
+$("workspace-cancel").addEventListener("click",()=>{if(!workspaceBusy)closeWorkspace();});
+$("workspace-search").addEventListener("input",renderWorkspaces);
+$("workspace-form").addEventListener("submit",async e=>{
+ e.preventDefault();if(!workspaceDraft||workspaceBusy)return;
+ const apps=[...$("workspace-apps").querySelectorAll("input:checked")].map(x=>x.value);
+ workspaceBusy=true;$("workspace-save").disabled=true;$("workspace-cancel").disabled=true;renderWorkspaces();
+ try{await request({type:"workspace.save",...workspaceDraft,name:$("workspace-name").value,apps});closeWorkspace();}
+ catch(error){$("workspace-editor-status").textContent=error.message;}
+ finally{workspaceBusy=false;$("workspace-save").disabled=false;$("workspace-cancel").disabled=false;renderWorkspaces();}
+});
 let nativeGranted=false,nativeBusy=false,nativeEpoch=0,nativeProjects=[];
 const nativePermission={permissions:["nativeMessaging"]};
 function renderNative(){

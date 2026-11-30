@@ -91,3 +91,6 @@ Optional identity permission is requested only in the integrated gateway page. E
 
 ## Integrated wire qualification (v0.4.12)
 The same pinned plugin gateway session and transport-neutral SDK contract are tested over the real main extension internal port as well as the separate developer fixture, with synthetic authentication/stdio only. No runtime network entrypoint. Exact internal sender, duplicate session denial, live registry instances, cancellation and unlink teardown are covered. Target selection never silently switches to another endpoint when a link disappears. The plugin reference is pinned to c65b7c7d8a98eb4e78036623ef7d28d5ca09c8a0; cloud OAuth and device admission remain separate gates.
+
+## Local project launch sets (v0.4.13)
+Workspaces are local navigation preferences in the existing smi.state.v1 storage and serialized worker mutation queue. The catalog owns destination URLs; workspaces store stable catalog IDs, name, opaque workspace ID and revision only. Revision checks reject stale edits/removals. No auto-open, app-state capture, private resource storage, capability grants, arbitrary URL execution, cloud upload or sync. Preview state is transient. This is a first local slice of the workspace milestone, not a replacement for future Hub-owned account workspaces or application domain resources.
