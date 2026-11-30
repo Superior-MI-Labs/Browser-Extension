@@ -51,3 +51,5 @@ Integrated gateway port v0.4.10 accepts only exact top-level installed gateway.h
 Optional identity permission in the main extension verifies the current installation's callback only. The built-in echo endpoint is accessible only by the approved integrated client, never by external adapters; it grants no other capabilities. No account tokens or networking added.
 
 Integrated gateway target selection fails closed on link loss; select a different target explicitly. Route eligibility requires both exact current registry peer instances. Cross-repository browser tests use synthetic authentication and do not establish live OAuth or account isolation.
+
+Local workspace launch sets reference fixed catalog IDs only, are modified by the existing authenticated internal UI, and cannot grant app access or trigger automatic navigation. Stale edits are rejected; no new permissions, cloud sync, payload capture or remote tool exposure.

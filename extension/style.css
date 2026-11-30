@@ -28,3 +28,5 @@
 .atlas-graph-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.atlas-graph-tools label{font-size:12px}.atlas-graph-tools input{flex:1;min-width:70px;width:auto;margin:0;padding:0;accent-color:#78a9ff}.atlas-graph-tools button{font-size:12px}.graph{overflow:auto;max-height:420px;overscroll-behavior:auto}.graph svg{display:block;max-height:none;max-width:none;flex:none}.graph-legend{font-size:11px}#node-relationships h3{font-size:13px;margin:12px 0 4px}#node-relationships p{font-size:12px;overflow-wrap:anywhere}
 
 #native-result{overflow-wrap:anywhere;white-space:pre-wrap}#native-status{font-size:12px}#native-enable,#native-disable,#native-diagnostic,#native-echo,#native-clear{margin:4px 2px 4px 0}
+
+.workspace-card{border-top:1px solid #354457;padding:12px 0;display:grid;gap:8px}.workspace-links,.workspace-actions{display:flex;flex-wrap:wrap;gap:8px}.workspace-links a{padding:4px 8px;border:1px solid #354457;border-radius:6px}#workspace-editor fieldset{border:1px solid #354457;border-radius:6px;margin:10px 0;padding:8px}#workspace-editor-status{font-size:12px}
