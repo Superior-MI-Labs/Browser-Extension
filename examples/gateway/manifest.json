@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Superior MI Gateway Companion (local pilot)",
+  "version": "0.3.6",
+  "description": "Request-only echo qualification. No remote transport.",
+  "background": {
+    "service_worker": "gateway-worker.js"
+  },
+  "action": {
+    "default_popup": "gateway.html"
+  }
+}

@@ -24,6 +24,11 @@ for role in ('A','B'):
         for name in ('adapter.html','adapter.js'): z.write(source/name,name)
         z.write(root/'website'/'sdk'/'client.js','client.js')
         z.write(ext/'style.css','style.css')
+source=root/'examples'/'gateway'
+with zipfile.ZipFile(dist/'sdk'/'gateway-companion.zip','w',zipfile.ZIP_DEFLATED) as z:
+    for name in ('manifest.json','gateway-worker.js','gateway.html','gateway.js'): z.write(source/name,name)
+    z.write(root/'website'/'sdk'/'client.js','client.js')
+    z.write(ext/'style.css','style.css')
 version=json.loads((ext/'manifest.json').read_text())['version']
 (dist/'release.json').write_text(json.dumps({'schema':1,'version':version,'package':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()},indent=2)+'\n')
 (dist/'.nojekyll').touch()
