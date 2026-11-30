@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.5 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.6 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -39,3 +39,5 @@ Select ChatGPT, Gemini, Grok or Claude in AI Chat Bridge. Optionally enter a con
 Use this software only with accounts, data and systems you are authorized to access, and comply with applicable service terms and law. This development software is provided as-is, without warranties to the extent permitted by applicable law. Review data before sharing it. Users are responsible for their choices and actions; this notice does not override mandatory legal obligations or third-party rights.
 
 Request-only gateway companion pilot: local echo qualification, not an authenticated remote ChatGPT connection.
+
+Download the [local gateway companion](https://superior-mi-labs.github.io/Browser-Extension/sdk/) for echo-only SDK qualification. No remote authentication or ChatGPT connection yet.

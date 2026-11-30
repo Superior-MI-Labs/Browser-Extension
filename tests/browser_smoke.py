@@ -1,7 +1,8 @@
 """Real Chromium qualification against built artifacts; public URLs served from the local build."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import hashlib, json, zipfile
+import hashlib, json, zipfile, os, subprocess
+from queue import Queue
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from playwright.sync_api import sync_playwright, expect
@@ -49,6 +50,89 @@ def qualify_scroll(popup):
     popup.set_viewport_size({"width":420,"height":560})
     print("Toolbar document scrolling, wheel, sticky navigation, bottom controls and narrow viewport PASS",flush=True)
 
+def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
+    # Both real session cores, real SDK, real Chromium ports; authentication and
+    # network are explicitly replaced by a synthetic trusted stdio fixture.
+    if not os.environ.get("SMI_PLUGIN_SESSION_FIXTURE"):
+        print("Cross-repo browser fixture skipped (set SMI_PLUGIN_SESSION_FIXTURE)",flush=True)
+        return
+    pa.evaluate("""async bridge=>{
+        const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+        window.events=[];window.echoFixture=new BridgeClient(bridge,event=>window.events.push(event),["echo"]);
+    }""",bridge)
+    ia.get_by_role("button",name="Approve selected").click()
+    gp.evaluate("""async bridge=>{
+        const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+        const {createEchoCompanion}=await import(chrome.runtime.getURL("companion-session.js"));
+        window.wireFrames=[];window.wireClosed=false;
+        let session;
+        window.wireClient=new BridgeClient(bridge,event=>session?.observe(event),[]);
+        session=createEchoCompanion({client:window.wireClient,send:frame=>window.wireFrames.push(frame),disconnect:()=>{window.wireClosed=true;}});
+        window.wireSession=session;
+    }""",bridge)
+    companion.get_by_role("button",name="Approve request-only client").click()
+    gp.wait_for_function("()=>window.wireClient.registry?.approved")
+    popup.locator("#link-from").select_option("ext-"+gid)
+    popup.locator("#link-to").select_option("ext-"+ea)
+    popup.locator("#link-create").click()
+    gp.wait_for_function("target=>window.wireClient.registry?.endpoints.some(e=>e.id===target&&e.capabilities.some(c=>c.id==='echo'))",arg="ext-"+ea)
+    proc=subprocess.Popen(["node",str(ROOT/"tests/fixtures/gateway-process.mjs")],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,bufsize=1)
+    output=Queue()
+    def read_lines():
+        for line in proc.stdout:output.put(json.loads(line))
+        output.put({"event":"eof"})
+    Thread(target=read_lines,daemon=True).start()
+    def send(**cmd):
+        proc.stdin.write(json.dumps(cmd)+"\n");proc.stdin.flush()
+    def read(event):
+        while True:
+            result=output.get(timeout=8)
+            assert result["event"] not in ("eof","fixture-error"),result
+            if result["event"]==event:return result
+    def from_gateway(kind):
+        result=read("frame")["frame"];assert result["type"]==kind,result
+        gp.evaluate("frame=>window.wireSession.receive(frame)",result)
+        return result
+    def to_gateway(kind):
+        gp.wait_for_function("kind=>window.wireFrames.some(f=>f.type===kind)",arg=kind)
+        frame=gp.evaluate("kind=>window.wireFrames.splice(window.wireFrames.findIndex(f=>f.type===kind),1)[0]",kind)
+        send(type="receive",frame=frame);return frame
+    def start(id,text):
+        pa.evaluate("()=>{window.events=[]}")
+        send(type="echo",id=id,text=text);call=from_gateway("call")
+        pa.wait_for_function("()=>window.events.some(e=>e.type==='invoke')")
+        route=pa.evaluate("()=>window.events.find(e=>e.type==='invoke').route")
+        return call,route
+    try:
+        from_gateway("offer");gp.evaluate("target=>window.wireSession.select(target)","ext-"+ea)
+        ready=to_gateway("ready");assert ready["target"]=="ext-"+ea
+        send(type="status");assert read("status")["status"]["echoAvailable"]
+        send(type="echo",id="foreign",text="must not route",foreign=True)
+        denied=read("settled");assert denied["id"]=="foreign" and denied["code"]=="denied",denied
+        call,route=start("success","cross-repo browser echo")
+        pa.evaluate("route=>window.echoFixture.resolve(route,{text:'cross-repo browser echo'})",route)
+        result=to_gateway("result");assert result["id"]==call["id"]
+        settled=read("settled");assert settled["ok"] and settled["output"]=={"text":"cross-repo browser echo"},settled
+        call,route=start("cancel","cross-repo cancel")
+        send(type="cancel",id="cancel");cancel=from_gateway("cancel");assert cancel["id"]==call["id"]
+        settled=read("settled");assert settled["id"]=="cancel" and settled["code"]=="cancelled",settled
+        pa.wait_for_function("route=>window.events.some(e=>e.type==='cancelled'&&e.route===route)",arg=route)
+        # Discard late cancel acknowledgement; it cannot settle a new gateway call.
+        to_gateway("error")
+        call,route=start("revoke","cross-repo revoke")
+        popup.get_by_role("button",name="Unlink",exact=True).click()
+        gp.wait_for_function("()=>window.wireClosed&&window.wireClient.port===null")
+        to_gateway("revoked")
+        settled=read("settled");assert settled["id"]=="revoke" and not settled["ok"],settled
+        send(type="status");assert not read("status")["status"]["echoAvailable"]
+        print("Pinned plugin gateway session to packaged companion to real Chromium echo port: handshake, echo, actor mismatch, cancel and unlink PASS (synthetic authentication/stdio)",flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.stdin.close()
+            try:proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+        gp.evaluate("()=>window.wireSession?.close()")
+
 def run():
     release=json.loads((DIST/"release.json").read_text())
     archive=DIST/release["package"]
@@ -60,7 +144,8 @@ def run():
         a,b=work/"adapter-a",work/"adapter-b"
         extract(DIST/"sdk/example-adapter-a.zip",a)
         extract(DIST/"sdk/example-adapter-b.zip",b)
-        paths=",".join(str(x) for x in (work/"extension",a,b))
+        gateway_path=work/"gateway";extract(DIST/"sdk/gateway-companion.zip",gateway_path)
+        paths=",".join(str(x) for x in (work/"extension",a,b,gateway_path))
         ctx=pw.chromium.launch_persistent_context(str(work/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+paths,"--load-extension="+paths,"--no-proxy-server","--host-resolver-rules=MAP site.test 127.0.0.1, MAP tracker.test 127.0.0.1"])
         try:
             ctx.set_default_timeout(12000)
@@ -69,9 +154,9 @@ def run():
             until=time.monotonic()+15
             while time.monotonic()<until:
                 workers={w.url.rsplit("/",1)[-1]:w.url.split("/")[2] for w in ctx.service_workers if w.url.startswith("chrome-extension://")}
-                if {"worker.js","adapter-a-worker.js","adapter-b-worker.js"}<=workers.keys():break
+                if {"worker.js","adapter-a-worker.js","adapter-b-worker.js","gateway-worker.js"}<=workers.keys():break
                 ctx.pages[0].wait_for_timeout(150)
-            assert {"worker.js","adapter-a-worker.js","adapter-b-worker.js"}<=workers.keys(),workers
+            assert {"worker.js","adapter-a-worker.js","adapter-b-worker.js","gateway-worker.js"}<=workers.keys(),workers
             bridge=workers["worker.js"]
             errors=[]
             def page():
@@ -245,6 +330,90 @@ def run():
             assert "Grant local Ollama access first" in result["error"],result
             assert not errors,errors
             print("Unmodified extension rejects ungranted Ollama access PASS",flush=True)
+            # Dedicated packaged companion, with a delayed echo fixture on an actual port.
+            popup.get_by_role("button",name="Connections",exact=True).click()
+            ia.get_by_role("button",name="Disconnect").click()
+            expect(pa.locator("#status")).to_have_text("Disconnected")
+            pa.evaluate("""async bridge=>{
+                const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+                window.events=[];
+                window.echoFixture=new BridgeClient(bridge,event=>window.events.push(event),["echo"]);
+            }""",bridge)
+            ia.get_by_role("button",name="Approve selected").click()
+            gid=workers["gateway-worker.js"]
+            gp=page();gp.goto("chrome-extension://"+gid+"/gateway.html")
+            expect(gp.locator("#own")).to_have_value(gid)
+            popup.locator("#adapter-name").fill("Packaged companion")
+            popup.locator("#adapter-id").fill(gid)
+            popup.locator("#adapter-role").select_option("client")
+            popup.get_by_role("button",name="Register adapter").click()
+            companion=popup.locator("#lab-endpoints .item").filter(has_text="Packaged companion")
+            expect(companion).to_contain_text(gid)
+            gp.locator("#bridge").fill(bridge);gp.locator("#connect").click()
+            companion.get_by_role("button",name="Approve request-only client").click()
+            expect(gp.locator("#status")).to_have_text("Approved · echo only")
+            old_generation=gp.locator("#generation").inner_text()
+            def link_companion():
+                popup.locator("#link-from").select_option("ext-"+gid)
+                popup.locator("#link-to").select_option("ext-"+ea)
+                popup.locator("#link-create").click()
+                expect(gp.locator("#send")).to_be_enabled()
+            def start_request(text):
+                pa.evaluate("()=>{window.events=[]}")
+                gp.locator("#message").fill(text);gp.locator("#send").click()
+                pa.wait_for_function("()=>window.events.some(e=>e.type==='invoke')")
+                return pa.evaluate("()=>window.events.find(e=>e.type==='invoke').route")
+            def late_reply(route):
+                pa.evaluate("route=>window.echoFixture.resolve(route,{text:'late'})",route)
+                pa.wait_for_function("()=>window.events.some(e=>e.type==='error'&&e.error==='Invalid result')")
+            link_companion()
+            route=start_request("cancel pending")
+            gp.locator("#cancel").click()
+            expect(gp.locator("#result")).to_have_text("Cancelled")
+            pa.wait_for_function("route=>window.events.some(e=>e.type==='cancelled'&&e.route===route)",arg=route)
+            late_reply(route)
+            route=start_request("unlink pending")
+            popup.get_by_role("button",name="Unlink",exact=True).click()
+            expect(gp.locator("#result")).to_have_text("link-revoked")
+            late_reply(route)
+            link_companion()
+            route=start_request("fresh result")
+            pa.evaluate("route=>window.echoFixture.resolve(route,{text:'fresh result'})",route)
+            expect(gp.locator("#result")).to_have_text("fresh result")
+            # Force termination of only the Bridge service worker, not a simulated registry reset.
+            route=start_request("worker interruption")
+            cdp=ctx.new_cdp_session(popup)
+            versions={}
+            def update_versions(event):
+                for v in event["versions"]:versions[v["versionId"]]=v
+            cdp.on("ServiceWorker.workerVersionUpdated",update_versions)
+            cdp.send("ServiceWorker.enable")
+            until=time.monotonic()+3
+            while time.monotonic()<until:
+                current=next((v for v in versions.values() if v["scriptURL"]=="chrome-extension://"+bridge+"/worker.js" and v["runningStatus"]=="running"),None)
+                if current:break
+                popup.wait_for_timeout(50)
+            assert current,versions
+            cdp.send("ServiceWorker.stopWorker",{"versionId":current["versionId"]})
+            expect(gp.locator("#status")).to_have_text("Disconnected")
+            expect(gp.locator("#result")).to_have_text("Disconnected")
+            pa.wait_for_function("()=>window.echoFixture.port===null")
+            state=popup.evaluate("()=>chrome.runtime.sendMessage({type:'lab.status'})")["lab"]
+            assert state["pending"]==0 and state["links"]==[],state
+            assert all(e["status"]=="offline" for e in state["endpoints"]),state
+            popup.reload()
+            popup.get_by_role("button",name="Connections",exact=True).click()
+            gp.locator("#connect").click()
+            companion.get_by_role("button",name="Approve request-only client").click()
+            expect(gp.locator("#status")).to_have_text("Approved · echo only")
+            assert gp.locator("#generation").inner_text()!=old_generation
+            expect(gp.locator("#send")).to_be_disabled()
+            gp.locator("#disconnect").click()
+            cdp.detach()
+            expect(gp.locator("#status")).to_have_text("Disconnected")
+            qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion)
+            print("Packaged companion: pending cancel/unlink, late reply rejection, worker termination, fresh approval and no replay PASS",flush=True)
+            assert not errors,errors
         finally:ctx.close()
 class OllamaFixture(BaseHTTPRequestHandler):
     def reply(self,value):

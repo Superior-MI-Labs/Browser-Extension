@@ -44,11 +44,22 @@ jobs:
     needs: validate
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Superior-MI-Labs/OpenAI-Plugin
+          ref: 07a54097f5c834ff43485f8dd9cf02f77c589246
+          path: .qualification/plugin
+          persist-credentials: false
+      - run: node --test tests/gateway-interoperability.test.mjs
+        env:
+          SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
       - run: python3 scripts/build.py
       - run: |
           python3 -m pip install playwright==1.65.2
           python3 -m playwright install --with-deps chromium
       - run: python3 tests/browser_smoke.py
+        env:
+          SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate

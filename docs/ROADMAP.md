@@ -23,3 +23,7 @@ Later: optional native messaging companion and structured local project tools; d
 Each milestone must validate security boundaries, compatibility and user experience. No automatic expansion of privileges.
 
 0.3.5: request-only companion pilot and SDK request lifecycle. Remote gateway handshake and authentication require joint qualification.
+
+0.3.6: standalone local gateway diagnostic and real-browser pending cancellation, revocation and worker-termination qualification. Network transport still pending joint contract.
+
+0.3.6 also includes transport-neutral gateway wire-session reference and pinned cross-repository contract qualification; no network admission or authentication yet.

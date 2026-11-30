@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+import {createEchoCompanion} from "../website/sdk/companion-session.js";
+const pin=process.env.SMI_PLUGIN_SESSION_FIXTURE;
+test("pinned plugin session core interoperates with companion contract", {skip:!pin}, async()=>{
+ const {createEchoSession}=await import(pathToFileURL(pin).href);
+ const owner={principal:"pilot-user",installation:"pilot-device",session:"pilot-auth",expiresAt:Date.now()+60000};
+ let gateway,companion,localClose=0,channelClose=0;const frames=[];
+ const client={port:{},registry:{approved:true,role:"client",connection:"local-1",expiresAt:Date.now()+60000,endpoints:[{id:"ext-echo",capabilities:[{id:"echo"}]}]},disconnect(){this.port=null;localClose++;},request(target,capability,input,{signal}){assert.equal(target,"ext-echo");assert.equal(capability,"echo");if(input.text==="pending")return new Promise((resolve,reject)=>signal.addEventListener("abort",()=>reject(Error("Cancelled")),{once:true}));return Promise.resolve({text:input.text});}};
+ companion=createEchoCompanion({client,send:msg=>queueMicrotask(()=>gateway.receive(msg)),disconnect:()=>{channelClose++;gateway?.close();}});
+ companion.select("ext-echo");
+ gateway=createEchoSession({binding:owner,send:msg=>{frames.push(msg);queueMicrotask(()=>companion.receive(msg));},disconnect:()=>companion.close()});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(gateway.status(owner).echoAvailable,true);
+ assert.deepEqual(await gateway.echo(owner,"joint echo"),{text:"joint echo"});
+ await assert.rejects(gateway.echo({...owner,principal:"other"},"denied"),/denied/);
+ const controller=new AbortController(),cancelled=gateway.echo(owner,"pending",{signal:controller.signal});controller.abort();await assert.rejects(cancelled,/cancelled/);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(companion.status().pending,false);
+ const revoked=gateway.echo(owner,"pending");await new Promise(resolve=>setImmediate(resolve));client.registry.endpoints=[];companion.observe({type:"registry"});
+ await assert.rejects(revoked);assert.equal(companion.status().state,"closed");assert.equal(localClose,1);assert.equal(channelClose,1);assert.equal(gateway.status(owner).echoAvailable,false);
+});
