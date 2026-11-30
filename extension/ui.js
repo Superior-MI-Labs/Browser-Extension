@@ -157,6 +157,7 @@ function renderGraph(){
 }
 const selections=new Map();
 function renderApproval(parent,endpoint){
+ if(endpoint.role==="client"){const button=action("Approve request-only client",()=>labCommand("lab.approve",endpoint,[]));button.disabled=!endpoint.described;parent.append(el("p","Echo-only client · 15-minute approval"),button);return;}
  const key=endpoint.connection;
  const available=endpoint.capabilities.map(c=>c.id);
  let selected=selections.get(key);
@@ -182,7 +183,7 @@ function renderLab(){
  $("lab-endpoints").replaceChildren();
  for(const e of lab.endpoints){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",e.name),el("p",e.status+" · "+(e.capabilities.map(c=>c.name).join(", ")||"No capabilities")));row.append(info);
-  if(e.kind==="adapter")info.append(el("p",e.extensionId));
+  if(e.kind==="adapter"){info.append(el("p",e.extensionId));if(e.role==="client")info.append(el("p","Request-only gateway · echo only"+(e.expiresAt?" · expires "+new Date(e.expiresAt).toLocaleTimeString():"")));}
   if(e.kind==="provider")info.append(el("p",e.mode==="handoff"?"Human-reviewed prompts and replies":"Model: "+e.model+" · isolated prompts only"));
   if(e.status==="pending")renderApproval(row,e);else if(e.status==="connected")row.append(action("Disconnect",()=>labCommand("lab.revoke",e)));
   if(e.kind==="adapter")row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
@@ -207,7 +208,7 @@ function renderLinks(){
  $("link-list").replaceChildren();
  for(const link of lab.links??[]){
   const a=peers.find(e=>e.id===link.from),b=peers.find(e=>e.id===link.to);if(!a||!b)continue;
-  const row=el("div",undefined,"item");row.append(el("span",a.kind==="provider"?b.name+" → "+a.name:b.kind==="provider"?a.name+" → "+b.name:a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
+  const row=el("div",undefined,"item");row.append(el("span",a.role==="client"?a.name+" → "+b.name:b.role==="client"?b.name+" → "+a.name:a.kind==="provider"?b.name+" → "+a.name:b.kind==="provider"?a.name+" → "+b.name:a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
  }
 }
 function setLink(a,b,enabled){
@@ -222,7 +223,7 @@ async function labCommand(type,endpoint={},capabilities,extra={}){
  if(seq!==labSeq)return;
  lab=out.lab;handoff=out.handoff??null;$("extension-id").value=out.extensionId;render();renderLab();
 }
-$("adapter-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await labCommand("lab.adapter.add",{},undefined,{name:$("adapter-name").value,extensionId:$("adapter-id").value});$("adapter-form").reset();});});
+$("adapter-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await labCommand("lab.adapter.add",{},undefined,{name:$("adapter-name").value,extensionId:$("adapter-id").value,role:$("adapter-role").value});$("adapter-form").reset();});});
 if(installed){
  safe(()=>labCommand("lab.status"));
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")safe(()=>labCommand("lab.status"));});

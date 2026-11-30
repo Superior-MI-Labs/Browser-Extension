@@ -22,19 +22,21 @@ export const ENDPOINTS=Object.freeze({
  beta:Object.freeze({id:"beta",name:"Lab Beta",capability:"uppercase",allowed:Object.freeze(["uppercase","text.stats"]),url:LAB_ROOT+"beta.html"})
 });
 export const isExtensionId=x=>typeof x==="string"&&/^[a-p]{32}$/.test(x);
-export function adapterDescriptor(id,name){
+export const CLIENT_LEASE_MS=900000,CLIENT_MAX_REQUESTS=256;
+export function adapterDescriptor(id,name,role="adapter"){
+ if(!["adapter","client"].includes(role))throw Error("Invalid adapter role");
  if(!isExtensionId(id)||typeof name!=="string"||!name.trim()||name.trim().length>48||/[\u0000-\u001f\u007f]/.test(name))throw Error("Enter a valid extension ID and name (1–48 characters)");
- return {id:"ext-"+id,name:name.trim(),extensionId:id,kind:"adapter",group:"adapters",capability:"echo",allowed:["echo","uppercase","text.stats"]};
+ return {id:"ext-"+id,name:name.trim(),extensionId:id,kind:"adapter",role,group:"adapters",capability:role==="client"?null:"echo",allowed:role==="client"?[]:["echo","uppercase","text.stats"]};
 }
 export function normalizeAdapters(raw){
  const result=[];if(!Array.isArray(raw))return result;
- for(const a of raw.slice(0,12)){try{const e=adapterDescriptor(a.extensionId,a.name);if(!result.some(x=>x.id===e.id))result.push(e);}catch{}}
+ for(const a of raw.slice(0,12)){try{const e=adapterDescriptor(a.extensionId,a.name,a.role??"adapter");if(!result.some(x=>x.id===e.id))result.push(e);}catch{}}
  return result;
 }
 const validId=x=>typeof x==="string"&&/^[a-zA-Z0-9-]{1,80}$/.test(x);
 function descriptor(id){const {validateOutput,...d}=contracts[id];return structuredClone(d);}
 function allowedCapabilities(endpoint,ids){
- if(!Array.isArray(ids)||ids.length===0||ids.length>endpoint.allowed.length||new Set(ids).size!==ids.length||ids.some(id=>!endpoint.allowed.includes(id)))throw Error("Unsupported capability declaration");
+ if(!Array.isArray(ids)||(ids.length===0&&endpoint.role!=="client")||ids.length>endpoint.allowed.length||new Set(ids).size!==ids.length||ids.some(id=>!endpoint.allowed.includes(id)))throw Error("Unsupported capability declaration");
  return [...ids];
 }
 export function identifySender(sender){
@@ -48,14 +50,22 @@ export class Registry{
  emit(){this.changed();}
  snapshot(){return {enabled:this.enabled,endpoints:[...this.catalog.values()].map(e=>{
   const peer=this.peers.get(e.id),ids=peer?(peer.approved?peer.grants:peer.declared):[];
-  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
+  return {id:e.id,name:e.name,url:e.url,extensionId:e.extensionId,kind:e.kind,role:e.role,described:peer?.described??false,expiresAt:peer?.expiresAt??null,mode:e.mode,model:e.model,capability:ids[0]??e.capability,capabilities:ids.map(descriptor),status:peer?.approved?"connected":peer?"pending":"offline",connection:peer?.connection??null};
  }),links:[...this.links.values()].map(({from,to})=>({from,to})),pending:this.pending.size,routes:[...this.pending.values()].map(({source,target,capability})=>({source,target,capability})),events:this.events.slice()};}
  log(p,status){this.events.push({source:p.source,target:p.target,capability:p.capability,status,at:this.clock()});this.events=this.events.slice(-20);}
  send(peer,msg){try{peer.send(msg);return true;}catch{return false;}}
- broadcast(){const s=this.snapshot();for(const peer of this.peers.values())this.send(peer,{type:"registry",version:PROTOCOL,approved:peer.approved,endpoints:peer.approved?s.endpoints.filter(e=>e.status==="connected"&&(e.id===peer.id||this.canRoute(peer,this.peers.get(e.id)))).map(({id,name,mode,capability,capabilities})=>({id,name,mode,capability,capabilities})):[]});this.emit();}
+ broadcast(){const s=this.snapshot();for(const peer of this.peers.values()){
+  const client=this.catalog.get(peer.id)?.role==="client",approved=this.live(peer);
+  const endpoints=approved?s.endpoints.filter(e=>e.status==="connected"&&(e.id===peer.id||this.canRoute(peer,this.peers.get(e.id)))).map(({id,name,mode,capability,capabilities})=>client?{id,name,mode,capability:id===peer.id?null:"echo",capabilities:capabilities.filter(c=>c.id==="echo")}:{id,name,mode,capability,capabilities}):[];
+  this.send(peer,{type:"registry",version:PROTOCOL,approved,connection:peer.connection,role:client?"client":this.catalog.get(peer.id)?.kind,expiresAt:peer.expiresAt??null,endpoints});
+ }this.emit();}
+ live(p){return !!p?.approved&&(!p.expiresAt||p.expiresAt>this.clock());}
  linkKey(a,b){return [a,b].sort().join("|");}
  canRoute(a,b){
-  if(!a?.approved||!b?.approved||a===b)return false;
+  if(!this.live(a)||!this.live(b)||a===b)return false;
+  const source=this.catalog.get(a.id),target=this.catalog.get(b.id);
+  if(target?.role==="client")return false;
+  if(source?.role==="client")return target?.kind==="adapter"&&b.grants.includes("echo")&&this.links.has(this.linkKey(a.id,b.id));
   const group=this.catalog.get(a.id)?.group;
   if(group!==this.catalog.get(b.id)?.group)return false;
   if(group==="lab")return true;
@@ -77,8 +87,9 @@ export class Registry{
  }
  setLink(from,fromConnection,to,toConnection,on){
   const a=this.peers.get(from),b=this.peers.get(to);
-  if(typeof on!=="boolean"||!this.enabled||!a?.approved||!b?.approved||a===b||a.connection!==fromConnection||b.connection!==toConnection||this.catalog.get(from)?.group!=="adapters"||this.catalog.get(to)?.group!=="adapters"||(this.catalog.get(from)?.kind!=="adapter"&&this.catalog.get(to)?.kind!=="adapter"))throw Error("Select two approved, current endpoint connections");
+  if(typeof on!=="boolean"||!this.enabled||!this.live(a)||!this.live(b)||a===b||a.connection!==fromConnection||b.connection!==toConnection||this.catalog.get(from)?.group!=="adapters"||this.catalog.get(to)?.group!=="adapters"||(this.catalog.get(from)?.kind!=="adapter"&&this.catalog.get(to)?.kind!=="adapter"))throw Error("Select two approved, current endpoint connections");
   const key=this.linkKey(from,to);
+  if(on){const ea=this.catalog.get(from),eb=this.catalog.get(to);if((ea.role==="client"||eb.role==="client")&&!(ea.role==="client"&&eb.kind==="adapter"&&eb.role!=="client"&&b.grants.includes("echo")||eb.role==="client"&&ea.kind==="adapter"&&ea.role!=="client"&&a.grants.includes("echo")))throw Error("Request-only clients may link only to echo-capable adapters");}
   if(on)this.links.set(key,{from,to});else{
    this.links.delete(key);
    for(const p of [...this.pending.values()])if(this.linkKey(p.source,p.target)===key)this.finish(p,"link-revoked",null);
@@ -88,7 +99,7 @@ export class Registry{
  setEnabled(on){this.enabled=on===true;if(!this.enabled)for(const peer of [...this.peers.values()])this.disconnect(peer);this.broadcast();}
  setAdapters(raw){
   const next=normalizeAdapters(raw);
-  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!next.some(n=>n.id===id)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
+  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!next.some(n=>n.id===id&&n.role===e.role)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
   for(const e of next)this.catalog.set(e.id,e);
   this.broadcast();return next;
  }
@@ -98,7 +109,7 @@ export class Registry{
  }
  register(id,transport){
   if(!this.enabled||!this.catalog.has(id)||this.catalog.get(id).kind==="provider"||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
-  const peer={id,send:transport.send,close:transport.close,connection:this.uuid(),approved:false,described:false,declared:this.catalog.get(id).kind==="lab"?[this.catalog.get(id).capability]:[],grants:[],recent:[]};
+  const peer={id,send:transport.send,close:transport.close,connection:this.uuid(),approved:false,described:false,declared:this.catalog.get(id).kind==="lab"?[this.catalog.get(id).capability]:[],grants:[],recent:[],used:new Set()};
   peer.approvalTimer=setTimeout(()=>{if(!peer.approved)this.disconnect(peer);},60000);peer.approvalTimer?.unref?.();
   this.peers.set(id,peer);this.broadcast();
   // Existing v1 clients can still use their legacy operation; newer clients respond with a declaration.
@@ -108,14 +119,18 @@ export class Registry{
  approve(id,connection,capabilities){
   const p=this.peers.get(id);
   if(!this.enabled||!p||p.approved||p.connection!==connection)throw Error("Connection changed; reconnect and approve again");
+  const client=this.catalog.get(id).role==="client";
+  if(client&&!p.described)throw Error("Wait for the client declaration");
   const granted=allowedCapabilities(this.catalog.get(id),capabilities??p.declared);
   if(granted.some(c=>!p.declared.includes(c)))throw Error("Capability was not advertised");
-  p.grants=granted;p.approved=true;clearTimeout(p.approvalTimer);this.broadcast();
+  p.grants=granted;p.approved=true;clearTimeout(p.approvalTimer);
+  if(client){p.expiresAt=this.clock()+CLIENT_LEASE_MS;p.leaseTimer=setTimeout(()=>this.disconnect(p),CLIENT_LEASE_MS);p.leaseTimer?.unref?.();}
+  this.broadcast();
  }
  revoke(id,connection){const p=this.peers.get(id);if(!p||p.connection!==connection)throw Error("Connection changed");this.disconnect(p);}
  disconnect(peer){
   if(this.peers.get(peer.id)!==peer)return;
-  this.peers.delete(peer.id);clearTimeout(peer.approvalTimer);
+  this.peers.delete(peer.id);clearTimeout(peer.approvalTimer);clearTimeout(peer.leaseTimer);
   for(const [key,link] of this.links)if(link.from===peer.id||link.to===peer.id)this.links.delete(key);
   for(const p of [...this.pending.values()])if(p.source===peer.id||p.target===peer.id)this.finish(p,"disconnected",null);
   try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider")this.catalog.delete(peer.id);this.broadcast();
@@ -133,18 +148,22 @@ export class Registry{
    if(peer.approved||peer.described)throw Error("Disconnect before changing capabilities");
    peer.declared=allowedCapabilities(this.catalog.get(peer.id),m.capabilities);peer.described=true;this.broadcast();return;
   }
-  if(!peer.approved)throw Error("Connection not authorized");
+  if(!this.live(peer)){if(peer.approved)this.disconnect(peer);throw Error("Connection not authorized");}
+  const client=this.catalog.get(peer.id)?.role==="client";
+  if(client&&!["call","cancel"].includes(m.type))throw Error("Request-only client");
   if(m.type==="call"){
    const target=this.peers.get(m.target),input=textResult(m.input);
-   if(!validId(m.id)||!this.canRoute(peer,target)||!target.grants.includes(m.capability)||!input||(m.capability===AI_CAPABILITY&&!input.text.trim()))throw Error("Invalid or unauthorized request");
+   if(!validId(m.id)||(client&&m.capability!=="echo")||!this.canRoute(peer,target)||!target.grants.includes(m.capability)||!input||(m.capability===AI_CAPABILITY&&!input.text.trim()))throw Error("Invalid or unauthorized request");
    if([...this.pending.values()].some(p=>p.source===peer.id&&p.id===m.id)||this.pending.size>=8)throw Error("Duplicate request or relay busy");
-   const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);
+   if(client&&(peer.used.has(m.id)||peer.used.size>=CLIENT_MAX_REQUESTS))throw Error("Request ID reused or client request limit reached");
+   const now=this.clock();peer.recent=peer.recent.filter(t=>now-t<60000);if(peer.recent.length>=30)throw Error("Rate limit exceeded");peer.recent.push(now);if(client)peer.used.add(m.id);
    const p={route:this.uuid(),source:peer.id,target:target.id,id:m.id,capability:m.capability};
    p.timer=setTimeout(()=>this.finish(p,"timeout",null),m.capability===AI_CAPABILITY?(target.id===HANDOFF_ENDPOINT?HANDOFF_TIMEOUT:125000):this.timeout);this.pending.set(p.route,p);
    if(!this.send(target,{type:"invoke",version:PROTOCOL,route:p.route,source:peer.id,capability:p.capability,input}))this.finish(p,"disconnected",null);
    else this.emit();
   }else if(m.type==="resolve"){
    const p=this.pending.get(m.route);if(!p||p.target!==peer.id)throw Error("Invalid result");
+   const source=this.peers.get(p.source);if(!this.live(source)){if(source)this.disconnect(source);else this.finish(p,"disconnected",null);throw Error("Request expired");}
    const output=contracts[p.capability].validateOutput(m.output);if(!output)throw Error("Result does not match capability contract");
    this.finish(p,"success",output);
   }else if(m.type==="cancel"){
