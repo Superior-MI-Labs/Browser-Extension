@@ -40,3 +40,6 @@ AI Chat Bridge has a narrow provider contract (models, generate) with a fixed lo
 
 ## Toolbar scroll ownership (v0.3.1)
 The popup uses the document as its sole vertical scrollport. Browser-imposed viewport sizing must not clip a fixed-height inner grid. Navigation sticks to the top while the content and footer scroll naturally. View navigation resets the document to the top. Qualification includes actual wheel input in short and narrow popup-sized viewports; native Vivaldi toolbar behavior requires manual verification.
+
+## Streaming provider lifecycle (v0.3.2)
+Ollama chat uses NDJSON streaming, bounded UTF-8 decoding, explicit terminal records, and canonical assistant text only. Progress is written to session storage at most four times per second per job; the same session state drives popup and full workspace. A 25-second inactivity deadline and 120-second absolute limit protect resource use; cancellation, revocation and stale job checks prevent late results entering history. Partial output is transient and discarded on interruption. Browser worker shutdown can still interrupt requests; no artificial keepalive or automatic replay.

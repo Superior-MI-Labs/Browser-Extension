@@ -1,4 +1,4 @@
-import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat,selectModel,beginChat,finishChat,ollama} from "./chat.js";
+import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat,selectModel,beginChat,progressChat,finishChat,ollama,IDLE_MS,TOTAL_MS} from "./chat.js";
 let queue=Promise.resolve(),generation=null;
 function enqueue(fn){const run=queue.then(fn);queue=run.catch(()=>{});return run;}
 const load=async()=>normalizeChat((await chrome.storage.session.get(CHAT_KEY))[CHAT_KEY]);
@@ -9,22 +9,40 @@ const ready=enqueue(async()=>{
  if(!await granted())await chrome.storage.session.remove(CHAT_KEY);
  else if(c.pending)await save(finishChat(c,c.pending.id,null,"Previous request interrupted. Send again when ready."));
 });
-async function status(c){return {...c,granted:await granted(),origin:chrome.runtime.getURL("").replace(/\/$/,"")};}
+async function status(c){const allowed=await granted();return {...(allowed?c:normalizeChat(null)),granted:allowed,origin:chrome.runtime.getURL("").replace(/\/$/,"")};}
 function start(c){
  const id=c.pending.id,controller=new AbortController();
- generation={id,controller};
- const timeout=setTimeout(()=>controller.abort(),25000);
+ const job={id,controller,idle:null,total:null,lastWrite:0,reason:null};
+ generation=job;
+ const clear=()=>{clearTimeout(job.idle);clearTimeout(job.total);};
+ job.clear=clear;
+ const abort=reason=>{job.reason=reason;controller.abort();};
+ function activity(){
+  if(generation!==job||controller.signal.aborted)return;
+  clearTimeout(job.idle);job.idle=setTimeout(()=>abort("No model data received for 25 seconds. Try a faster or already-loaded model."),IDLE_MS);
+ }
+ activity();job.total=setTimeout(()=>abort("Generation reached the two-minute limit."),TOTAL_MS);
+ async function progress(partial){
+  if(generation!==job||controller.signal.aborted)return;
+  const now=Date.now();if(job.lastWrite&&now-job.lastWrite<250)return;
+  job.lastWrite=now;
+  await enqueue(async()=>{
+   if(generation!==job||controller.signal.aborted||!await granted())return;
+   const current=await load();if(current.pending?.id===id)await save(progressChat(current,id,partial));
+  });
+ }
  const complete=(output,error)=>enqueue(async()=>{
-  clearTimeout(timeout);
-  if(generation?.id!==id)return;
+  clear();
+  if(generation!==job)return;
   generation=null;
-  const now=await load();if(now.pending?.id===id)await save(finishChat(now,id,output,error));
+  if(!await granted()){await chrome.storage.session.remove(CHAT_KEY);return;}
+  const now=await load();if(now.pending?.id===id)await save(finishChat(now,id,output,job.reason??error));
  });
- ollama.generate(c.model,[...c.messages,{role:"user",content:c.pending.text}],globalThis.fetch,controller.signal)
-  .then(output=>complete(output,null),error=>complete(null,controller.signal.aborted?"Request timed out. Try a shorter prompt or a faster model.":error.message))
+ ollama.generate(c.model,[...c.messages,{role:"user",content:c.pending.text}],globalThis.fetch,controller.signal,{onActivity:activity,onProgress:progress})
+  .then(output=>complete(output,null),error=>complete(null,error.message))
   .catch(e=>console.warn("Chat state update failed:",e.name));
 }
-function stop(){if(generation){const job=generation;generation=null;job.controller.abort();}}
+function stop(){if(generation){const job=generation;generation=null;job.clear();job.controller.abort();}}
 export function handleChat(m){return enqueue(async()=>{
  await ready;let c=await load();
  if(m.type==="chat.status")return {chat:await status(c)};

@@ -60,14 +60,14 @@ function renderChat(){
  $("chat-cancel").disabled=!allowed||!busy;
  $("chat-clear").disabled=!allowed||(!busy&&!c.messages.length&&!c.error);
  const log=$("chat-messages");log.replaceChildren();
- const messages=[...c.messages,...(c.pending?[{role:"user",content:c.pending.text}]:[])];
+ const messages=[...c.messages,...(c.pending?[{role:"user",content:c.pending.text},...(c.pending.partial?[{role:"assistant",content:c.pending.partial}]:[])]:[])];
  for(const m of messages){const row=el("div",undefined,"chat-message "+m.role);row.append(el("strong",m.role==="user"?"You":"Model"),el("div",m.content));log.append(row);}
- if(busy)log.append(el("p","Waiting for model response…"));
+ if(busy)log.append(el("p",c.pending.partial?"Generating response…":"Waiting for model response…"));
  if(!messages.length)log.append(el("p","Start a conversation after selecting a model."));
 }
 async function chatCommand(type,extra={}){
  const seq=++chatSeq,out=await chrome.runtime.sendMessage({type,...extra});if(out.error)throw Error(out.error);
- if(seq!==chatSeq)return;chat=out.chat;render();
+ if(seq!==chatSeq)return;const changed=!chat||chat.granted!==out.chat.granted||chat.model!==out.chat.model;chat=out.chat;if(changed)render();else renderChat();
 }
 $("chat-connect").addEventListener("click",()=>safe(async()=>{
  const granted=await chrome.permissions.request({origins:[OLLAMA_ORIGIN]});

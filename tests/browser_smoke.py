@@ -193,9 +193,17 @@ class OllamaFixture(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path!="/api/chat":self.send_error(404);return
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        assert body["model"]=="fixture:latest" and body["stream"] is False
+        assert body["model"]=="fixture:latest" and body["stream"] is True
         assert "tools" not in body
-        self.reply({"message":{"role":"assistant","content":"Fixture reply: "+body["messages"][-1]["content"]}})
+        import time
+        text=body["messages"][-1]["content"]
+        self.send_response(200);self.send_header("Content-Type","application/x-ndjson");self.end_headers()
+        try:
+            self.wfile.write((json.dumps({"message":{"role":"assistant","content":"Fixture reply: "},"done":False})+"\n").encode());self.wfile.flush()
+            time.sleep(2 if text=="cancel me" else .7)
+            self.wfile.write((json.dumps({"message":{"role":"assistant","content":text},"done":False})+"\n").encode());self.wfile.flush()
+            self.wfile.write((json.dumps({"message":{"role":"assistant","content":""},"done":True})+"\n").encode());self.wfile.flush()
+        except (BrokenPipeError,ConnectionResetError):pass
     def log_message(self,*args):pass
 
 def qualify_chat():
@@ -224,15 +232,26 @@ def qualify_chat():
             pg.locator("#chat-model").select_option("fixture:latest")
             expect(pg.locator("#chat-status")).to_have_text("Model selected")
             pg.locator("#chat-input").fill("first message");pg.locator("#chat-send").click()
+            expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: ")
+            expect(pg.locator("#chat-status")).to_have_text("Generating…")
             expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: first message")
+            expect(pg.locator("#chat-status")).to_have_text("Model selected")
             pg.reload();pg.get_by_role("button",name="AI Chat Bridge").click()
             expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: first message")
             pg.locator("#chat-input").fill("second message");pg.locator("#chat-send").click()
             expect(pg.locator("#chat-messages")).to_contain_text("Fixture reply: second message")
+            expect(pg.locator("#chat-status")).to_have_text("Model selected")
+            pg.locator("#chat-input").fill("cancel me");pg.locator("#chat-send").click()
+            expect(pg.locator("#chat-status")).to_have_text("Generating…")
+            pg.locator("#chat-cancel").click()
+            expect(pg.locator("#chat-error")).to_contain_text("Request cancelled")
+            pg.wait_for_timeout(2300)
+            expect(pg.locator("#chat-messages")).not_to_contain_text("cancel me")
+            expect(pg.locator("#chat-status")).to_have_text("Model selected")
             pg.locator("#chat-clear").click()
             expect(pg.locator("#chat-messages")).to_contain_text("Start a conversation")
             assert not errors,errors
-            print("Ollama HTTP fixture, model discovery, chat, session recovery and clear PASS (test-only pre-grant)",flush=True)
+            print("Ollama NDJSON fixture, incremental response, cancellation, session recovery and clear PASS (test-only pre-grant)",flush=True)
         finally:ctx.close()
 if __name__=="__main__":
     run()
