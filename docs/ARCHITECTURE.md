@@ -16,3 +16,6 @@ Manifest is the authoritative version. CI generates a ZIP, SHA-256, and release 
 
 ## UI surfaces
 The toolbar popup is the primary interaction surface, with every current feature available in-place. The full workspace is an optional expansion of the current view in a normal extension tab. Both mount one bundled layout and controller, share worker-owned state and the application catalog, and differ only in compact styling and the Expand control. Side panels are intentionally not supported.
+
+## Update manager
+A worker-owned update service serializes checks and stores release metadata separately from workspace state. The browser alarms API schedules periodic checks after user-granted release-site access. Popup and full workspace consume the same status, and the badge projects update availability. Fixed metadata and package URLs; no remote executable code.

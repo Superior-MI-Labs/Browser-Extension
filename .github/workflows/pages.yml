@@ -19,6 +19,8 @@ jobs:
           node --check extension/worker.js
           node --check extension/ui.js
           node --check extension/layout.js
+          node --check extension/updates.js
+          node --check extension/update-service.js
           npm run build
           python3 -m zipfile -t dist/superior-mi-extension.zip
       - uses: actions/upload-pages-artifact@v3
