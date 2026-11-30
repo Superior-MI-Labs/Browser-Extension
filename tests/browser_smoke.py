@@ -170,7 +170,8 @@ def run():
                 else:route.fulfill(status=404,body="not found")
             ctx.route(SITE+"**",serve)
             popup=page();popup.goto("chrome-extension://"+bridge+"/popup.html")
-            expect(popup.locator("#mode")).to_have_text("v"+release["version"])
+            try:expect(popup.locator("#mode")).to_have_text("v"+release["version"])
+            except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
             qualify_scroll(popup)
             popup.get_by_role("button",name="Command Center").click()
             popup.locator("#command-search").fill("local echo")

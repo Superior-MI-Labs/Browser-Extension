@@ -51,7 +51,7 @@ let nativeGranted=false,nativeBusy=false,nativeEpoch=0;
 const nativePermission={permissions:["nativeMessaging"]};
 function renderNative(){
  $("native-extension-id").value=installed?chrome.runtime.id:"";
- $("native-summary").textContent=nativeGranted?"Permission granted · test companion":"Optional native companion";
+ $("local-summary").textContent=nativeGranted?"Permission granted · test companion":"Optional native companion";
  $("native-status").textContent=!installed?"Requires installed extension.":nativeGranted?"Permission granted. Test companion to verify installation.":"No permission granted.";
  $("native-enable").disabled=!installed||nativeGranted||nativeBusy;$("native-disable").disabled=!installed||!nativeGranted;
  $("native-diagnostic").disabled=!installed||!nativeGranted||nativeBusy;$("native-echo").disabled=!installed||!nativeGranted||nativeBusy;
