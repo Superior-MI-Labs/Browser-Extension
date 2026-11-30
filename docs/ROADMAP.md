@@ -66,3 +66,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.10: integrated main-extension gateway local qualification, no additional user-installed browser extension. Coordinate approved main ID/redirect and device proof before live OAuth. Organization architecture ADR 001 defines independent cloud plugin path.
 
 0.4.11: main extension callback verification, canonical PKCE module, and self-contained built-in local gateway diagnostic. User installation ID preserved. Remote OAuth configuration and independent device proof remain gated.
+
+0.4.12: integrated client cross-repository protocol qualification against current pinned plugin reference; no silent target fallback, stale connection-instance denial and duplicate internal session/sender regression. Await reviewed WorkOS client and independent device proof before remote transport.

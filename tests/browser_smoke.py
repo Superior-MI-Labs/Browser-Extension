@@ -50,7 +50,7 @@ def qualify_scroll(popup):
     popup.set_viewport_size({"width":420,"height":560})
     print("Toolbar document scrolling, wheel, sticky navigation, bottom controls and narrow viewport PASS",flush=True)
 
-def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
+def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion,internal=False):
     # Both real session cores, real SDK, real Chromium ports; authentication and
     # network are explicitly replaced by a synthetic trusted stdio fixture.
     if not os.environ.get("SMI_PLUGIN_SESSION_FIXTURE"):
@@ -61,18 +61,19 @@ def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
         window.events=[];window.echoFixture=new BridgeClient(bridge,event=>window.events.push(event),["echo"]);
     }""",bridge)
     ia.get_by_role("button",name="Approve selected").click()
-    gp.evaluate("""async bridge=>{
-        const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
-        const {createEchoCompanion}=await import(chrome.runtime.getURL("companion-session.js"));
+    gp.evaluate("""async ({bridge,internal})=>{
+        const prefix=internal?"sdk/":"";
+        const {BridgeClient}=await import(chrome.runtime.getURL(prefix+"client.js"));
+        const {createEchoCompanion}=await import(chrome.runtime.getURL(prefix+"companion-session.js"));
         window.wireFrames=[];window.wireClosed=false;
         let session;
-        window.wireClient=new BridgeClient(bridge,event=>session?.observe(event),[]);
+        window.wireClient=new BridgeClient(bridge,event=>session?.observe(event),[],{internal});
         session=createEchoCompanion({client:window.wireClient,send:frame=>window.wireFrames.push(frame),disconnect:()=>{window.wireClosed=true;}});
         window.wireSession=session;
-    }""",bridge)
+    }""",{"bridge":bridge,"internal":internal})
     companion.get_by_role("button",name="Approve request-only client").click()
     gp.wait_for_function("()=>window.wireClient.registry?.approved")
-    popup.locator("#link-from").select_option("ext-"+gid)
+    popup.locator("#link-from").select_option("internal-gateway" if internal else "ext-"+gid)
     popup.locator("#link-to").select_option("ext-"+ea)
     popup.locator("#link-create").click()
     gp.wait_for_function("target=>window.wireClient.registry?.endpoints.some(e=>e.id===target&&e.capabilities.some(c=>c.id==='echo'))",arg="ext-"+ea)
@@ -120,12 +121,14 @@ def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
         # Discard late cancel acknowledgement; it cannot settle a new gateway call.
         to_gateway("error")
         call,route=start("revoke","cross-repo revoke")
-        popup.get_by_role("button",name="Unlink",exact=True).click()
+        if internal:
+            popup.locator("#link-list .item").filter(has_text="Integrated AI gateway",has_not_text="Built-in gateway echo").get_by_role("button",name="Unlink").click()
+        else:popup.get_by_role("button",name="Unlink",exact=True).click()
         gp.wait_for_function("()=>window.wireClosed&&window.wireClient.port===null")
         to_gateway("revoked")
         settled=read("settled");assert settled["id"]=="revoke" and not settled["ok"],settled
         send(type="status");assert not read("status")["status"]["echoAvailable"]
-        print("Pinned plugin gateway session to packaged companion to real Chromium echo port: handshake, echo, actor mismatch, cancel and unlink PASS (synthetic authentication/stdio)",flush=True)
+        print("Pinned plugin gateway session to "+("integrated main extension" if internal else "packaged developer fixture")+": real Chromium handshake, echo, actor mismatch, cancel and unlink PASS (synthetic authentication/stdio)",flush=True)
     finally:
         if proc.poll() is None:
             proc.stdin.close()
@@ -374,8 +377,16 @@ def run():
             # Main extension gateway requires no separate registration, but still needs approval and link.
             internal=page();internal.goto("chrome-extension://"+bridge+"/gateway.html")
             expect(internal.locator("#callback")).to_have_value("https://"+bridge+".chromiumapp.org/oauth/companion")
+            # The exact internal port must reject even another page of the same extension.
+            unauthorized=popup.evaluate("""()=>new Promise(resolve=>{const p=chrome.runtime.connect({name:"smi.gateway.local.v1"});p.onDisconnect.addListener(()=>{void chrome.runtime.lastError;resolve(true)});setTimeout(()=>{p.disconnect();resolve(false)},2000)})""")
+            assert unauthorized
             internal.locator("#connect").click()
             endpoint=popup.locator("#lab-endpoints .item").filter(has_text="Integrated AI gateway")
+            expect(endpoint).to_contain_text("pending")
+            duplicate=page();duplicate.goto("chrome-extension://"+bridge+"/gateway.html")
+            duplicate.locator("#connect").click()
+            expect(duplicate.locator("#status")).to_have_text("Disconnected")
+            duplicate.close()
             expect(endpoint).to_contain_text("pending")
             expect(internal.locator("#send")).to_be_disabled()
             endpoint.get_by_role("button",name="Approve request-only client").click()
@@ -397,6 +408,11 @@ def run():
             route=pa.evaluate("()=>window.events.find(e=>e.type==='invoke').route")
             pa.evaluate("route=>window.echoFixture.resolve(route,{text:'integrated echo'})",route)
             expect(internal.locator("#result")).to_have_text("integrated echo")
+            popup.locator("#link-list .item").filter(has_text="Integrated AI gateway",has_not_text="Built-in gateway echo").get_by_role("button",name="Unlink").click()
+            expect(internal.locator("#send")).to_be_disabled()
+            expect(internal.locator("#peer")).to_have_value("")
+            internal.locator("#peer").select_option("gateway-echo")
+            expect(internal.locator("#send")).to_be_enabled()
             internal.close()
             expect(endpoint).to_have_count(0)
             expect(popup.locator("#lab-endpoints .item").filter(has_text="Built-in gateway echo")).to_have_count(0)
@@ -517,6 +533,11 @@ def run():
             cdp.detach()
             expect(gp.locator("#status")).to_have_text("Disconnected")
             qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion)
+            pa.evaluate("()=>window.echoFixture?.disconnect()")
+            expect(ia).to_contain_text("offline")
+            main_wire=page();main_wire.goto("chrome-extension://"+bridge+"/gateway.html")
+            qualify_gateway_pipe(popup,pa,main_wire,bridge,ea,gid,ia,popup.locator("#lab-endpoints .item").filter(has_text="Integrated AI gateway"),internal=True)
+            main_wire.close()
             with ctx.expect_page() as opened:
                 gp.locator("#open-session").click()
             session_tab=opened.value

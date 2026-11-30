@@ -49,3 +49,5 @@ Shield v0.4.9 keeps custom domain imports local, validates complete imports befo
 Integrated gateway port v0.4.10 accepts only exact top-level installed gateway.html sender and a fixed reserved client identity. Existing registry approval, explicit echo links, expiry and revocation still apply. No external self-registration, extra permission, token or network. Test fixture remains independently qualified.
 
 Optional identity permission in the main extension verifies the current installation's callback only. The built-in echo endpoint is accessible only by the approved integrated client, never by external adapters; it grants no other capabilities. No account tokens or networking added.
+
+Integrated gateway target selection fails closed on link loss; select a different target explicitly. Route eligibility requires both exact current registry peer instances. Cross-repository browser tests use synthetic authentication and do not establish live OAuth or account isolation.

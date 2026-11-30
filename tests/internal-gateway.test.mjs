@@ -18,5 +18,5 @@ test("internal client uses existing approval, link and revocation, cannot receiv
  r.receive(target,{version:1,type:"resolve",route:invoke.route,output:{text:"ok"}});
  assert.equal(seen.find(m=>m.type==="result"&&m.id==="test").output.text,"ok");
  r.setAdapters([a]);assert.equal(r.peers.get(INTERNAL_GATEWAY),p);assert.equal(r.identify({id:"a".repeat(32),url:"chrome-extension://"+"a".repeat(32)+"/gateway.html"}),a.id);
- r.disconnect(p);assert.ok(!r.catalog.has(INTERNAL_GATEWAY));assert.ok(!r.catalog.has(GATEWAY_ECHO));assert.equal(r.links.size,0);assert.throws(()=>r.receive(p,request));r.setEnabled(false);
+ r.disconnect(p);assert.ok(!r.catalog.has(INTERNAL_GATEWAY));assert.ok(!r.catalog.has(GATEWAY_ECHO));assert.equal(r.links.size,0);assert.throws(()=>r.receive(p,request));const next=r.registerInternalGateway({send(){},close(){}});r.receive(next,{version:1,type:"describe",capabilities:[]});r.approve(next.id,next.connection,[]);assert.deepEqual(r.routeCapabilities(p,target),[]);assert.deepEqual(r.routeCapabilities(next,builtin),[]);r.setEnabled(false);
 });
