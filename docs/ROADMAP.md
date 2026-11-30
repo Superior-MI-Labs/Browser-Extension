@@ -27,3 +27,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.3.6: standalone local gateway diagnostic and real-browser pending cancellation, revocation and worker-termination qualification. Network transport still pending joint contract.
 
 0.3.6 also includes transport-neutral gateway wire-session reference and pinned cross-repository contract qualification; no network admission or authentication yet.
+
+0.3.7: gateway frame and teardown hardening; advance the pinned gateway reference to the lease-expiry fix. Production identity and pairing require provider/deployment selection.

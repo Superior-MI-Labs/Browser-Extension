@@ -12,11 +12,12 @@ export class BridgeClient{
     const job=this.pending.get(m.id);
     if(job){if(m.type==="result"&&m.status==="success")job.finish(null,m.output);else job.finish(Error(m.type==="error"?m.error:m.status));}
    }
-   this.onEvent(m);
+   this.notify(m);
   });
   this.port.onDisconnect.addListener(()=>{const reason=chrome.runtime.lastError?.message;this.closed(reason);});
  }
- closed(reason){if(!this.port)return;this.port=null;this.registry=null;for(const job of [...this.pending.values()])job.finish(Error("Disconnected"));this.onEvent({type:"disconnected",reason});}
+ notify(event){try{this.onEvent(event);}catch{if(this.port)this.disconnect();}}
+ closed(reason){if(!this.port)return;this.port=null;this.registry=null;for(const job of [...this.pending.values()])job.finish(Error("Disconnected"));this.notify({type:"disconnected",reason});}
  send(message){if(!this.port)throw Error("Connect first");this.port.postMessage({...message,version:1});}
  call(target,capability,input){const id=crypto.randomUUID();this.send({type:"call",id,target,capability,input:typeof input==="string"?{text:input}:input});return id;}
  request(target,capability,input,{signal,timeoutMs=10000}={}){
@@ -35,5 +36,5 @@ export class BridgeClient{
  }
  resolve(route,output){this.send({type:"resolve",route,output:typeof output==="string"?{text:output}:output});}
  cancel(id){this.send({type:"cancel",id});}
- disconnect(){const port=this.port;if(!port)return;this.closed();port.disconnect();}
+ disconnect(){const port=this.port;if(!port)return;try{this.closed();}finally{port.disconnect();}}
 }
