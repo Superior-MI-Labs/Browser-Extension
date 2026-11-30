@@ -21,6 +21,8 @@ jobs:
           node --check extension/layout.js
           node --check extension/updates.js
           node --check extension/update-service.js
+          node --check extension/shield.js
+          node --check extension/shield-service.js
           node --check extension/bridge.js
           node --check extension/bridge-service.js
           node --check website/bridge-lab/sdk.js

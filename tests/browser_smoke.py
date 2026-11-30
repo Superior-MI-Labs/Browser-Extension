@@ -2,24 +2,36 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib, json, zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 ROOT=Path(__file__).resolve().parents[1]
 DIST=ROOT/"dist"
 SITE="https://superior-mi-labs.github.io/Browser-Extension/"
 def extract(path,dest):
     with zipfile.ZipFile(path) as archive: archive.extractall(dest)
+class FixtureHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body=b"<!doctype html><title>Shield fixture</title>" if self.path=="/" else b"pixel"
+        self.send_response(200)
+        self.send_header("Content-Type","text/html" if self.path=="/" else "text/plain")
+        self.send_header("Access-Control-Allow-Origin","*")
+        self.send_header("Cache-Control","no-store")
+        self.end_headers();self.wfile.write(body)
+    def log_message(self,*args):pass
 def run():
     release=json.loads((DIST/"release.json").read_text())
     archive=DIST/release["package"]
     assert hashlib.sha256(archive.read_bytes()).hexdigest()==release["sha256"]
-    with TemporaryDirectory() as work, sync_playwright() as pw:
+    with TemporaryDirectory() as work, sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1",0),FixtureHandler) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
         work=Path(work)
         extract(archive,work)
         a,b=work/"adapter-a",work/"adapter-b"
         extract(DIST/"sdk/example-adapter-a.zip",a)
         extract(DIST/"sdk/example-adapter-b.zip",b)
         paths=",".join(str(x) for x in (work/"extension",a,b))
-        ctx=pw.chromium.launch_persistent_context(str(work/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+paths,"--load-extension="+paths])
+        ctx=pw.chromium.launch_persistent_context(str(work/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+paths,"--load-extension="+paths,"--no-proxy-server","--host-resolver-rules=MAP site.test 127.0.0.1, MAP tracker.test 127.0.0.1"])
         try:
             ctx.set_default_timeout(12000)
             workers={}
@@ -102,6 +114,34 @@ def run():
             ib.get_by_role("button",name="Remove",exact=True).click()
             expect(pb.locator("#status")).to_have_text("Disconnected")
             print("Adapter registration, denied unregistered connection, explicit links, bidirectional relay and revocation PASS",flush=True)
+            # Exercise real network blocking with separate local fixture origins.
+            fixture=page();port=server.server_port
+            fixture.goto(f"http://site.test:{port}/")
+            def probe():
+                return fixture.evaluate("(url)=>fetch(url+'?'+Math.random()).then(()=>true,()=>false)",f"http://tracker.test:{port}/pixel")
+            assert probe(), "Unblocked fixture should be reachable"
+            popup.get_by_role("button",name="Modules",exact=True).click()
+            popup.locator("#module-list .item").filter(has_text="Superior MI Shield").get_by_role("button",name="Open").click()
+            expect(popup.locator("#shield-status")).to_have_text("Protection off")
+            popup.locator("#shield-starter").uncheck()
+            popup.locator("#shield-domain").fill("tracker.test")
+            popup.get_by_role("button",name="Add domain",exact=True).click()
+            expect(popup.locator("#shield-domains")).to_contain_text("tracker.test")
+            popup.locator("#shield-toggle").click()
+            expect(popup.locator("#shield-status")).to_have_text("Protection active")
+            assert not probe(), "Shield should block third-party tracker request"
+            assert fixture.evaluate("()=>fetch('/pixel?firstparty').then(()=>true,()=>false)")
+            popup.locator("#shield-exception").fill("site.test")
+            popup.get_by_role("button",name="Add exception",exact=True).click()
+            expect(popup.locator("#shield-exceptions")).to_contain_text("site.test")
+            assert probe(), "Site exception must allow the request"
+            popup.locator("#shield-exceptions").get_by_role("button",name="Remove").click()
+            expect(popup.locator("#shield-exceptions")).to_have_text("No entries.")
+            assert not probe(), "Removing exception must restore blocking"
+            popup.locator("#shield-toggle").click()
+            expect(popup.locator("#shield-status")).to_have_text("Protection off")
+            assert probe(), "Disabling protection must restore requests"
+            print("Shield network blocking, first-party preservation, site exception, disable PASS",flush=True)
             assert not errors,errors
         finally:ctx.close()
 if __name__=="__main__":run()
