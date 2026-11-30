@@ -1,7 +1,8 @@
 """Real Chromium qualification against built artifacts; public URLs served from the local build."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import hashlib, json, zipfile
+import hashlib, json, zipfile, os, subprocess
+from queue import Queue
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from playwright.sync_api import sync_playwright, expect
@@ -48,6 +49,89 @@ def qualify_scroll(popup):
         expect(popup.locator("#home")).to_be_visible()
     popup.set_viewport_size({"width":420,"height":560})
     print("Toolbar document scrolling, wheel, sticky navigation, bottom controls and narrow viewport PASS",flush=True)
+
+def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion):
+    # Both real session cores, real SDK, real Chromium ports; authentication and
+    # network are explicitly replaced by a synthetic trusted stdio fixture.
+    if not os.environ.get("SMI_PLUGIN_SESSION_FIXTURE"):
+        print("Cross-repo browser fixture skipped (set SMI_PLUGIN_SESSION_FIXTURE)",flush=True)
+        return
+    pa.evaluate("""async bridge=>{
+        const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+        window.events=[];window.echoFixture=new BridgeClient(bridge,event=>window.events.push(event),["echo"]);
+    }""",bridge)
+    ia.get_by_role("button",name="Approve selected").click()
+    gp.evaluate("""async bridge=>{
+        const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+        const {createEchoCompanion}=await import(chrome.runtime.getURL("companion-session.js"));
+        window.wireFrames=[];window.wireClosed=false;
+        let session;
+        window.wireClient=new BridgeClient(bridge,event=>session?.observe(event),[]);
+        session=createEchoCompanion({client:window.wireClient,send:frame=>window.wireFrames.push(frame),disconnect:()=>{window.wireClosed=true;}});
+        window.wireSession=session;
+    }""",bridge)
+    companion.get_by_role("button",name="Approve request-only client").click()
+    gp.wait_for_function("()=>window.wireClient.registry?.approved")
+    popup.locator("#link-from").select_option("ext-"+gid)
+    popup.locator("#link-to").select_option("ext-"+ea)
+    popup.locator("#link-create").click()
+    gp.wait_for_function("target=>window.wireClient.registry?.endpoints.some(e=>e.id===target&&e.capabilities.some(c=>c.id==='echo'))",arg="ext-"+ea)
+    proc=subprocess.Popen(["node",str(ROOT/"tests/fixtures/gateway-process.mjs")],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,bufsize=1)
+    output=Queue()
+    def read_lines():
+        for line in proc.stdout:output.put(json.loads(line))
+        output.put({"event":"eof"})
+    Thread(target=read_lines,daemon=True).start()
+    def send(**cmd):
+        proc.stdin.write(json.dumps(cmd)+"\\n");proc.stdin.flush()
+    def read(event):
+        while True:
+            result=output.get(timeout=8)
+            assert result["event"] not in ("eof","fixture-error"),result
+            if result["event"]==event:return result
+    def from_gateway(kind):
+        result=read("frame")["frame"];assert result["type"]==kind,result
+        gp.evaluate("frame=>window.wireSession.receive(frame)",result)
+        return result
+    def to_gateway(kind):
+        gp.wait_for_function("kind=>window.wireFrames.some(f=>f.type===kind)",arg=kind)
+        frame=gp.evaluate("kind=>window.wireFrames.splice(window.wireFrames.findIndex(f=>f.type===kind),1)[0]",kind)
+        send(type="receive",frame=frame);return frame
+    def start(id,text):
+        pa.evaluate("()=>{window.events=[]}")
+        send(type="echo",id=id,text=text);call=from_gateway("call")
+        pa.wait_for_function("()=>window.events.some(e=>e.type==='invoke')")
+        route=pa.evaluate("()=>window.events.find(e=>e.type==='invoke').route")
+        return call,route
+    try:
+        from_gateway("offer");gp.evaluate("target=>window.wireSession.select(target)","ext-"+ea)
+        ready=to_gateway("ready");assert ready["target"]=="ext-"+ea
+        send(type="status");assert read("status")["status"]["echoAvailable"]
+        send(type="echo",id="foreign",text="must not route",foreign=True)
+        denied=read("settled");assert denied["id"]=="foreign" and denied["code"]=="denied",denied
+        call,route=start("success","cross-repo browser echo")
+        pa.evaluate("route=>window.echoFixture.resolve(route,{text:'cross-repo browser echo'})",route)
+        result=to_gateway("result");assert result["id"]==call["id"]
+        settled=read("settled");assert settled["ok"] and settled["output"]=={"text":"cross-repo browser echo"},settled
+        call,route=start("cancel","cross-repo cancel")
+        send(type="cancel",id="cancel");cancel=from_gateway("cancel");assert cancel["id"]==call["id"]
+        settled=read("settled");assert settled["id"]=="cancel" and settled["code"]=="cancelled",settled
+        pa.wait_for_function("route=>window.events.some(e=>e.type==='cancelled'&&e.route===route)",arg=route)
+        # Discard late cancel acknowledgement; it cannot settle a new gateway call.
+        to_gateway("error")
+        call,route=start("revoke","cross-repo revoke")
+        popup.get_by_role("button",name="Unlink",exact=True).click()
+        gp.wait_for_function("()=>window.wireClosed&&window.wireClient.port===null")
+        to_gateway("revoked")
+        settled=read("settled");assert settled["id"]=="revoke" and not settled["ok"],settled
+        send(type="status");assert not read("status")["status"]["echoAvailable"]
+        print("Pinned plugin gateway session to packaged companion to real Chromium echo port: handshake, echo, actor mismatch, cancel and unlink PASS (synthetic authentication/stdio)",flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.stdin.close()
+            try:proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+        gp.evaluate("()=>window.wireSession?.close()")
 
 def run():
     release=json.loads((DIST/"release.json").read_text())
@@ -326,6 +410,8 @@ def run():
             expect(gp.locator("#send")).to_be_disabled()
             gp.locator("#disconnect").click()
             cdp.detach()
+            expect(gp.locator("#status")).to_have_text("Disconnected")
+            qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion)
             print("Packaged companion: pending cancel/unlink, late reply rejection, worker termination, fresh approval and no replay PASS",flush=True)
             assert not errors,errors
         finally:ctx.close()

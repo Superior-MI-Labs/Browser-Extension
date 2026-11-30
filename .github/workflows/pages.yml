@@ -58,6 +58,8 @@ jobs:
           python3 -m pip install playwright==1.65.2
           python3 -m playwright install --with-deps chromium
       - run: python3 tests/browser_smoke.py
+        env:
+          SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
