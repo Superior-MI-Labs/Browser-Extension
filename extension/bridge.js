@@ -99,7 +99,7 @@ export class Registry{
  setEnabled(on){this.enabled=on===true;if(!this.enabled)for(const peer of [...this.peers.values()])this.disconnect(peer);this.broadcast();}
  setAdapters(raw){
   const next=normalizeAdapters(raw);
-  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!next.some(n=>n.id===id)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
+  for(const [id,e] of [...this.catalog])if(e.kind==="adapter"&&!next.some(n=>n.id===id&&n.role===e.role)){const p=this.peers.get(id);if(p)this.disconnect(p);this.catalog.delete(id);}
   for(const e of next)this.catalog.set(e.id,e);
   this.broadcast();return next;
  }
@@ -163,6 +163,7 @@ export class Registry{
    else this.emit();
   }else if(m.type==="resolve"){
    const p=this.pending.get(m.route);if(!p||p.target!==peer.id)throw Error("Invalid result");
+   const source=this.peers.get(p.source);if(!this.live(source)){if(source)this.disconnect(source);else this.finish(p,"disconnected",null);throw Error("Request expired");}
    const output=contracts[p.capability].validateOutput(m.output);if(!output)throw Error("Result does not match capability contract");
    this.finish(p,"success",output);
   }else if(m.type==="cancel"){

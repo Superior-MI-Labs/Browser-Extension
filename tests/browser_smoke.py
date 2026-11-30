@@ -181,6 +181,34 @@ def run():
             ib.get_by_role("button",name="Remove",exact=True).click()
             expect(pb.locator("#status")).to_have_text("Disconnected")
             print("Adapter registration, denied unregistered connection, explicit links, bidirectional relay and revocation PASS",flush=True)
+            # Reuse the second installed adapter as a request-only companion.
+            popup.locator("#adapter-name").fill("Gateway pilot")
+            popup.locator("#adapter-id").fill(eb)
+            popup.locator("#adapter-role").select_option("client")
+            popup.get_by_role("button",name="Register adapter").click()
+            gateway=popup.locator("#lab-endpoints .item").filter(has_text="Gateway pilot")
+            expect(gateway).to_contain_text(eb)
+            pb.evaluate("""async bridge => {
+                const {BridgeClient}=await import(chrome.runtime.getURL("client.js"));
+                window.pilot=new BridgeClient(bridge,()=>{},[]);
+            }""",bridge)
+            gateway.get_by_role("button",name="Approve request-only client").click()
+            pb.wait_for_function("()=>window.pilot.registry?.approved===true")
+            assert pb.evaluate("target=>window.pilot.request(target,'echo',{text:'denied'}).then(()=>false,()=>true)","ext-"+ea)
+            popup.locator("#link-from").select_option("ext-"+eb)
+            popup.locator("#link-to").select_option("ext-"+ea)
+            popup.locator("#link-create").click()
+            pb.wait_for_function("target=>window.pilot.registry?.endpoints.some(e=>e.id===target&&e.capabilities.some(c=>c.id==='echo'))",arg="ext-"+ea)
+            result=pb.evaluate("target=>window.pilot.request(target,'echo',{text:'gateway echo'})","ext-"+ea)
+            assert result=={"text":"gateway echo"},result
+            assert pb.evaluate("target=>window.pilot.request(target,'text.stats',{text:'denied'}).then(()=>false,()=>true)","ext-"+ea)
+            expect(pa.locator("#send")).to_be_disabled()
+            popup.get_by_role("button",name="Unlink",exact=True).click()
+            pb.wait_for_function("target=>!window.pilot.registry?.endpoints.some(e=>e.id===target)",arg="ext-"+ea)
+            assert pb.evaluate("target=>window.pilot.request(target,'echo',{text:'denied'}).then(()=>false,()=>true)","ext-"+ea)
+            gateway.get_by_role("button",name="Disconnect").click()
+            pb.wait_for_function("()=>window.pilot.port===null")
+            print("Request-only companion: actual SDK promise echo, denied unlinked and non-echo calls, directional link, revoke PASS",flush=True)
             # Exercise real network blocking with separate local fixture origins.
             fixture=page();port=server.server_port
             fixture.goto(f"http://site.test:{port}/")
