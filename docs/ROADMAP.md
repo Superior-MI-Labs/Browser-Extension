@@ -58,3 +58,7 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.6: explicit local project/file grants and bounded read-only text, independent of OAuth. Next: qualify installation on user hardware, review native scope lifecycle and only then consider individually approved remote capabilities.
 
 0.4.7: companion OAuth preflight, stable development redirect, optional identity permission and tested single-use PKCE transaction. Hosted ChatGPT OAuth works; independent companion pairing and authenticated WSS remain next gates.
+
+0.4.8: qualify actual native identity redirect across extraction paths and tighten offline PKCE boundary. Next: reviewed public-client configuration, real interactive login and independent device proof, authenticated channel admission.
+
+0.4.9: merge independent Shield bulk domain controls with v0.4.8 companion identity baseline; preserve local-only Shield authorization and reserve companion release changes for the agreed OAuth contract. Parallel tracks tracked in issue #29.

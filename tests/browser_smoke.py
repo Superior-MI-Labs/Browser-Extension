@@ -674,6 +674,26 @@ def qualify_chat():
             assert not errors,errors
             print("Ollama NDJSON fixture, incremental response, cancellation, session recovery and clear PASS (test-only pre-grant)",flush=True)
         finally:ctx.close()
+def qualify_identity_api():
+    # Separate relocated unpacked copy; test-only pregrant, no real login.
+    with TemporaryDirectory() as tmp,sync_playwright() as pw:
+        root=Path(tmp);gateway=root/"relocated-companion";extract(DIST/"sdk/gateway-companion.zip",gateway)
+        path=gateway/"manifest.json";manifest=json.loads(path.read_text())
+        assert manifest["optional_permissions"]==["identity"]
+        manifest.pop("optional_permissions");manifest["permissions"]=["identity"];path.write_text(json.dumps(manifest))
+        ctx=pw.chromium.launch_persistent_context(str(root/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(gateway),"--load-extension="+str(gateway),"--no-proxy-server"])
+        try:
+            gid="bakopgdliifmlicbakeolfafgbhelekp"
+            page=ctx.new_page();page.goto("chrome-extension://"+gid+"/gateway.html")
+            expect(page.locator("#identity-status")).to_have_text("Browser callback verified. Login and pairing remain disabled.")
+            actual=page.evaluate("()=>chrome.identity.getRedirectURL('oauth/companion')")
+            assert actual=="https://"+gid+".chromiumapp.org/oauth/companion",actual
+            assert page.evaluate("()=>chrome.runtime.id")==gid
+            print("Relocated companion ID and actual Chromium identity redirect API PASS (test-only permission grant; no login)",flush=True)
+        finally:ctx.close()
+
 if __name__=="__main__":
     run()
     qualify_chat()
+    qualify_identity_api()
+
