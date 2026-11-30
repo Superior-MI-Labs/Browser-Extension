@@ -25,7 +25,7 @@ def qualify_scroll(popup):
     # automatically scrolls controls, so it alone cannot detect a trapped scrollport.
     for width,height in ((420,560),(340,320)):
         popup.set_viewport_size({"width":width,"height":height})
-        for view in ("home","connections","modules","shield","chat","browser","activity","updates"):
+        for view in ("home","connections","modules","shield","chat","browser","developer","activity","updates"):
             popup.evaluate("(view)=>{location.hash=view}",view)
             expect(popup.locator("#"+view)).to_be_visible()
             # Start at top after navigation; assert the root is the scroll owner.
@@ -172,6 +172,19 @@ def run():
             popup=page();popup.goto("chrome-extension://"+bridge+"/popup.html")
             expect(popup.locator("#mode")).to_have_text("v"+release["version"])
             qualify_scroll(popup)
+            popup.get_by_role("button",name="Command Center").click()
+            popup.locator("#command-search").fill("local echo")
+            popup.locator("#command-input").fill("command center test")
+            popup.locator("#command-list").get_by_role("button",name="Run",exact=True).click()
+            expect(popup.locator("#command-result")).to_contain_text("command center test")
+            popup.locator("#capability-search").fill("local echo")
+            expect(popup.locator("#capability-list summary")).to_have_text("Local echo · echo · local")
+            popup.locator("#capability-list summary").click()
+            expect(popup.locator("#capability-list pre")).to_contain_text("maxLength")
+            report=json.loads(popup.locator("#diagnostic-result").inner_text())
+            assert report["surface"]=="installed" and report["relay"] is True,report
+            popup.get_by_role("button",name="Home",exact=True).click()
+            print("Command Center search, shared echo, capability schema and metadata-only diagnostics PASS",flush=True)
             popup.get_by_role("button",name="Connections",exact=True).click()
             expect(popup.locator("#extension-id")).to_have_value(bridge)
             popup.locator("#echo").fill("internal relay")
@@ -426,7 +439,7 @@ class OllamaFixture(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
     def do_GET(self):
         if self.path.startswith("/inspection"):
-            body=b'<!doctype html><title>Inspection fixture</title><p id="sample">Selected sample</p><input value="private form value"><div contenteditable="true">private editable text</div>'
+            body=b'<!doctype html><title>Inspection fixture</title><p id="sample">Selected sample</p><input value="private form value"><div contenteditable="true">private editable text</div><p id="after">After editable</p>'
             self.send_response(200);self.send_header("Content-Type","text/html");self.end_headers();self.wfile.write(body);return
         if self.path!="/api/tags":self.send_error(404);return
         self.reply({"models":[{"name":"fixture:latest"}]})
@@ -485,6 +498,10 @@ def qualify_chat():
             expect(pg.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
             expect(pg.locator("#browser-text")).to_have_value("Selected sample")
             page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
+            pg.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(pg.locator("#browser-status")).to_have_text("No non-editable selection found.")
+            expect(pg.locator("#browser-text")).to_have_value("")
+            page.evaluate("()=>{document.activeElement.blur();const range=document.createRange();range.setStart(document.querySelector('#sample').firstChild,0);range.setEnd(document.querySelector('#after').firstChild,5);getSelection().removeAllRanges();getSelection().addRange(range)}")
             pg.locator("#browser-selection").evaluate("el=>el.click()")
             expect(pg.locator("#browser-status")).to_have_text("No non-editable selection found.")
             expect(pg.locator("#browser-text")).to_have_value("")

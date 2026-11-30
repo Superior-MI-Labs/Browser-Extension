@@ -1,5 +1,22 @@
-# Roadmap
+# Release roadmap
 
+This is a dependency-ordered plan, not a calendar or a promise of feature completeness. Each release must pass regression and security qualification before merge. Independent modules can advance in parallel; no automatic privilege expansion.
+
+| Release series | Goal | Exit criteria |
+|---|---|---|
+| 0.1–0.4.0 | Core foundation | Toolbar, updates, registry/SDK, explicit links, local gateway fixture, Ollama and handoff, Shield and read-only page inspector qualified |
+| 0.4.x | Unified browser workspace | Searchable command center, live capability explorer, metadata-only diagnostics, clear connection state and accessible toolbar |
+| 0.5.x | External AI connectivity | Agreed IdP and deployment, device enrollment and pairing, authenticated outbound channel, revoked/expired/cross-account denial, actual ChatGPT echo, individually reviewed Nexus operations |
+| 0.6.x | Local computer integration | Optional native messaging companion, explicit project roots, bounded read operations, reviewed fixed commands, visible approvals and revocation; no unrestricted shell |
+| 0.7.x | Privacy and protection | Licensed filter-list pipeline, site exceptions, accurate privacy diagnostics, evaluate cosmetic filtering separately |
+| 0.8.x | Intelligent workspaces | Saved environments, application relationships, reusable workflows with explicit typed operations and permissions |
+| 0.9.x | Release readiness | Chrome/Vivaldi manual qualification, installation and update usability, performance, threat model and security review, distribution |
+| 1.0 | Stable public release | Documented stable contracts, supported integrations and verified distribution; no claim of provider approval without evidence |
+
+## Current batch
+0.4.1: command center, capability inspector, metadata-only diagnostics, shared echo action and selection range safety. Remote gateway stays echo-only and network admission remains blocked on joint identity/deployment decisions.
+
+## Historical implementation record
 0.1: local workspace, module catalog, graph, internal echo relay, install/update distribution.
 0.1.1: compact toolbar popup, full workspace navigation, remove side panel.
 0.1.2: toolbar-first interaction, shared UI and optional full workspace expansion.
@@ -31,3 +48,4 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.3.7: gateway frame and teardown hardening; advance the pinned gateway reference to the lease-expiry fix. Production identity and pairing require provider/deployment selection.
 
 0.4.0: toolbar-first read-only Browser Tools foundation, active page details and explicit selected text. Future reviewed capabilities require independent scope and local consent; no remote access yet.
+

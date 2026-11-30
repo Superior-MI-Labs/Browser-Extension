@@ -55,3 +55,6 @@ Reuse the registered companion adapter boundary for future authenticated outboun
 
 ## Browser Tools foundation (v0.4.0)
 The internal popup-only worker route invokes one bundled isolated-world top-frame read function. Chrome activeTab permission supplies temporary access on invocation; no new host origins. Query active tab before and after the operation, verify exact page URL at injection, return origin only, bounded title and explicit non-editable selection. No page body, form values, cross-frame inspection, persistent results or external route. Public preview and full workspace cannot invoke it. Existing optional host permissions can also authorize their respective origins; the explicit local inspection action is still required. Native toolbar gesture is not simulated by headless CI; positive fixture uses a test-only existing loopback host grant.
+
+## Command Center (v0.4.1)
+UI commands are a fixed local catalog derived from module views plus existing echo/status actions. No terminal, arbitrary dispatch, external capabilities or second permission store. The capability explorer projects live registry schemas; listing does not grant invocation. Diagnostics are counts and booleans only and copied explicitly. Browser selection rejects ranges intersecting editable elements as well as editable endpoints. Preview remains isolated.

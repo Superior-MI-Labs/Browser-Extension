@@ -12,7 +12,15 @@ export function readPage(expected,includeSelection){
   const selection=window.getSelection();
   const editable=node=>{const el=node?.nodeType===1?node:node?.parentElement;return !!el?.closest("input,textarea,select,[contenteditable]");};
   if(selection&&selection.rangeCount&&!selection.isCollapsed&&!editable(selection.anchorNode)&&!editable(selection.focusNode)&&!editable(document.activeElement)){
-   const value=selection.toString();truncated=value.length>4000;text=value.slice(0,4000);
+   // A selection can cross an editable element even if both endpoints are outside it.
+   // Reject ranges intersecting any editable subtree; bound scanning and fail closed.
+   const edits=document.querySelectorAll("input,textarea,select,[contenteditable]");
+   let safe=selection.rangeCount<=8&&edits.length<=5000;
+   for(let i=0;safe&&i<selection.rangeCount;i++){
+    const range=selection.getRangeAt(i);
+    for(const element of edits)if(range.intersectsNode(element)){safe=false;break;}
+   }
+   if(safe){const value=selection.toString();truncated=value.length>4000;text=value.slice(0,4000);}
   }
  }
  return {title:document.title.slice(0,300),origin:location.origin,selection:text,truncated};
