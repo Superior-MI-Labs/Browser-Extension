@@ -23,6 +23,8 @@ jobs:
           node --check extension/update-service.js
           node --check extension/shield.js
           node --check extension/shield-service.js
+          node --check extension/chat.js
+          node --check extension/chat-service.js
           node --check extension/bridge.js
           node --check extension/bridge-service.js
           node --check website/bridge-lab/sdk.js

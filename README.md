@@ -2,7 +2,7 @@
 
 **[Live website · Install / Download / Demo](https://superior-mi-labs.github.io/Browser-Extension/)**
 
-Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.2.4 is a development foundation, includes a two-endpoint communication lab, includes early Shield domain blocking, not a finished AI bridge or comprehensive ad blocker.
+Local-first modular browser utilities and an interoperability workspace for Chromium browsers. v0.3.0 includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](SECURITY.md)
@@ -24,3 +24,6 @@ Installable example adapters and the SDK are available on the live developer pag
 
 ## Superior MI Shield
 Open Modules → Superior MI Shield in the toolbar. Opt in to local third-party blocking using the small starter list or your own domains, and add site exceptions when needed. No browsing history or ad counts are collected. The declarativeNetRequest permission is required and may trigger browser approval when upgrading.
+
+## AI Chat Bridge
+Open AI Chat Bridge in the toolbar, connect to Ollama on your own computer, select an installed model and chat. See [setup and limitations](docs/AI-CHAT.md). No API key required for the local endpoint. External application-to-AI routing is not enabled yet.

@@ -1,3 +1,4 @@
+import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
@@ -6,7 +7,7 @@ document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
 const popup=installed&&document.documentElement.dataset.surface==="popup";
-let shield=null,shieldSeq=0;
+let shield=null,shieldSeq=0,chat=null,chatSeq=0;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
@@ -17,11 +18,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(currentView==="shield"?"modules":currentView)));if(popup)document.querySelector("main").scrollTop=0;}
+function show(view){currentView=workspaceView(view);for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat"].includes(currentView)?"modules":currentView)));if(popup)document.querySelector("main").scrollTop=0;}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?m.id==="shield"&&shield?.active:state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?chat?.granted&&!!chat?.model:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -33,12 +34,55 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){info.append(el("p",shield?.active?"Protection active":installed?"Protection off":"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(chat?.granted&&chat?.model?"Model selected":"Connect a model"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderShield();
+ renderChat();
  renderGraph();
  $("events").replaceChildren();if(!state.activity.length)$("events").append(el("p","No activity yet."));
  for(const a of [...state.activity].reverse())$("events").append(el("div",new Date(a.at).toLocaleTimeString()+" · local.echo · success","item"));
+}
+function renderChat(){
+ const c=chat??normalizeChat(null),ready=installed&&!!chat,allowed=ready&&chat.granted,busy=!!c.pending;
+ $("chat-summary").textContent=allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect Ollama":"Requires installed extension";
+ $("chat-status").textContent=!installed?"Preview only":!allowed?"Not connected":busy?"Generating…":c.model?"Model selected":"Discover and select a model";
+ $("chat-connect").textContent=allowed?"Refresh models":"Connect";
+ $("chat-connect").disabled=!ready||busy;
+ $("chat-disconnect").disabled=!allowed;
+ $("chat-origin").textContent=chat?.origin??"Install the extension to view its origin.";
+ $("chat-error").textContent=c.error??"";
+ const select=$("chat-model");select.replaceChildren();
+ const empty=el("option","Select model");empty.value="";select.append(empty);
+ for(const model of c.models){const option=el("option",model);option.value=model;select.append(option);}
+ select.value=c.model??"";select.disabled=!allowed||busy||!c.models.length;
+ $("chat-input").disabled=!allowed||!c.model||busy;
+ $("chat-send").disabled=!allowed||!c.model||busy;
+ $("chat-cancel").disabled=!allowed||!busy;
+ $("chat-clear").disabled=!allowed||(!busy&&!c.messages.length&&!c.error);
+ const log=$("chat-messages");log.replaceChildren();
+ const messages=[...c.messages,...(c.pending?[{role:"user",content:c.pending.text}]:[])];
+ for(const m of messages){const row=el("div",undefined,"chat-message "+m.role);row.append(el("strong",m.role==="user"?"You":"Model"),el("div",m.content));log.append(row);}
+ if(busy)log.append(el("p","Waiting for model response…"));
+ if(!messages.length)log.append(el("p","Start a conversation after selecting a model."));
+}
+async function chatCommand(type,extra={}){
+ const seq=++chatSeq,out=await chrome.runtime.sendMessage({type,...extra});if(out.error)throw Error(out.error);
+ if(seq!==chatSeq)return;chat=out.chat;render();
+}
+$("chat-connect").addEventListener("click",()=>safe(async()=>{
+ const granted=await chrome.permissions.request({origins:[OLLAMA_ORIGIN]});
+ if(!granted)throw Error("Local server access declined");
+ await chatCommand("chat.models");
+}));
+$("chat-disconnect").addEventListener("click",()=>safe(()=>chatCommand("chat.disconnect")));
+$("chat-model").addEventListener("change",()=>safe(async()=>{try{await chatCommand("chat.select",{model:$("chat-model").value});}finally{renderChat();}}));
+$("chat-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await chatCommand("chat.send",{text:$("chat-input").value});$("chat-input").value="";});});
+$("chat-cancel").addEventListener("click",()=>safe(()=>chatCommand("chat.cancel")));
+$("chat-clear").addEventListener("click",()=>safe(()=>chatCommand("chat.clear")));
+if(installed){
+ safe(()=>chatCommand("chat.status"));
+ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="session"&&changes[CHAT_KEY])safe(()=>chatCommand("chat.status"));});
+ chrome.permissions.onRemoved.addListener(()=>safe(()=>chatCommand("chat.status")));
 }
 function renderShield(){
  const c=shield??normalizeShield(null);
