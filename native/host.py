@@ -211,7 +211,7 @@ def dispatch(msg):
         raise ValueError("id")
     op = msg.get("operation")
     if op == "diagnostic" and set(msg) == {"version", "id", "operation"}:
-        output = {"host": HOST, "protocol": VERSION, "capabilities": ["diagnostic", "echo"]}
+        output = {"host": HOST, "protocol": VERSION, "capabilities": ["diagnostic", "echo", "projects.list", "projects.read"]}
     elif op == "echo" and set(msg) == {"version", "id", "operation", "text"}:
         text = msg["text"]
         if not isinstance(text, str) or len(text.encode("utf-8")) > 1000:

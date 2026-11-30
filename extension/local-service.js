@@ -13,10 +13,10 @@ export function nativeRequest(operation,text,id=crypto.randomUUID()){
 export function nativeResult(request,result){
  if(!fields(result,["version","id","output"])||result.version!==1||result.id!==request.id)throw Error("Invalid native response");
  const out=result.output;
- if(request.operation==="diagnostic"&&fields(out,["host","protocol","capabilities"])&&out.host===NATIVE_HOST&&out.protocol===1&&Array.isArray(out.capabilities)&&out.capabilities.length===2&&out.capabilities[0]==="diagnostic"&&out.capabilities[1]==="echo")return {host:NATIVE_HOST,protocol:1,capabilities:["diagnostic","echo"]};
+ if(request.operation==="diagnostic"&&fields(out,["host","protocol","capabilities"])&&out.host===NATIVE_HOST&&out.protocol===1&&Array.isArray(out.capabilities)&&["diagnostic,echo","diagnostic,echo,projects.list,projects.read"].includes(out.capabilities.join(","))&&out.capabilities.every(c=>typeof c==="string"))return {host:NATIVE_HOST,protocol:1,capabilities:[...out.capabilities]};
  if(request.operation==="echo"&&fields(out,["text"])&&out.text===request.text)return {text:out.text};
  if(request.operation==="projects.list"&&fields(out,["projects"])&&Array.isArray(out.projects)&&out.projects.length<=8&&out.projects.every(p=>fields(p,["id","files"])&&projectId(p.id)&&Array.isArray(p.files)&&p.files.length>=1&&p.files.length<=12&&p.files.every(relative)&&new Set(p.files).size===p.files.length)&&new Set(out.projects.map(p=>p.id)).size===out.projects.length)return {projects:out.projects.map(p=>({id:p.id,files:[...p.files]}))};
- if(request.operation==="projects.read"&&fields(out,["project","file","text"])&&out.project===request.project&&out.file===request.file&&typeof out.text==="string"&&new TextEncoder().encode(out.text).byteLength<=4096&&!out.text.includes("\\u0000"))return {project:out.project,file:out.file,text:out.text};
+ if(request.operation==="projects.read"&&fields(out,["project","file","text"])&&out.project===request.project&&out.file===request.file&&typeof out.text==="string"&&new TextEncoder().encode(out.text).byteLength<=4096&&!out.text.includes("\u0000")&&!/[\uD800-\uDFFF]/u.test(out.text))return {project:out.project,file:out.file,text:out.text};
  throw Error("Invalid native response");
 }
 export function createLocalService(api,timeoutMs=5000){

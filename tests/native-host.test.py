@@ -27,6 +27,7 @@ class NativeTests(unittest.TestCase):
             p=invoke(q);self.assertEqual(p.returncode,0,p.stderr)
             result=host.read_frame(io.BytesIO(p.stdout));self.assertEqual(result["id"],"one")
             if op=="echo":self.assertEqual(result["output"],extra)
+            else:self.assertEqual(result["output"]["capabilities"],["diagnostic","echo","projects.list","projects.read"])
     def test_reject(self):
         for q in [{"version":True,"id":"one","operation":"diagnostic"},{"version":1,"id":"one","operation":"shell.exec"},{"version":1,"id":"one","operation":"diagnostic","path":"/etc/passwd"},{"version":1,"id":"one","operation":"echo","text":"é"*501}]:
             p=invoke(q);self.assertNotEqual(p.returncode,0);self.assertEqual(p.stdout,b"")

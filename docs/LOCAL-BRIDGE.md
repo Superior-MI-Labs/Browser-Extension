@@ -15,7 +15,7 @@ python3 install.py --extension-id "$SMI_EXTENSION_ID" --user-data-dir "$SMI_PROF
 
 No sudo. Installer creates only a user-level NativeMessagingHosts registration with the exact extension origin and marks the extracted host executable. It refuses to overwrite an existing registration. Restart the browser if needed.
 
-5. Open Local Bridge, grant optional native messaging permission, select Test companion, then Send native echo. Expect protocol 1 and diagnostic/echo only. Do not send sensitive text.
+5. Open Local Bridge, grant optional native messaging permission, select Test companion, then Send native echo. Expect protocol 1 and diagnostic/echo; the updated 0.4.6 host also advertises projects.list and projects.read. Do not send sensitive text.
 6. Revoke browser permission to stop access. To remove the manifest, run from the same directory using the same values:
 
 ```bash
