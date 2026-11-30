@@ -1,0 +1,10 @@
+# Roadmap
+
+0.1: local workspace, module catalog, graph, internal echo relay, install/update distribution.
+0.2: authenticated application SDK and two independent test endpoints; reconnect and cancellation semantics.
+0.3: authorized AI API/local model adapters and Nexus integration, with scoped access.
+0.4: Shield filtering feasibility using MV3 declarativeNetRequest and properly licensed filter lists; independent privacy permissions and tests.
+0.5: browser tools with opt-in per-site grants and visible activity.
+Later: optional native messaging companion and structured local project tools; developer command palette, workspace snapshots, workflow composition, MCP adapter.
+
+Each milestone must validate security boundaries, compatibility and user experience. No automatic expansion of privileges.

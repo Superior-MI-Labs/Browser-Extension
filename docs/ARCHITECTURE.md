@@ -1,0 +1,15 @@
+# Architecture decision 001
+
+- The Chrome Manifest V3 extension is the user control surface. Its service worker owns persistent local state.
+- Bridge Core owns message validation, routing, capability discovery and bounded activity metadata. Applications own their own data. Nexus and Atlas are independent endpoints, not extension modules.
+- Module families are bundled and configurable. Adapters connect particular providers. Catalog links do not establish connections.
+- Graph is a projection of actual registry state, not a competing source of truth. The initial local echo endpoint is deliberately isolated and not an AI provider.
+- The extension and Pages demo share the same workspace UI and core contracts, with separate storage transports. The demo has no extension privileges.
+- Future native companion, external app SDK, browser interaction and AI integrations require explicit grants, authentication, separate execution boundaries and dedicated security tests.
+- No arbitrary remote code, shell execution, webpage access or credential extraction.
+
+## Initial protocol
+Internal version 1 request: {version:1,id,target,capability,input}. The only callable operation is local.echo with bounded text input. A structured result includes the request ID, target, capability and output. External messaging is deliberately disabled in this version. Module toggles are local preferences; planned modules cannot be enabled. Future transports must enforce endpoint identity and authorization independently of caller-supplied data.
+
+## Distribution
+Manifest is the authoritative version. CI generates a ZIP, SHA-256, and release metadata from it. Public Pages preview is static; no credentials or private data. Development installs are manual; a later Web Store release uses Chrome-managed updates.
