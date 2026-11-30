@@ -35,3 +35,5 @@ Active route monitoring and cancellation are internal trusted UI operations. Sna
 Link eligibility and dispatch derive from the same directional grant policy. Request-only clients remain echo-only. Approval and result deadline checks use the worker clock independently of timer delivery. The local candidate projection is not published to external peers.
 
 The graph reads the worker's existing grant projection. Graph controls cannot authorize or invoke an operation. Internal status requests reconcile expired approvals, client leases and overdue routes without relying exclusively on timers.
+
+Native messaging pilot: optional nativeMessaging permission; exact user-installed host origin; fixed validated diagnostic/echo messages and outputs; one request at a time, five-second deadline, permission revocation closes port. No files, shell, network or external dispatch. Host process is not a security sandbox; install reviewed code only. Native dialog and Vivaldi compatibility require manual test.

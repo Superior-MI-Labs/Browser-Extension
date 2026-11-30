@@ -1,0 +1,42 @@
+import importlib.util
+import io
+import json
+from pathlib import Path
+import struct
+import unittest
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path(__file__).resolve().parents[1]
+def load(name):
+    spec=importlib.util.spec_from_file_location(name,ROOT/"native"/(name+".py"))
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
+host=load("host")
+install=load("install")
+ORIGIN="chrome-extension://"+("a"*32)+"/"
+def frame(value):
+    data=json.dumps(value).encode("utf-8")
+    return struct.pack("=I",len(data))+data
+def invoke(value,origin=ORIGIN):
+    return subprocess.run([sys.executable,"-I",str(ROOT/"native/host.py"),origin],input=frame(value),capture_output=True,timeout=3)
+class NativeTests(unittest.TestCase):
+    def test_roundtrip(self):
+        for op,extra in [("diagnostic",{}),("echo",{"text":"héllo 🌎"})]:
+            q={"version":1,"id":"one","operation":op,**extra}
+            p=invoke(q);self.assertEqual(p.returncode,0,p.stderr)
+            result=host.read_frame(io.BytesIO(p.stdout));self.assertEqual(result["id"],"one")
+            if op=="echo":self.assertEqual(result["output"],extra)
+    def test_reject(self):
+        for q in [{"version":True,"id":"one","operation":"diagnostic"},{"version":1,"id":"one","operation":"shell.exec"},{"version":1,"id":"one","operation":"diagnostic","path":"/etc/passwd"},{"version":1,"id":"one","operation":"echo","text":"é"*501}]:
+            p=invoke(q);self.assertNotEqual(p.returncode,0);self.assertEqual(p.stdout,b"")
+        self.assertNotEqual(invoke({"version":1,"id":"one","operation":"diagnostic"},"https://example.test/").returncode,0)
+        for data in [b"",struct.pack("=I",8193),struct.pack("=I",4)+b"{}",struct.pack("=I",0)]:
+            with self.assertRaises(ValueError):host.read_frame(io.BytesIO(data))
+    def test_manifest(self):
+        with tempfile.TemporaryDirectory() as t:
+            path,m=install.registration(t,"a"*32,ROOT/"native/host.py")
+            self.assertEqual(path.parent.name,"NativeMessagingHosts");self.assertEqual(m["allowed_origins"],[ORIGIN])
+            self.assertTrue(Path(m["path"]).is_absolute())
+            with self.assertRaises(ValueError):install.registration(t,"*",ROOT/"native/host.py")
+if __name__=="__main__":unittest.main()
