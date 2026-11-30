@@ -24,6 +24,7 @@ jobs:
           node --check extension/bridge.js
           node --check extension/bridge-service.js
           node --check website/bridge-lab/sdk.js
+          node --check website/sdk/client.js
           node --check website/bridge-lab/demo.js
           npm run build
           python3 -m zipfile -t dist/superior-mi-extension.zip
