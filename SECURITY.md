@@ -47,3 +47,5 @@ Companion preflight pins configured WorkOS authorization/token endpoints to the 
 Shield v0.4.9 keeps custom domain imports local, validates complete imports before updating rules, detects unexpected owned-rule priority/conditions, and preserves site exceptions. This is not an EasyList parser or comprehensive ad blocker.
 
 Integrated gateway port v0.4.10 accepts only exact top-level installed gateway.html sender and a fixed reserved client identity. Existing registry approval, explicit echo links, expiry and revocation still apply. No external self-registration, extra permission, token or network. Test fixture remains independently qualified.
+
+Optional identity permission in the main extension verifies the current installation's callback only. The built-in echo endpoint is accessible only by the approved integrated client, never by external adapters; it grants no other capabilities. No account tokens or networking added.

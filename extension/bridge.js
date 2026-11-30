@@ -22,7 +22,7 @@ export const ENDPOINTS=Object.freeze({
  beta:Object.freeze({id:"beta",name:"Lab Beta",capability:"uppercase",allowed:Object.freeze(["uppercase","text.stats"]),url:LAB_ROOT+"beta.html"})
 });
 export const isExtensionId=x=>typeof x==="string"&&/^[a-p]{32}$/.test(x);
-export const INTERNAL_GATEWAY="internal-gateway";
+export const INTERNAL_GATEWAY="internal-gateway",GATEWAY_ECHO="gateway-echo";
 export const CLIENT_LEASE_MS=900000,CLIENT_MAX_REQUESTS=256;
 export function adapterDescriptor(id,name,role="adapter"){
  if(!["adapter","client"].includes(role))throw Error("Invalid adapter role");
@@ -68,6 +68,8 @@ export class Registry{
   const source=this.catalog.get(a.id),target=this.catalog.get(b.id);
   if(!source||!target||source.group!==target.group||target.role==="client")return [];
   if(source.group==="lab")return [...b.grants];
+  if(target.id===GATEWAY_ECHO)return source.id===INTERNAL_GATEWAY&&b.grants.includes("echo")?["echo"]:[];
+  if(source.id===GATEWAY_ECHO)return [];
   if(source.group!=="adapters"||source.kind!=="adapter")return [];
   if(source.role==="client")return target.kind==="adapter"&&b.grants.includes("echo")?["echo"]:[];
   return [...b.grants];
@@ -124,7 +126,14 @@ export class Registry{
  registerInternalGateway(transport){
   if(!this.enabled||this.peers.has(INTERNAL_GATEWAY))throw Error("Gateway session unavailable or already connected");
   this.catalog.set(INTERNAL_GATEWAY,{id:INTERNAL_GATEWAY,name:"Integrated AI gateway",kind:"adapter",internal:true,role:"client",group:"adapters",allowed:[],capability:null});
-  try{return this.register(INTERNAL_GATEWAY,transport);}catch(e){this.catalog.delete(INTERNAL_GATEWAY);throw e;}
+  try{
+   const client=this.register(INTERNAL_GATEWAY,transport);
+   const e={id:GATEWAY_ECHO,name:"Built-in gateway echo",kind:"adapter",internal:true,role:"adapter",group:"adapters",allowed:["echo"],capability:"echo"};
+   const target={id:e.id,connection:this.uuid(),approved:true,described:true,declared:["echo"],grants:["echo"],recent:[],close:()=>{},send:m=>{
+    if(m.type==="invoke"){const p=this.pending.get(m.route);if(p&&p.source===INTERNAL_GATEWAY&&p.target===GATEWAY_ECHO)this.receive(target,{type:"resolve",version:PROTOCOL,route:m.route,output:{text:m.input.text}});}
+   }};
+   this.catalog.set(e.id,e);this.peers.set(e.id,target);this.broadcast();return client;
+  }catch(e){const p=this.peers.get(INTERNAL_GATEWAY);if(p)this.disconnect(p);this.catalog.delete(INTERNAL_GATEWAY);throw e;}
  }
  register(id,transport){
   if(!this.enabled||!this.catalog.has(id)||this.catalog.get(id).kind==="provider"||this.peers.has(id))throw Error("Endpoint unavailable or already registered");
@@ -146,7 +155,8 @@ export class Registry{
   if(granted.some(c=>!p.declared.includes(c)))throw Error("Capability was not advertised");
   p.grants=granted;p.approved=true;clearTimeout(p.approvalTimer);
   if(client){p.expiresAt=this.clock()+CLIENT_LEASE_MS;p.leaseTimer=setTimeout(()=>this.disconnect(p),CLIENT_LEASE_MS);p.leaseTimer?.unref?.();}
-  this.broadcast();
+  // The approved integrated diagnostic grants only the paired built-in echo link; all other targets still require explicit links.
+  if(id===INTERNAL_GATEWAY){const echo=this.peers.get(GATEWAY_ECHO);if(echo)this.setLink(id,p.connection,GATEWAY_ECHO,echo.connection,true);else this.broadcast();}else this.broadcast();
  }
  reconcileExpired(){
   const now=this.clock();
@@ -160,7 +170,9 @@ export class Registry{
   this.peers.delete(peer.id);clearTimeout(peer.approvalTimer);clearTimeout(peer.leaseTimer);
   for(const [key,link] of this.links)if(link.from===peer.id||link.to===peer.id)this.links.delete(key);
   for(const p of [...this.pending.values()])if(p.source===peer.id||p.target===peer.id)this.finish(p,"disconnected",null);
-  try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider"||this.catalog.get(peer.id)?.internal)this.catalog.delete(peer.id);this.broadcast();
+  try{peer.close();}catch{}if(this.catalog.get(peer.id)?.kind==="provider"||this.catalog.get(peer.id)?.internal)this.catalog.delete(peer.id);
+  if(peer.id===INTERNAL_GATEWAY){const echo=this.peers.get(GATEWAY_ECHO);if(echo)this.disconnect(echo);}
+  this.broadcast();
  }
  finish(p,status,output){
   if(this.pending.get(p.route)!==p)return;

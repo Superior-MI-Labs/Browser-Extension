@@ -380,11 +380,16 @@ def run():
             expect(internal.locator("#send")).to_be_disabled()
             endpoint.get_by_role("button",name="Approve request-only client").click()
             expect(internal.locator("#status")).to_have_text("Approved · local echo only")
-            expect(internal.locator("#send")).to_be_disabled()
+            expect(internal.locator("#peer")).to_have_value("gateway-echo")
+            expect(internal.locator("#send")).to_be_enabled()
+            internal.locator("#message").fill("built-in echo")
+            internal.locator("#send").click()
+            expect(internal.locator("#result")).to_have_text("built-in echo")
             popup.locator("#link-from").select_option("internal-gateway")
             popup.locator("#link-to").select_option("ext-"+ea)
             popup.locator("#link-create").click()
             expect(internal.locator("#send")).to_be_enabled()
+            internal.locator("#peer").select_option("ext-"+ea)
             pa.evaluate("()=>{window.events=[]}")
             internal.locator("#message").fill("integrated echo")
             internal.locator("#send").click()
@@ -394,6 +399,7 @@ def run():
             expect(internal.locator("#result")).to_have_text("integrated echo")
             internal.close()
             expect(endpoint).to_have_count(0)
+            expect(popup.locator("#lab-endpoints .item").filter(has_text="Built-in gateway echo")).to_have_count(0)
             print("Integrated main-extension request-only gateway, approval, link, echo and close revocation PASS",flush=True)
             gid=workers["gateway-worker.js"]
             gp=page();gp.goto("chrome-extension://"+gid+"/gateway.html")
@@ -716,8 +722,24 @@ def qualify_identity_api():
             print("Relocated companion ID and actual Chromium identity redirect API PASS (test-only permission grant; no login)",flush=True)
         finally:ctx.close()
 
+def qualify_main_identity():
+    with TemporaryDirectory() as tmp,sync_playwright() as pw:
+        root=Path(tmp);extract(DIST/"superior-mi-extension.zip",root);ext=root/"extension"
+        path=ext/"manifest.json";manifest=json.loads(path.read_text());assert "key" not in manifest
+        manifest["optional_permissions"].remove("identity");manifest["permissions"].append("identity");path.write_text(json.dumps(manifest))
+        ctx=pw.chromium.launch_persistent_context(str(root/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
+        try:
+            worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker");eid=worker.url.split("/")[2]
+            page=ctx.new_page();page.goto("chrome-extension://"+eid+"/gateway.html")
+            expect(page.locator("#identity-status")).to_have_text("Browser callback verified. Login and pairing remain disabled.")
+            expect(page.locator("#callback")).to_have_value("https://"+eid+".chromiumapp.org/oauth/companion")
+            assert page.evaluate("()=>chrome.identity.getRedirectURL('oauth/companion')")=="https://"+eid+".chromiumapp.org/oauth/companion"
+            print("Main extension actual identity callback PASS (test-only pregrant, no login)",flush=True)
+        finally:ctx.close()
+
 if __name__=="__main__":
     run()
     qualify_chat()
     qualify_identity_api()
+    qualify_main_identity()
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Browser Extension",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "description": "Local-first modular browser workspace and interoperability foundation.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -33,6 +33,7 @@
     ]
   },
   "optional_permissions": [
-    "nativeMessaging"
+    "nativeMessaging",
+    "identity"
   ]
 }

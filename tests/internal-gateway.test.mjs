@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {Registry,INTERNAL_GATEWAY,adapterDescriptor} from "../extension/bridge.js";
+import {Registry,INTERNAL_GATEWAY,GATEWAY_ECHO,adapterDescriptor} from "../extension/bridge.js";
 test("internal client uses existing approval, link and revocation, cannot receive or expose arbitrary capability",()=>{
  const r=new Registry();r.setEnabled(true);const seen=[],calls=[],a=adapterDescriptor("a".repeat(32),"Example");
  r.setAdapters([a]);const target=r.register(a.id,{send:m=>calls.push(m),close(){}});
@@ -8,13 +8,15 @@ test("internal client uses existing approval, link and revocation, cannot receiv
  const p=r.registerInternalGateway({send:m=>seen.push(m),close(){}});
  assert.throws(()=>r.registerInternalGateway({send(){},close(){}}));assert.throws(()=>r.approve(p.id,p.connection,[]));
  r.receive(p,{version:1,type:"describe",capabilities:[]});r.approve(p.id,p.connection,[]);
+ const builtin=r.peers.get(GATEWAY_ECHO);assert.ok(r.canRoute(p,builtin));assert.deepEqual(r.routeCapabilities(target,builtin),[]);assert.deepEqual(r.routeCapabilities(builtin,target),[]);
+ r.receive(p,{version:1,type:"call",id:"builtin",target:GATEWAY_ECHO,capability:"echo",input:{text:"built-in"}});assert.equal(seen.find(m=>m.id==="builtin").output.text,"built-in");
  const request={version:1,type:"call",id:"test",target:a.id,capability:"echo",input:{text:"ok"}};
  assert.throws(()=>r.receive(p,request));r.setLink(p.id,p.connection,a.id,target.connection,true);
  assert.deepEqual(r.routeCapabilities(p,target),["echo"]);assert.deepEqual(r.routeCapabilities(target,p),[]);
  assert.throws(()=>r.receive(p,{...request,capability:"uppercase"}));r.receive(p,request);
  const invoke=calls.find(m=>m.type==="invoke");assert.ok(invoke);
  r.receive(target,{version:1,type:"resolve",route:invoke.route,output:{text:"ok"}});
- assert.equal(seen.find(m=>m.type==="result").output.text,"ok");
+ assert.equal(seen.find(m=>m.type==="result"&&m.id==="test").output.text,"ok");
  r.setAdapters([a]);assert.equal(r.peers.get(INTERNAL_GATEWAY),p);assert.equal(r.identify({id:"a".repeat(32),url:"chrome-extension://"+"a".repeat(32)+"/gateway.html"}),a.id);
- r.disconnect(p);assert.ok(!r.catalog.has(INTERNAL_GATEWAY));assert.equal(r.links.size,0);assert.throws(()=>r.receive(p,request));r.setEnabled(false);
+ r.disconnect(p);assert.ok(!r.catalog.has(INTERNAL_GATEWAY));assert.ok(!r.catalog.has(GATEWAY_ECHO));assert.equal(r.links.size,0);assert.throws(()=>r.receive(p,request));r.setEnabled(false);
 });

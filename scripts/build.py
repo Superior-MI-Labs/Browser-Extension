@@ -13,6 +13,7 @@ archive=dist/'superior-mi-extension.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     z.write(root/'website'/'sdk'/'client.js','extension/sdk/client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','extension/sdk/companion-session.js')
+    z.write(root/'website'/'sdk'/'oauth-preflight.js','extension/sdk/oauth-preflight.js')
     for p in sorted(ext.rglob('*')):
         if p.is_file(): z.write(p,Path('extension')/p.relative_to(ext))
 for role in ('A','B'):
@@ -28,7 +29,9 @@ for role in ('A','B'):
         z.write(ext/'style.css','style.css')
 source=root/'examples'/'gateway'
 with zipfile.ZipFile(dist/'sdk'/'gateway-companion.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for name in ('manifest.json','gateway-worker.js','gateway.html','gateway.js','oauth-preflight.js'): z.write(source/name,name)
+    for name in ('manifest.json','gateway-worker.js','gateway.html','gateway.js'): z.write(source/name,name)
+    z.writestr('oauth-preflight.js',(source/'oauth-preflight.js').read_text().replace('../../website/sdk/oauth-preflight.js','./oauth-core.js'))
+    z.write(root/'website'/'sdk'/'oauth-preflight.js','oauth-core.js')
     z.write(root/'website'/'sdk'/'client.js','client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','companion-session.js')
     z.write(ext/'style.css','style.css')
