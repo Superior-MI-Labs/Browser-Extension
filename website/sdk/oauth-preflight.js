@@ -90,7 +90,7 @@ export async function createPkceTransaction(config,expectedId){
     method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
     headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
     body:new URLSearchParams({grant_type:"authorization_code",client_id:proof.clientId,
-     code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier}),
+     code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier,resource:proof.resource}),
     signal:controller.signal
    });
    const result=await boundedJson(response,{url:proof.tokenEndpoint,limit:32768,signal:controller.signal,live:()=>now()<expires});

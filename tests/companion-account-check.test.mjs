@@ -11,7 +11,7 @@ function fixture({meta=metadata,reply=result,fetchOverride,now=Date.now,signal}=
   assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");assert.equal(options.referrerPolicy,"no-referrer");
   if(fetchOverride){const response=await fetchOverride(url,options);if(response)return response;}
   if(url===metadataUrl){assert.equal(options.headers.authorization,undefined);return Response.json(meta);}
-  if(url===issuer+"/oauth2/token"){assert.equal(options.headers.authorization,undefined);assert.equal(options.body.get("client_secret"),null);return Response.json({access_token:token,token_type:"bearer",expires_in:300,id_token:"discard-me"});}
+  if(url===issuer+"/oauth2/token"){assert.equal(options.body.get("resource"),resource);assert.equal(options.body.getAll("resource").length,1);assert.equal(options.headers.authorization,undefined);assert.equal(options.body.get("client_secret"),null);return Response.json({access_token:token,token_type:"bearer",expires_in:300,id_token:"discard-me"});}
   if(url===resource){assert.equal(options.headers.authorization,"Bearer "+token);return Response.json(reply);}
   throw Error("Unexpected URL");
  };
