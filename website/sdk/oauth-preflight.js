@@ -1,4 +1,5 @@
-// Local preflight only; trusted deployment configuration, no live login or token exchange.
+// Trusted public-client PKCE transaction and bounded exchange candidate.
+// Not wired to live login; account/device identity remains gateway-verified.
 export const CALLBACK_PATH="oauth/companion";
 export function redirectFor(id){if(typeof id!=="string"||!/^[a-p]{32}$/.test(id))throw Error("Invalid extension ID");return "https://"+id+".chromiumapp.org/"+CALLBACK_PATH;}
 const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -29,10 +30,10 @@ export async function createPkceTransaction(config,expectedId){
  let verifier=b64url(crypto.getRandomValues(new Uint8Array(32))),state=b64url(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
  const expires=now()+300000;
- let pending=true;
+ let pending=true,activeExchange=null;
  const auth=new URL(authorizationEndpoint);
  auth.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:redirect,resource,scope,state,code_challenge:challenge,code_challenge_method:"S256"}).toString();
- function close(){pending=false;verifier=null;state=null;}
+ function close(){pending=false;verifier=null;state=null;activeExchange?.abort();}
  function consume(callback){
   if(!pending)throw Error("Transaction closed");
   try{
@@ -47,5 +48,55 @@ export async function createPkceTransaction(config,expectedId){
    return {code,verifier,redirect,clientId,resource,tokenEndpoint};
   }finally{close();}
  }
- return Object.freeze({authorizationUrl:auth.href,consume,close});
+ // Exchange is single-use because the existing callback consumer burns the
+ // transaction before any network request. The server, not this helper,
+ // validates the access token's signature, audience, claims and active consent.
+ async function exchange(callback,{fetchImpl=fetch,signal}={}){
+  const proof=consume(callback);
+  const controller=new AbortController(),abort=()=>controller.abort();
+  activeExchange=controller;
+  const timeout=setTimeout(abort,Math.max(0,Math.min(10000,expires-now())));
+  try{
+   signal?.addEventListener("abort",abort,{once:true});
+   if(signal?.aborted||now()>=expires)abort();
+   if(controller.signal.aborted)throw Error("Cancelled");
+   const response=await fetchImpl(proof.tokenEndpoint,{
+    method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
+    headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
+    body:new URLSearchParams({grant_type:"authorization_code",client_id:proof.clientId,
+     code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier}),
+    signal:controller.signal
+   });
+   if(controller.signal.aborted||now()>=expires||!response.ok||response.redirected||
+     (response.url&&response.url!==proof.tokenEndpoint)||
+     response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json"||!response.body)throw Error("Invalid response");
+   const limit=32768,declared=response.headers.get("content-length");
+   if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))throw Error("Response too large");
+   const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+   let bytes=0,body="";
+   try{
+    while(true){
+     const {done,value}=await reader.read();
+     if(controller.signal.aborted||now()>=expires)throw Error("Cancelled");
+     if(done)break;
+     bytes+=value.byteLength;if(bytes>limit)throw Error("Response too large");
+     body+=decoder.decode(value,{stream:true});
+    }
+    body+=decoder.decode();
+   }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
+   const result=JSON.parse(body);
+   if(!result||typeof result!=="object"||Array.isArray(result)||
+      typeof result.access_token!=="string"||result.access_token.length>16400||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(result.access_token)||
+      typeof result.token_type!=="string"||result.token_type.toLowerCase()!=="bearer"||
+      !Number.isInteger(result.expires_in)||result.expires_in<1||result.expires_in>900||
+      (Object.hasOwn(result,"scope")&&(typeof result.scope!=="string"||result.scope.split(" ").sort().join(" ")!==scope.split(" ").sort().join(" "))))throw Error("Invalid token response");
+   if(controller.signal.aborted||now()>=expires)throw Error("Cancelled");
+   // Return only an unverified access credential, never ID/refresh tokens.
+   // No persistence, token logging, account identity or local grant.
+   return Object.freeze({accessToken:result.access_token,expiresAt:now()+result.expires_in*1000});
+  }catch{throw Error("Companion token exchange failed");}
+  finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);activeExchange=null;controller.abort();}
+ }
+ return Object.freeze({authorizationUrl:auth.href,consume,exchange,close});
 }
