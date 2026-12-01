@@ -24,6 +24,28 @@ export function validatePublicClient({issuer,authorizationEndpoint,tokenEndpoint
  if(!scopes.includes("openid")||scopes.includes("offline_access")||new Set(scopes).size!==scopes.length)throw Error("Invalid companion scopes");
  return Object.freeze({issuer,authorizationEndpoint:auth.href,tokenEndpoint:token.href,clientId,resource:res.href,scope,redirect});
 }
+// All OAuth JSON responses share one bounded, non-redirecting read boundary.
+async function boundedJson(response,{url,limit,signal,live=()=>true}){
+ const check=()=>{if(signal?.aborted||!live())throw Error("Cancelled")};
+ check();
+ if(!response.ok||response.redirected||(response.url&&response.url!==url)||
+  response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json"||!response.body)throw Error("Invalid response");
+ const declared=response.headers.get("content-length");
+ if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))throw Error("Response too large");
+ const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+ let bytes=0,body="";
+ try{
+  while(true){
+   const {done,value}=await reader.read();check();
+   if(done)break;
+   bytes+=value.byteLength;if(bytes>limit)throw Error("Response too large");
+   body+=decoder.decode(value,{stream:true});
+  }
+  body+=decoder.decode();
+ }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
+ check();return JSON.parse(body);
+}
+
 export async function createPkceTransaction(config,expectedId){
  const {issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect}=validatePublicClient(config,expectedId);
  const now=config.now??Date.now;
@@ -68,24 +90,7 @@ export async function createPkceTransaction(config,expectedId){
      code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier}),
     signal:controller.signal
    });
-   if(controller.signal.aborted||now()>=expires||!response.ok||response.redirected||
-     (response.url&&response.url!==proof.tokenEndpoint)||
-     response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json"||!response.body)throw Error("Invalid response");
-   const limit=32768,declared=response.headers.get("content-length");
-   if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))throw Error("Response too large");
-   const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
-   let bytes=0,body="";
-   try{
-    while(true){
-     const {done,value}=await reader.read();
-     if(controller.signal.aborted||now()>=expires)throw Error("Cancelled");
-     if(done)break;
-     bytes+=value.byteLength;if(bytes>limit)throw Error("Response too large");
-     body+=decoder.decode(value,{stream:true});
-    }
-    body+=decoder.decode();
-   }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
-   const result=JSON.parse(body);
+   const result=await boundedJson(response,{url:proof.tokenEndpoint,limit:32768,signal:controller.signal,live:()=>now()<expires});
    if(!result||typeof result!=="object"||Array.isArray(result)||Object.hasOwn(result,"error")||
       typeof result.access_token!=="string"||result.access_token.length>16400||
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(result.access_token)||
@@ -100,4 +105,58 @@ export async function createPkceTransaction(config,expectedId){
   finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);activeExchange=null;controller.abort();}
  }
  return Object.freeze({authorizationUrl:auth.href,consume,exchange,close});
+}
+
+export const STAGING_GATEWAY="https://openai-plugin.onrender.com";
+const resource=STAGING_GATEWAY+"/companion",metadataUrl=STAGING_GATEWAY+"/.well-known/oauth-protected-resource/companion";
+const exactList=(value,expected)=>Array.isArray(value)&&value.length===1&&value[0]===expected;
+const exactFields=(value,fields)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length===fields.length&&fields.every(k=>Object.hasOwn(value,k));
+async function readGatewayJson(url,{fetchImpl,signal,token,now=Date.now,expiresAt=Infinity}){
+ const timeout=AbortSignal.timeout(10000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
+ if(combined.aborted||now()>=expiresAt)throw Error("Cancelled");
+ const response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});
+ return boundedJson(response,{url,limit:8192,signal:combined,live:()=>now()<expiresAt});
+}
+// Trusted built-in UI only: fixed HTTPS resource, no arbitrary endpoints from
+// user/model content. The UI must separately obtain optional host access to
+// the gateway and exact issuer before calling prepare/run respectively.
+export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,signal,now=Date.now}={}){
+ try{
+  const redirect=redirectFor(expectedId);
+  const metadata=await readGatewayJson(metadataUrl,{fetchImpl,signal});
+  if(!exactFields(metadata,["resource","authorization_servers","scopes_supported","bearer_methods_supported","smi_companion"])||
+   metadata.resource!==resource||!Array.isArray(metadata.authorization_servers)||metadata.authorization_servers.length!==1||
+   !exactList(metadata.scopes_supported,"openid")||!exactList(metadata.bearer_methods_supported,"header")||
+   !exactFields(metadata.smi_companion,["version","client_id","redirect_uri"])||
+   metadata.smi_companion.version!==1||metadata.smi_companion.redirect_uri!==redirect||
+   typeof metadata.smi_companion.client_id!=="string"||!/^client_[A-Za-z0-9]{1,128}$/.test(metadata.smi_companion.client_id))throw Error("Invalid metadata");
+  const issuer=metadata.authorization_servers[0];
+  const config=validatePublicClient({issuer,authorizationEndpoint:issuer+"/oauth2/authorize",tokenEndpoint:issuer+"/oauth2/token",clientId:metadata.smi_companion.client_id,resource,scope:"openid",redirect},expectedId);
+  let used=false;
+  async function run({launch,signal:runSignal}={}){
+   if(used||typeof launch!=="function")throw Error("Account check unavailable");
+   used=true;
+   const controller=new AbortController();
+   const combined=AbortSignal.any([controller.signal,...[signal,runSignal].filter(Boolean)]);
+   let tx;
+   const stop=()=>tx?.close();
+   combined.addEventListener("abort",stop,{once:true});
+   try{
+    if(combined.aborted)throw Error("Cancelled");
+    tx=await createPkceTransaction({...config,now},expectedId);
+    if(combined.aborted)throw Error("Cancelled");
+    const callback=await launch(tx.authorizationUrl);
+    if(combined.aborted)throw Error("Cancelled");
+    const credential=await tx.exchange(callback,{fetchImpl,signal:combined});
+    if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
+    const result=await readGatewayJson(resource,{fetchImpl,signal:combined,token:credential.accessToken,now,expiresAt:credential.expiresAt});
+    if(!exactFields(result,["status","authenticated","deviceEnrolled","browserBridge"])||result.status!=="ok"||result.authenticated!==true||result.deviceEnrolled!==false||result.browserBridge!=="not-connected")throw Error("Invalid diagnostic");
+    if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
+    return Object.freeze({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
+   }catch{throw Error("Companion account check failed")}
+   finally{combined.removeEventListener("abort",stop);tx?.close();controller.abort();}
+  }
+  // No credential, account identifiers or grants are retained or returned.
+  return Object.freeze({issuer:config.issuer,clientId:config.clientId,redirect:config.redirect,run});
+ }catch{throw Error("Companion configuration unavailable")}
 }
