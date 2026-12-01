@@ -85,7 +85,7 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);
    $("account-status").textContent="Checking staging configuration (free hosting may need to wake up)…";
    const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
-   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Staging configuration mismatch");
+   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Object.assign(Error("Staging configuration mismatch"),{code:"metadata_mismatch"});
    $("account-status").textContent="Complete sign-in in the provider window…";
    const result=await check.run({signal:controller.signal,launch:async url=>{
     if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
