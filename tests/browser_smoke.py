@@ -814,7 +814,7 @@ def qualify_main_identity():
               };
               chrome.identity.launchWebAuthFlow=async({url,interactive})=>{
                const u=new URL(url);f.launches++;
-               if(!interactive||u.origin!==issuer||u.pathname!=="/oauth2/authorize"||u.searchParams.get("resource")!==resource||u.searchParams.get("redirect_uri")!==redirect||u.searchParams.get("code_challenge_method")!=="S256")throw Error("invalid launch");
+               if(!interactive||u.origin!==issuer||u.pathname!=="/oauth2/authorize"||u.searchParams.get("resource")!==resource||u.searchParams.get("redirect_uri")!==redirect||u.searchParams.get("code_challenge_method")!=="S256"||!u.searchParams.get("nonce"))throw Error("invalid launch");
                const callback=redirect+"?code=fixture&state="+u.searchParams.get("state");
                if(f.hold)return new Promise(resolve=>{f.finish=()=>resolve(callback)});
                return callback;
@@ -840,7 +840,7 @@ def qualify_main_identity():
             expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
             page.evaluate("()=>{accountFixture.hold=false;accountFixture.wrongIssuer=true}")
             page.locator("#account-check").click()
-            expect(page.locator("#account-status")).to_contain_text("Account check failed")
+            expect(page.locator("#account-status")).to_contain_text("[metadata_mismatch]")
             assert page.evaluate("()=>accountFixture.launches")==2
             assert page.evaluate("()=>accountFixture.requests.length")==5
             print("Main extension actual identity callback and account UI PASS (test-only pregrants and synthetic provider, no live login)",flush=True)

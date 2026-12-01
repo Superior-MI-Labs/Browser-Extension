@@ -75,3 +75,11 @@ test("expired transaction rejects late response; no credential escapes",async()=
  let now=1000;const t=await createPkceTransaction({...config,now:()=>now},id);
  await assert.rejects(t.exchange(callback(t),{fetchImpl:async()=>{now+=300000;return Response.json(result)}}),/Companion token exchange failed/);
 });
+
+test("authorization includes a fresh independent OIDC nonce",async()=>{
+ const a=await createPkceTransaction(config,id),b=await createPkceTransaction(config,id);
+ const x=new URL(a.authorizationUrl).searchParams,y=new URL(b.authorizationUrl).searchParams;
+ assert.match(x.get("nonce"),/^[A-Za-z0-9_-]{43}$/);
+ assert.notEqual(x.get("nonce"),x.get("state"));assert.notEqual(x.get("nonce"),y.get("nonce"));
+ a.close();b.close();
+});

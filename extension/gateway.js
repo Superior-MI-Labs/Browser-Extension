@@ -83,9 +83,9 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    if(!stillGranted){$("account-status").textContent="Account permissions not granted.";return;}
    if(controller.signal.aborted)return;
    verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);
-   $("account-status").textContent="Checking staging configuration…";
+   $("account-status").textContent="Checking staging configuration (free hosting may need to wake up)…";
    const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
-   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Staging configuration mismatch");
+   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Object.assign(Error("Staging configuration mismatch"),{code:"metadata_mismatch"});
    $("account-status").textContent="Complete sign-in in the provider window…";
    const result=await check.run({signal:controller.signal,launch:async url=>{
     if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
@@ -96,8 +96,12 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    if(controller.signal.aborted)return;
    if(!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted||result.authenticated!==true)throw Error("Permission removed");
    $("account-status").textContent="Account authentication passed. Device not enrolled; remote access disabled.";
-  }catch{
-   if(!controller.signal.aborted)$("account-status").textContent="Account check failed or staging unavailable. Verify the registered callback, permissions and account, then retry manually.";
+  }catch(error){
+   if(!controller.signal.aborted){
+    const messages={metadata_unavailable:"Gateway configuration unavailable. Check network access and retry after the staging server wakes up.",metadata_mismatch:"Gateway configuration does not match this installed extension. Verify the callback.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider sign-in callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected the account credential or could not verify it."};
+    const stage=Object.hasOwn(messages,error?.code)?error.code:"local_setup_failed";
+    $("account-status").textContent=(messages[stage]??"Local identity or permission check failed.")+" ["+stage+"]";
+   }
   }finally{if(accountJob===controller){accountJob=null;accountBusy(false);}}
  });
  $("account-cancel").addEventListener("click",()=>cancelAccount("Account check cancelled. Close any remaining provider sign-in window."));
