@@ -41,6 +41,7 @@ test("provider failures, malformed and oversized response, wrong token type or s
   ()=>new Response("not JSON"),
   ()=>new Response("{",{headers:{"content-type":"application/json"}}),
   ()=>Response.json({...result,token_type:"DPoP"}),
+  ()=>Response.json({...result,error:"invalid_grant"}),
   ()=>Response.json({...result,access_token:"not-a-jwt"}),
   ()=>Response.json({...result,expires_in:901}),
   ()=>Response.json({...result,scope:"openid offline_access"}),
