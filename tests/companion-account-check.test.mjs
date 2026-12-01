@@ -68,3 +68,18 @@ test("late successful diagnostic after cancellation is discarded",async()=>{
  const check=await f.prepare();
  await assert.rejects(check.run({signal:controller.signal,launch:f.launch}),/Companion account check failed/);
 });
+
+test("failure stage codes are bounded and contain no provider details",async()=>{
+ const offline=fixture({fetchOverride:async()=>{throw Error("private network detail")}});
+ await assert.rejects(offline.prepare(),{message:"Companion configuration unavailable",code:"metadata_unavailable"});
+ const wrong=fixture({meta:{...metadata,resource:"https://wrong.example.test/companion"}});
+ await assert.rejects(wrong.prepare(),{code:"metadata_mismatch"});
+ const f=fixture(),check=await f.prepare();
+ await assert.rejects(check.run({launch:async()=>{throw Error("private provider detail")}}),{message:"Companion account check failed",code:"provider_launch_failed"});
+ const g=fixture(),bad=await g.prepare();
+ await assert.rejects(bad.run({launch:async()=>redirect+"?code=fixture&state=wrong"}),{code:"callback_rejected"});
+ const h=fixture({fetchOverride:async url=>url===issuer+"/oauth2/token"?Response.json({error:"private provider detail"},{status:400}):null}),exchange=await h.prepare();
+ await assert.rejects(exchange.run({launch:h.launch}),{code:"token_exchange_failed"});
+ const i=fixture({reply:{...result,authenticated:false}}),gateway=await i.prepare();
+ await assert.rejects(gateway.run({launch:i.launch}),{code:"gateway_verification_failed"});
+});
