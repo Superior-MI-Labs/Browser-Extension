@@ -772,15 +772,78 @@ def qualify_main_identity():
     with TemporaryDirectory() as tmp,sync_playwright() as pw:
         root=Path(tmp);extract(DIST/"superior-mi-extension.zip",root);ext=root/"extension"
         path=ext/"manifest.json";manifest=json.loads(path.read_text());assert "key" not in manifest
-        manifest["optional_permissions"].remove("identity");manifest["permissions"].append("identity");path.write_text(json.dumps(manifest))
+        hosts=["https://openai-plugin.onrender.com/*","https://organic-school-43-staging.authkit.app/*"]
+        assert "host_permissions" not in manifest
+        assert set(manifest["optional_host_permissions"])==set(["https://superior-mi-labs.github.io/*","http://127.0.0.1/*"]+hosts)
+        # Test-only pregrants; real users must approve optional permissions.
+        manifest["optional_permissions"].remove("identity");manifest["permissions"].append("identity")
+        for host in hosts:manifest["optional_host_permissions"].remove(host)
+        manifest["host_permissions"]=hosts;path.write_text(json.dumps(manifest))
         ctx=pw.chromium.launch_persistent_context(str(root/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
         try:
             worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker");eid=worker.url.split("/")[2]
             page=ctx.new_page();page.goto("chrome-extension://"+eid+"/gateway.html")
-            expect(page.locator("#identity-status")).to_have_text("Browser callback verified. Login and pairing remain disabled.")
+            expect(page.locator("#identity-status")).to_have_text("Browser callback verified. Device pairing remains disabled.")
             expect(page.locator("#callback")).to_have_value("https://"+eid+".chromiumapp.org/oauth/companion")
             assert page.evaluate("()=>chrome.identity.getRedirectURL('oauth/companion')")=="https://"+eid+".chromiumapp.org/oauth/companion"
-            print("Main extension actual identity callback PASS (test-only pregrant, no login)",flush=True)
+            expect(page.locator("#account-status")).to_have_text("Not checked.")
+            # Synthetic provider/gateway only; exercise the real built page,
+            # Chromium permissions API, callback API, DOM and SDK composition.
+            page.evaluate("""()=>{
+              const base="https://openai-plugin.onrender.com",issuer="https://organic-school-43-staging.authkit.app";
+              const resource=base+"/companion",metadata=base+"/.well-known/oauth-protected-resource/companion";
+              const redirect=chrome.identity.getRedirectURL("oauth/companion"),token="fixture.header.signature";
+              window.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false};
+              const f=window.accountFixture;
+              window.fetch=async(url,o)=>{
+               f.requests.push(url);
+               if(o.credentials!=="omit"||o.redirect!=="error")throw Error("invalid network options");
+               if(url===metadata){
+                if(o.headers.authorization!==undefined)throw Error("unexpected credential");
+                return Response.json({resource,authorization_servers:[f.wrongIssuer?"https://other.example.test":issuer],scopes_supported:["openid"],bearer_methods_supported:["header"],smi_companion:{version:1,client_id:"client_fixture",redirect_uri:redirect}});
+               }
+               if(url===issuer+"/oauth2/token"){
+                if(o.body.get("client_secret")!==null||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
+                return Response.json({access_token:token,token_type:"bearer",expires_in:300,refresh_token:"discard-me"});
+               }
+               if(url===resource){
+                if(o.headers.authorization!=="Bearer "+token)throw Error("missing credential");
+                return Response.json({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
+               }
+               throw Error("unexpected endpoint");
+              };
+              chrome.identity.launchWebAuthFlow=async({url,interactive})=>{
+               const u=new URL(url);f.launches++;
+               if(!interactive||u.origin!==issuer||u.pathname!=="/oauth2/authorize"||u.searchParams.get("resource")!==resource||u.searchParams.get("redirect_uri")!==redirect||u.searchParams.get("code_challenge_method")!=="S256")throw Error("invalid launch");
+               const callback=redirect+"?code=fixture&state="+u.searchParams.get("state");
+               if(f.hold)return new Promise(resolve=>{f.finish=()=>resolve(callback)});
+               return callback;
+              };
+            }""")
+            assert page.evaluate("()=>accountFixture.requests.length")==0
+            page.locator("#account-check").click()
+            expect(page.locator("#account-status")).to_have_text("Account authentication passed. Device not enrolled; remote access disabled.")
+            assert page.evaluate("()=>accountFixture.requests.length")==3
+            assert page.evaluate("()=>accountFixture.launches")==1
+            assert "fixture.header.signature" not in page.locator("body").inner_text()
+            assert page.evaluate("async()=>!JSON.stringify(await chrome.storage.local.get(null)).includes('fixture.header.signature')")
+            expect(page.locator("#status")).to_have_text("Disconnected")
+            page.evaluate("()=>{accountFixture.hold=true}")
+            page.locator("#account-check").click()
+            expect(page.locator("#account-status")).to_have_text("Complete sign-in in the provider window…")
+            page.wait_for_function("()=>typeof accountFixture.finish==='function'")
+            page.locator("#account-cancel").click()
+            expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
+            page.evaluate("()=>accountFixture.finish()")
+            expect(page.locator("#account-check")).to_be_enabled()
+            assert page.evaluate("()=>accountFixture.requests.length")==4
+            expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
+            page.evaluate("()=>{accountFixture.hold=false;accountFixture.wrongIssuer=true}")
+            page.locator("#account-check").click()
+            expect(page.locator("#account-status")).to_contain_text("Account check failed")
+            assert page.evaluate("()=>accountFixture.launches")==2
+            assert page.evaluate("()=>accountFixture.requests.length")==5
+            print("Main extension actual identity callback and account UI PASS (test-only pregrants and synthetic provider, no live login)",flush=True)
         finally:ctx.close()
 
 if __name__=="__main__":
