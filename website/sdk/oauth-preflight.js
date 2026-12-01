@@ -60,6 +60,7 @@ export async function createPkceTransaction(config,expectedId){
    signal?.addEventListener("abort",abort,{once:true});
    if(signal?.aborted||now()>=expires)abort();
    if(controller.signal.aborted)throw Error("Cancelled");
+   const issuedNoLaterThan=now();
    const response=await fetchImpl(proof.tokenEndpoint,{
     method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
     headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
@@ -94,7 +95,7 @@ export async function createPkceTransaction(config,expectedId){
    if(controller.signal.aborted||now()>=expires)throw Error("Cancelled");
    // Return only an unverified access credential, never ID/refresh tokens.
    // No persistence, token logging, account identity or local grant.
-   return Object.freeze({accessToken:result.access_token,expiresAt:now()+result.expires_in*1000});
+   return Object.freeze({accessToken:result.access_token,expiresAt:issuedNoLaterThan+result.expires_in*1000});
   }catch{throw Error("Companion token exchange failed");}
   finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);activeExchange=null;controller.abort();}
  }
