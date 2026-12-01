@@ -1,3 +1,4 @@
+import {ACCOUNT_CHECK_KEY,readAccountSummary} from "./account-status.js";
 import {atlasGraph,arrowSegment,endpointRelationships} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
@@ -9,7 +10,7 @@ import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,S
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
-const popup=installed&&document.documentElement.dataset.surface==="popup";
+const popup=false;
 let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
 const version=installed?chrome.runtime.getManifest().version:null;
@@ -174,24 +175,6 @@ $("diagnostic-copy").addEventListener("click",async()=>{
  try{await navigator.clipboard.writeText($("diagnostic-result").textContent);$("diagnostic-status").textContent="Copied metadata summary.";}
  catch{$("diagnostic-status").textContent="Clipboard unavailable. Select and copy the summary manually.";}
 });
-let inspectionSeq=0;
-function clearInspection(){
- inspectionSeq++;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent=popup?"No inspection yet.":"Open the installed toolbar on a web page.";$("browser-clear").disabled=true;
- $("browser-details").disabled=!popup;$("browser-selection").disabled=!popup;
-}
-async function inspectPage(mode){
- clearInspection();const seq=inspectionSeq;$("browser-details").disabled=true;$("browser-selection").disabled=true;$("browser-clear").disabled=false;$("browser-status").textContent="Inspecting active page…";
- try{
-  const result=await chrome.runtime.sendMessage({type:"browser.inspect",mode});if(seq!==inspectionSeq)return;if(result.error)throw Error(result.error);
-  const p=result.page;$("browser-title").textContent=p.title||"(Untitled)";$("browser-origin").textContent=p.origin;$("browser-text").value=p.selection;$("browser-truncated").textContent=p.truncated?"Selection limited to 4000 characters.":"";$("browser-result").hidden=false;
-  $("browser-status").textContent=mode==="selection"&&!p.selection?"No non-editable selection found.":"Inspection complete.";
- }catch(e){if(seq===inspectionSeq)$("browser-status").textContent=e.message;}
- finally{if(seq===inspectionSeq){$("browser-details").disabled=!popup;$("browser-selection").disabled=!popup;}}
-}
-$("browser-details").addEventListener("click",()=>inspectPage("details"));
-$("browser-selection").addEventListener("click",()=>inspectPage("selection"));
-$("browser-clear").addEventListener("click",clearInspection);
-clearInspection();
 for(const service of CHAT_SERVICES){const option=el("option",service.name);option.value=service.id;$("handoff-service").append(option);}
 function renderHandoff(){
  const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;
@@ -430,6 +413,10 @@ for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click"
 $("send").addEventListener("click",()=>safe(async()=>{const result=await echoRequest($("echo").value);$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=!popup;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
+if(installed){
+ const accountReceipt=async()=>{$("account-receipt").textContent="No active account session. "+await readAccountSummary();};
+ accountReceipt().catch(()=>{});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c[ACCOUNT_CHECK_KEY])accountReceipt().catch(()=>{});});
+}
 $("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
 $("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
 let updateRequest=0;
