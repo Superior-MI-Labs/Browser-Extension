@@ -122,6 +122,15 @@ async function readGatewayJson(url,{fetchImpl,signal,token,now=Date.now,expiresA
  const response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});
  return boundedJson(response,{url,limit:8192,signal:combined,live:()=>now()<expiresAt});
 }
+// Reuse the exact gateway verification for live account-session rechecks.
+export async function verifyCompanionCredential(credential,{fetchImpl=fetch,signal,now=Date.now}={}){
+ if(!credential||typeof credential.accessToken!=="string"||credential.accessToken.length>16400||
+ !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(credential.accessToken)||
+ !Number.isSafeInteger(credential.expiresAt)||now()>=credential.expiresAt)throw Error("Invalid companion credential");
+ const result=await readGatewayJson(resource,{fetchImpl,signal,token:credential.accessToken,now,expiresAt:credential.expiresAt});
+ if(!exactFields(result,["status","authenticated","deviceEnrolled","browserBridge"])||result.status!=="ok"||result.authenticated!==true||result.deviceEnrolled!==false||result.browserBridge!=="not-connected"||signal?.aborted||now()>=credential.expiresAt)throw Error("Invalid diagnostic");
+ return Object.freeze({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
+}
 // Trusted built-in UI only: fixed HTTPS resource, no arbitrary endpoints from
 // user/model content. The UI must separately obtain optional host access to
 // the gateway and exact issuer before calling prepare/run respectively.
@@ -140,7 +149,7 @@ export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,s
   const issuer=metadata.authorization_servers[0];
   const config=validatePublicClient({issuer,authorizationEndpoint:issuer+"/oauth2/authorize",tokenEndpoint:issuer+"/oauth2/token",clientId:metadata.smi_companion.client_id,resource,scope:"openid",redirect},expectedId);
   let used=false;
-  async function run({launch,signal:runSignal}={}){
+  async function run({launch,signal:runSignal,onVerified}={}){
    if(used||typeof launch!=="function")throw Error("Account check unavailable");
    used=true;
    const controller=new AbortController();
@@ -158,10 +167,12 @@ export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,s
     const credential=await tx.exchange(callback,{fetchImpl,signal:combined});
     stage="gateway_verification_failed";
     if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
-    const result=await readGatewayJson(resource,{fetchImpl,signal:combined,token:credential.accessToken,now,expiresAt:credential.expiresAt});
-    if(!exactFields(result,["status","authenticated","deviceEnrolled","browserBridge"])||result.status!=="ok"||result.authenticated!==true||result.deviceEnrolled!==false||result.browserBridge!=="not-connected")throw Error("Invalid diagnostic");
+    const result=await verifyCompanionCredential(credential,{fetchImpl,signal:combined,now});
     if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
-    return Object.freeze({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
+    // Optional trusted owner callback runs only after the exact gateway verifies.
+    // Default diagnostic API still returns no credentials.
+    if(onVerified!==undefined){if(typeof onVerified!=="function")throw Error("Invalid session owner");onVerified(credential);}
+    return result;
    }catch(e){throw stagedError("Companion account check failed",e?.code==="token_exchange_failed"?"token_exchange_failed":stage)}
    finally{combined.removeEventListener("abort",stop);tx?.close();controller.abort();}
   }
