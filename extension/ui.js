@@ -10,7 +10,6 @@ import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,S
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
-const popup=false;
 let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
 const version=installed?chrome.runtime.getManifest().version:null;
@@ -22,11 +21,11 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));if(popup)window.scrollTo(0,0);}
+function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
- $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?popup:m.id==="developer"||m.id==="workspaces"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
+ $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?installed:m.id==="developer"||m.id==="workspaces"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
  $("launcher").replaceChildren();
@@ -38,7 +37,7 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?(popup?"Ready on active page":"Use toolbar popup"):m.id==="developer"?"Command center ready":m.id==="workspaces"?"Local launch sets":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?"Use toolbar popup":m.id==="developer"?"Command center ready":m.id==="workspaces"?"Local launch sets":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderWorkspaces();
  renderShield();
@@ -412,13 +411,13 @@ for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("clic
 for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go));
 $("send").addEventListener("click",()=>safe(async()=>{const result=await echoRequest($("echo").value);$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
-$("back-top").hidden=!popup;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
+$("back-top").hidden=true;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
 if(installed){
  const accountReceipt=async()=>{$("account-receipt").textContent="No active account session. "+await readAccountSummary();};
  accountReceipt().catch(()=>{});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c[ACCOUNT_CHECK_KEY])accountReceipt().catch(()=>{});});
 }
 $("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
-$("open-workspace").hidden=!popup;$("open-workspace").addEventListener("click",()=>safe(async()=>{await chrome.tabs.create({url:chrome.runtime.getURL("index.html")+"#"+currentView});window.close();}));
+$("open-workspace").hidden=true;
 let updateRequest=0;
 function renderUpdate(u){
  $("automatic-setting").hidden=false;
