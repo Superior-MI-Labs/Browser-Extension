@@ -21,6 +21,8 @@ jobs:
           node --check extension/gateway.js
           node --check extension/popup.js
           node --check extension/account-status.js
+          node --check extension/account-session.js
+          node --check extension/account-service.js
           node --check website/sdk/companion-session.js
           node --check website/sdk/oauth-preflight.js
           node --check extension/browser-tools.js
