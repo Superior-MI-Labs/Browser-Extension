@@ -24,7 +24,7 @@ test("one-use public token exchange submits exact PKCE fields, never a secret or
  }});
  assert.equal(calls,1);assert.deepEqual(Object.keys(output).sort(),["accessToken","expiresAt"]);
  assert.equal(output.accessToken,result.access_token);assert.ok(output.expiresAt>Date.now());assert.ok(Object.isFrozen(output));
- await assert.rejects(t.exchange(callback(t),{fetchImpl:async()=>{calls++;return Response.json(result)}});assert.equal(calls,1);
+ await assert.rejects(t.exchange(callback(t),{fetchImpl:async()=>{calls++;return Response.json(result)}}));assert.equal(calls,1);
 });
 test("bad callback and already-cancelled exchange do not send code or verifier",async()=>{
  let calls=0;const fetchImpl=async()=>{calls++;return Response.json(result)};
