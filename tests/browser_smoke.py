@@ -481,7 +481,7 @@ def run():
             graph_box=popup.locator("#graph").bounding_box()
             assert graph_box
             wheel_y=max(100,min(520,graph_box["y"]+graph_box["height"]/2))
-            popup.mouse.move(200,wheel_y)
+            popup.mouse.move(max(1,min(998,graph_box["x"]+graph_box["width"]/2)),wheel_y)
             for _ in range(12):
                 popup.mouse.wheel(0,1000)
                 popup.wait_for_timeout(40)
@@ -796,7 +796,7 @@ def qualify_main_identity():
                 return Response.json({resource,authorization_servers:[f.wrongIssuer?"https://other.example.test":issuer],scopes_supported:["openid"],bearer_methods_supported:["header"],smi_companion:{version:1,client_id:"client_fixture",redirect_uri:redirect}});
                }
                if(url===issuer+"/oauth2/token"){
-                if(o.body.get("client_secret")!==null||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
+                if(o.body.get("client_secret")!==null||o.body.get("resource")!==resource||o.body.getAll("resource").length!==1||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
                 return Response.json({access_token:token,token_type:"bearer",expires_in:300,refresh_token:"discard-me"});
                }
                if(url===resource){
