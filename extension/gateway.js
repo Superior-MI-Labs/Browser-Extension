@@ -65,7 +65,7 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  const STAGING_ISSUER="https://organic-school-43-staging.authkit.app";
  const accountHosts={origins:[STAGING_GATEWAY+"/*",STAGING_ISSUER+"/*"]};
  const accountPermissions={permissions:["identity"],...accountHosts};
- let accountJob=false,seq=0,expiryTimer;
+ let accountJob=false,seq=0,actionEpoch=0,expiryTimer;
  const messages={identity_unavailable:"Browser identity API is unavailable.",callback_mismatch:"Browser callback mismatch.",metadata_unavailable:"Gateway configuration unavailable.",metadata_mismatch:"Gateway configuration mismatch.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected or could not verify the credential.",local_setup_failed:"Local identity or permission check failed.",busy:"An account operation is already running.",cancelled:"Account check cancelled. Close any remaining provider sign-in window."};
  function renderAccount(a){
   clearTimeout(expiryTimer);
@@ -81,24 +81,27 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  async function refreshAccount(){const n=++seq,a=await readAccountState();if(n===seq)renderAccount(a);}
  async function command(type){const out=await chrome.runtime.sendMessage({type});if(!out||out.error)throw Error("Account service unavailable");return out;}
  async function perform(type){
-  if(accountJob)return;accountJob=true;
+  if(accountJob)return;accountJob=true;const attempt=++actionEpoch;
+  $("account-check").disabled=true;$("account-recheck").disabled=true;$("account-cancel").disabled=false;
   $("account-status").textContent=type==="account.signIn"?"Requesting account permissions…":"Verifying account…";
   try{
    if(type==="account.signIn"){
     const granted=await chrome.permissions.request(accountPermissions);
+    if(attempt!==actionEpoch)return;
     if(!granted){$("account-status").textContent="Account permissions not granted.";return;}
     $("account-status").textContent="Checking gateway; complete sign-in in the provider window…";
    }
    const out=await command(type);
+   if(attempt!==actionEpoch)return;
    $("account-status").textContent=out.errorCode?(messages[out.errorCode]??messages.local_setup_failed)+" ["+out.errorCode+"]":out.account.status==="signed-in"?"Account authentication passed. Device not enrolled; remote access disabled.":"No active account session.";
-  }catch{$("account-status").textContent="Account service unavailable.";}
+  }catch{if(attempt===actionEpoch)$("account-status").textContent="Account service unavailable.";}
   finally{accountJob=false;await refreshAccount().catch(()=>{});}
  }
  $("account-check").addEventListener("click",()=>perform("account.signIn"));
  $("account-recheck").addEventListener("click",()=>perform("account.recheck"));
- $("account-cancel").addEventListener("click",async()=>{try{await command("account.cancel");$("account-status").textContent=messages.cancelled;await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
- $("account-sign-out").addEventListener("click",async()=>{try{await command("account.signOut");$("account-status").textContent="Signed out of this extension. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
- $("account-revoke").addEventListener("click",async()=>{try{await command("account.signOut");await chrome.permissions.remove(accountHosts);$("account-status").textContent="Account host access revoked. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Could not revoke; review extension permissions.";}});
+ $("account-cancel").addEventListener("click",async()=>{++actionEpoch;try{await command("account.cancel");$("account-status").textContent=messages.cancelled;await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
+ $("account-sign-out").addEventListener("click",async()=>{++actionEpoch;try{await command("account.signOut");$("account-status").textContent="Signed out of this extension. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
+ $("account-revoke").addEventListener("click",async()=>{++actionEpoch;try{await command("account.signOut");await chrome.permissions.remove(accountHosts);$("account-status").textContent="Account host access revoked. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Could not revoke; review extension permissions.";}});
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="account.changed")refreshAccount().catch(()=>{});});
  chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c["smi.account.session.v1"])refreshAccount().catch(()=>{});});
  refreshAccount().catch(()=>{$("account-session-state").textContent="Account status unavailable.";});
