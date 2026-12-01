@@ -1,3 +1,4 @@
+import {createAccountService} from "./account-service.js";
 import {createLocalService} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
@@ -7,9 +8,16 @@ import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
 const KEY="smi.state.v1";
 const localService=createLocalService(chrome);
+const accountService=createAccountService(chrome);
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(sender.url?.split(/[?#]/,1)[0])){reply({error:"Unauthorized sender"});return false;}
+ const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
+ if(["account.status","account.signIn","account.signOut","account.cancel","account.recheck"].includes(message?.type)){
+  const gateway=page===chrome.runtime.getURL("gateway.html");
+  if(!local||!(gateway||message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page))){reply({error:"Unauthorized sender"});return false;}
+  accountService.handle(message).then(reply,()=>reply({error:"Account service unavailable"}));return true;
+ }
+ if(!local||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)){reply({error:"Unauthorized sender"});return false;}
  if(["local.status","local.diagnostic","local.echo","local.projects.list","local.projects.read"].includes(message?.type)){localService.handle(message).then(reply,e=>reply({error:e.message}));return true;}
  if(message?.type==="browser.inspect"){
   if(sender.url?.split(/[?#]/,1)[0]!==chrome.runtime.getURL("popup.html")){reply({error:"Open the toolbar on the page to inspect it."});return false;}
