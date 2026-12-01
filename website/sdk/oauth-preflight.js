@@ -60,7 +60,7 @@ export async function createPkceTransaction(config,expectedId){
    signal?.addEventListener("abort",abort,{once:true});
    if(signal?.aborted||now()>=expires)abort();
    if(controller.signal.aborted)throw Error("Cancelled");
-   const issuedNoLaterThan=now();
+   const requestStartedAt=now();
    const response=await fetchImpl(proof.tokenEndpoint,{
     method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
     headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
@@ -86,16 +86,16 @@ export async function createPkceTransaction(config,expectedId){
     body+=decoder.decode();
    }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
    const result=JSON.parse(body);
-   if(!result||typeof result!=="object"||Array.isArray(result)||
+   if(!result||typeof result!=="object"||Array.isArray(result)||Object.hasOwn(result,"error")||
       typeof result.access_token!=="string"||result.access_token.length>16400||
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(result.access_token)||
       typeof result.token_type!=="string"||result.token_type.toLowerCase()!=="bearer"||
       !Number.isInteger(result.expires_in)||result.expires_in<1||result.expires_in>900||
       (Object.hasOwn(result,"scope")&&(typeof result.scope!=="string"||result.scope.split(" ").sort().join(" ")!==scope.split(" ").sort().join(" "))))throw Error("Invalid token response");
-   if(controller.signal.aborted||now()>=expires)throw Error("Cancelled");
+   if(controller.signal.aborted||now()>=expires||now()>=requestStartedAt+result.expires_in*1000)throw Error("Cancelled");
    // Return only an unverified access credential, never ID/refresh tokens.
    // No persistence, token logging, account identity or local grant.
-   return Object.freeze({accessToken:result.access_token,expiresAt:issuedNoLaterThan+result.expires_in*1000});
+   return Object.freeze({accessToken:result.access_token,expiresAt:requestStartedAt+result.expires_in*1000});
   }catch{throw Error("Companion token exchange failed");}
   finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);activeExchange=null;controller.abort();}
  }
