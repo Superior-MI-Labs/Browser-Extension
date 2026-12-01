@@ -20,3 +20,7 @@ export async function saveAccountCheck(status,code=null,api=chrome){
  if(!receipt)throw Error("Invalid account check receipt");
  await api.storage.session.set({[ACCOUNT_CHECK_KEY]:receipt});
 }
+
+// Public projection only; callers never receive stored credentials.
+export async function readAccountState(api=chrome){const r=await api.runtime.sendMessage({type:"account.status"});if(!r?.account||r.error)throw Error("Account service unavailable");return r.account;}
+export function accountStateLabel(a,now=Date.now()){return a?.status==="signed-in"&&a.expiresAt>now?"Signed in · verified "+new Date(a.verifiedAt).toLocaleTimeString():a?.busy?"Signing in…":"Not signed in";}
