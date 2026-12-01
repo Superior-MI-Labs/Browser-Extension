@@ -78,14 +78,14 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    // permissions.request must be initiated by this explicit user gesture.
    const granted=await chrome.permissions.request(accountPermissions);
    if(controller.signal.aborted)return;
-   if(!granted||!await chrome.permissions.contains(accountPermissions)){
-    $("account-status").textContent="Account permissions not granted.";return;
-   }
+   const stillGranted=granted&&await chrome.permissions.contains(accountPermissions);
+   if(controller.signal.aborted)return;
+   if(!stillGranted){$("account-status").textContent="Account permissions not granted.";return;}
    if(controller.signal.aborted)return;
    verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);
    $("account-status").textContent="Checking staging configuration…";
    const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
-   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions))throw Error("Staging configuration mismatch");
+   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Staging configuration mismatch");
    $("account-status").textContent="Complete sign-in in the provider window…";
    const result=await check.run({signal:controller.signal,launch:async url=>{
     if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
@@ -102,11 +102,14 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  });
  $("account-cancel").addEventListener("click",()=>cancelAccount("Account check cancelled. Close any remaining provider sign-in window."));
  $("account-revoke").addEventListener("click",async()=>{
+  if(accountJob)return;
+  accountBusy(true);$("account-cancel").disabled=true;
   cancelAccount("Account check cleared; removing optional host access…");
   try{
    await chrome.permissions.remove(accountHosts);
    $("account-status").textContent=await chrome.permissions.contains(accountHosts)?"Host access remains; review extension permissions.":"Account host access revoked. Provider consent is separate.";
   }catch{$("account-status").textContent="Could not remove host access; review extension permissions.";}
+  finally{accountBusy(false);}
  });
  chrome.permissions.onRemoved.addListener(removed=>{
   if(removed.permissions?.includes("identity")||removed.origins?.some(o=>accountHosts.origins.includes(o)))cancelAccount("Account permissions changed. Start a fresh check.");
