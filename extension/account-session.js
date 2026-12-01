@@ -47,7 +47,8 @@ export function createAccountSession({storage,hasPermission,authenticate,verify,
     return await enqueue(()=>commit({...v,verifiedAt:now()},active));
    }catch(e){
     // Never clear a later operation. A failed verification is fail-closed.
-    if(active())await enqueue(erase);
+    if(!active())throw Object.assign(Error("Account check cancelled"),{code:"cancelled"});
+    await enqueue(erase);
     throw e;
    }finally{if(job===current)job=null;}
   })();
