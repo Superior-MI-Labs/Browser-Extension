@@ -1,11 +1,10 @@
-import {CALLBACK_PATH,redirectFor,verifyRedirect,prepareCompanionAccountCheck,STAGING_GATEWAY} from "./sdk/oauth-preflight.js";
-import {ACCOUNT_CHECK_KEY,ACCOUNT_FAILURES,readAccountSummary,saveAccountCheck} from "./account-status.js";
+import {CALLBACK_PATH,redirectFor,verifyRedirect,STAGING_GATEWAY} from "./sdk/oauth-preflight.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
 import {BridgeClient} from "./sdk/client.js";
 const $=id=>document.getElementById(id);
 $("callback").value=redirectFor(chrome.runtime.id);
 $("build-version").textContent="Installed version "+chrome.runtime.getManifest().version;
 const refreshAccountReceipt=async()=>{$("account-receipt").textContent=await readAccountSummary();};
-const recordAccount=async(status,code=null)=>{try{await saveAccountCheck(status,code);await refreshAccountReceipt();}catch{}};
 refreshAccountReceipt().catch(()=>{});
 chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c[ACCOUNT_CHECK_KEY])refreshAccountReceipt().catch(()=>{});});
 let client=null,job=null,selectedTarget=null;
@@ -66,72 +65,43 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  const STAGING_ISSUER="https://organic-school-43-staging.authkit.app";
  const accountHosts={origins:[STAGING_GATEWAY+"/*",STAGING_ISSUER+"/*"]};
  const accountPermissions={permissions:["identity"],...accountHosts};
- let accountJob=null;
- function accountBusy(busy){
-  $("account-check").disabled=busy;
-  $("account-cancel").disabled=!busy;
-  $("account-revoke").disabled=busy;
+ let accountJob=false,seq=0,actionEpoch=0,expiryTimer;
+ const messages={identity_unavailable:"Browser identity API is unavailable.",callback_mismatch:"Browser callback mismatch.",metadata_unavailable:"Gateway configuration unavailable.",metadata_mismatch:"Gateway configuration mismatch.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected or could not verify the credential.",local_setup_failed:"Local identity or permission check failed.",busy:"An account operation is already running.",cancelled:"Account check cancelled. Close any remaining provider sign-in window."};
+ function renderAccount(a){
+  clearTimeout(expiryTimer);
+  const signed=a.status==="signed-in"&&a.expiresAt>Date.now();
+  $("account-session-state").textContent=accountStateLabel(a);
+  $("account-expiry").textContent=signed?"Expires: "+new Date(a.expiresAt).toLocaleTimeString():"";
+  $("account-check").disabled=accountJob||a.busy;
+  $("account-cancel").disabled=!a.busy&&!accountJob;
+  $("account-recheck").disabled=!signed||a.busy||accountJob;
+  $("account-sign-out").disabled=!signed&&!a.busy&&!accountJob;
+  if(signed)expiryTimer=setTimeout(()=>refreshAccount().catch(()=>{}),Math.max(0,a.expiresAt-Date.now()+20));
  }
- function cancelAccount(message){
-  accountJob?.abort();
-  $("account-status").textContent=message;
- }
- $("account-check").addEventListener("click",async()=>{
-  if(accountJob)return;
-  const controller=new AbortController();accountJob=controller;
-  accountBusy(true);$("account-status").textContent="Requesting optional account permissions…";
+ async function refreshAccount(){const n=++seq,a=await readAccountState();if(n===seq)renderAccount(a);}
+ async function command(type){const out=await chrome.runtime.sendMessage({type});if(!out||out.error)throw Error("Account service unavailable");return out;}
+ async function perform(type){
+  if(accountJob)return;accountJob=true;const attempt=++actionEpoch;
+  $("account-check").disabled=true;$("account-recheck").disabled=true;$("account-cancel").disabled=false;
+  $("account-status").textContent=type==="account.signIn"?"Requesting account permissions…":"Verifying account…";
   try{
-   // permissions.request must be initiated by this explicit user gesture.
-   const granted=await chrome.permissions.request(accountPermissions);
-   if(controller.signal.aborted)return;
-   const stillGranted=granted&&await chrome.permissions.contains(accountPermissions);
-   if(controller.signal.aborted)return;
-   if(!stillGranted){$("account-status").textContent="Account permissions not granted.";return;}
-   if(controller.signal.aborted)return;
-   if(typeof chrome.identity?.getRedirectURL!=="function"||typeof chrome.identity?.launchWebAuthFlow!=="function")throw Object.assign(Error("Browser identity unavailable"),{code:"identity_unavailable"});
-   try{verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);}catch{throw Object.assign(Error("Browser callback mismatch"),{code:"callback_mismatch"});}
-   $("account-status").textContent="Checking staging configuration (free hosting may need to wake up)…";
-   const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
-   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Object.assign(Error("Staging configuration mismatch"),{code:"metadata_mismatch"});
-   $("account-status").textContent="Complete sign-in in the provider window…";
-   const result=await check.run({signal:controller.signal,launch:async url=>{
-    if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
-    const endpoint=new URL(url);
-    if(endpoint.origin!==STAGING_ISSUER||endpoint.pathname!=="/oauth2/authorize")throw Error("Unexpected issuer");
-    // Callback form works across Chromium-derived browsers; never expose
-    // the raw lastError or callback URL to UI or logs.
-    return new Promise((resolve,reject)=>{
-     chrome.identity.launchWebAuthFlow({url,interactive:true},callback=>{
-      if(chrome.runtime.lastError||typeof callback!=="string")reject(Error("Browser sign-in unavailable"));
-      else resolve(callback);
-     });
-    });
-   }});
-   if(controller.signal.aborted)return;
-   if(!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted||result.authenticated!==true)throw Error("Permission removed");
-   $("account-status").textContent="Account authentication passed. Device not enrolled; remote access disabled.";
-   await recordAccount("passed");
-  }catch(error){
-   if(!controller.signal.aborted){
-    const messages={identity_unavailable:"Browser identity API is unavailable. Check browser compatibility and identity permission.",callback_mismatch:"The browser callback differs from the installed extension ID.",metadata_unavailable:"Gateway configuration unavailable. Check network access and retry after the staging server wakes up.",metadata_mismatch:"Gateway configuration does not match this installed extension. Verify the callback.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider sign-in callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected the account credential or could not verify it."};
-    const stage=ACCOUNT_FAILURES.includes(error?.code)?error.code:"local_setup_failed";
-    $("account-status").textContent=(messages[stage]??"Local identity or permission check failed.")+" ["+stage+"]";
-    await recordAccount("failed",stage);
+   if(type==="account.signIn"){
+    const granted=await chrome.permissions.request(accountPermissions);
+    if(attempt!==actionEpoch)return;
+    if(!granted){$("account-status").textContent="Account permissions not granted.";return;}
+    $("account-status").textContent="Checking gateway; complete sign-in in the provider window…";
    }
-  }finally{if(accountJob===controller){accountJob=null;accountBusy(false);}}
- });
- $("account-cancel").addEventListener("click",()=>cancelAccount("Account check cancelled. Close any remaining provider sign-in window."));
- $("account-revoke").addEventListener("click",async()=>{
-  if(accountJob)return;
-  accountBusy(true);$("account-cancel").disabled=true;
-  cancelAccount("Account check cleared; removing optional host access…");
-  try{
-   await chrome.permissions.remove(accountHosts);
-   $("account-status").textContent=await chrome.permissions.contains(accountHosts)?"Host access remains; review extension permissions.":"Account host access revoked. Provider consent is separate.";
-  }catch{$("account-status").textContent="Could not remove host access; review extension permissions.";}
-  finally{accountBusy(false);}
- });
- chrome.permissions.onRemoved.addListener(removed=>{
-  if(removed.permissions?.includes("identity")||removed.origins?.some(o=>accountHosts.origins.includes(o)))cancelAccount("Account permissions changed. Start a fresh check.");
- });
- window.addEventListener("pagehide",()=>accountJob?.abort());
+   const out=await command(type);
+   if(attempt!==actionEpoch)return;
+   $("account-status").textContent=out.errorCode?(messages[out.errorCode]??messages.local_setup_failed)+" ["+out.errorCode+"]":out.account.status==="signed-in"?"Account authentication passed. Device not enrolled; remote access disabled.":"No active account session.";
+  }catch{if(attempt===actionEpoch)$("account-status").textContent="Account service unavailable.";}
+  finally{accountJob=false;await refreshAccount().catch(()=>{});}
+ }
+ $("account-check").addEventListener("click",()=>perform("account.signIn"));
+ $("account-recheck").addEventListener("click",()=>perform("account.recheck"));
+ $("account-cancel").addEventListener("click",async()=>{++actionEpoch;try{await command("account.cancel");$("account-status").textContent=messages.cancelled;await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
+ $("account-sign-out").addEventListener("click",async()=>{++actionEpoch;try{await command("account.signOut");$("account-status").textContent="Signed out of this extension. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Account service unavailable.";}});
+ $("account-revoke").addEventListener("click",async()=>{++actionEpoch;try{await command("account.signOut");await chrome.permissions.remove(accountHosts);$("account-status").textContent="Account host access revoked. Provider consent is separate.";await refreshAccount();}catch{$("account-status").textContent="Could not revoke; review extension permissions.";}});
+ chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="account.changed")refreshAccount().catch(()=>{});});
+ chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c["smi.account.session.v1"])refreshAccount().catch(()=>{});});
+ refreshAccount().catch(()=>{$("account-session-state").textContent="Account status unavailable.";});

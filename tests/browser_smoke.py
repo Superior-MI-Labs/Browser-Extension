@@ -782,13 +782,13 @@ def qualify_main_identity():
             expect(page.locator("#account-status")).to_have_text("Not checked.")
             # Synthetic provider/gateway only; exercise the real built page,
             # Chromium permissions API, callback API, DOM and SDK composition.
-            page.evaluate("""()=>{
+            worker.evaluate("""()=>{
               const base="https://openai-plugin.onrender.com",issuer="https://organic-school-43-staging.authkit.app";
               const resource=base+"/companion",metadata=base+"/.well-known/oauth-protected-resource/companion";
               const redirect=chrome.identity.getRedirectURL("oauth/companion"),token="fixture.header.signature";
-              window.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false};
-              const f=window.accountFixture;
-              window.fetch=async(url,o)=>{
+              globalThis.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false};
+              const f=globalThis.accountFixture;
+              globalThis.fetch=async(url,o)=>{
                f.requests.push(url);
                if(o.credentials!=="omit"||o.redirect!=="error")throw Error("invalid network options");
                if(url===metadata){
@@ -813,35 +813,43 @@ def qualify_main_identity():
                done(callback);
               };
             }""")
-            assert page.evaluate("()=>accountFixture.requests.length")==0
+            assert worker.evaluate("()=>accountFixture.requests.length")==0
             page.locator("#account-check").click()
             expect(page.locator("#account-status")).to_have_text("Account authentication passed. Device not enrolled; remote access disabled.")
-            assert page.evaluate("()=>accountFixture.requests.length")==3
-            assert page.evaluate("()=>accountFixture.launches")==1
+            assert worker.evaluate("()=>accountFixture.requests.length")==3
+            assert worker.evaluate("()=>accountFixture.launches")==1
             expect(page.locator("#account-receipt")).to_contain_text("Last check: passed")
             dashboard=ctx.new_page();dashboard.goto("chrome-extension://"+eid+"/popup.html")
             expect(dashboard.locator("#account-receipt")).to_contain_text("Last check: passed")
-            expect(dashboard.get_by_text("Not signed in · staging account check")).to_be_visible()
+            expect(dashboard.locator("#account-session-state")).to_contain_text("Signed in")
+            assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({type:'account.status'});return r.account.status==='signed-in'&&!JSON.stringify(r).includes('fixture.header.signature')}")
+            assert dashboard.evaluate("async()=>!!(await chrome.runtime.sendMessage({type:'account.signOut'})).error")
+            page.locator("#account-sign-out").click()
+            expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in")
+            assert page.evaluate("async()=>!(await chrome.storage.session.get('smi.account.session.v1'))['smi.account.session.v1']")
             assert "fixture.header.signature" not in page.locator("body").inner_text()
             assert page.evaluate("async()=>!JSON.stringify(await chrome.storage.local.get(null)).includes('fixture.header.signature')")
             expect(page.locator("#status")).to_have_text("Disconnected")
-            page.evaluate("()=>{accountFixture.hold=true}")
+            worker.evaluate("()=>{accountFixture.hold=true}")
             page.locator("#account-check").click()
-            expect(page.locator("#account-status")).to_have_text("Complete sign-in in the provider window…")
-            page.wait_for_function("()=>typeof accountFixture.finish==='function'")
+            expect(page.locator("#account-status")).to_contain_text("complete sign-in in the provider window")
+            for _ in range(100):
+                if worker.evaluate("()=>typeof accountFixture.finish==='function'"):break
+                page.wait_for_timeout(50)
+            assert worker.evaluate("()=>typeof accountFixture.finish==='function'")
             page.locator("#account-cancel").click()
             expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
-            page.evaluate("()=>accountFixture.finish()")
+            worker.evaluate("()=>accountFixture.finish()")
             expect(page.locator("#account-check")).to_be_enabled()
-            assert page.evaluate("()=>accountFixture.requests.length")==4
+            assert worker.evaluate("()=>accountFixture.requests.length")==4
             expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
-            page.evaluate("()=>{accountFixture.hold=false;accountFixture.wrongIssuer=true}")
+            worker.evaluate("()=>{accountFixture.hold=false;accountFixture.wrongIssuer=true}")
             page.locator("#account-check").click()
             expect(page.locator("#account-status")).to_contain_text("[metadata_mismatch]")
             expect(dashboard.locator("#account-receipt")).to_contain_text("Last check: failed (metadata_mismatch)")
-            assert page.evaluate("()=>accountFixture.launches")==2
-            assert page.evaluate("()=>accountFixture.requests.length")==5
-            print("Main extension actual identity callback and account UI PASS (test-only pregrants and synthetic provider, no live login)",flush=True)
+            assert worker.evaluate("()=>accountFixture.launches")==2
+            assert worker.evaluate("()=>accountFixture.requests.length")==5
+            print("Main extension worker account session, cross-surface sign-out, cancellation and callback PASS (synthetic provider; no live login)",flush=True)
         finally:ctx.close()
 
 if __name__=="__main__":
