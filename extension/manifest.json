@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Browser Extension",
-  "version": "0.4.13",
+  "version": "0.4.15",
   "description": "Local-first modular browser workspace and interoperability foundation.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -13,7 +13,9 @@
   ],
   "optional_host_permissions": [
     "https://superior-mi-labs.github.io/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "https://openai-plugin.onrender.com/*",
+    "https://organic-school-43-staging.authkit.app/*"
   ],
   "background": {
     "service_worker": "worker.js",
