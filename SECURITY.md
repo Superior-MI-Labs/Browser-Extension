@@ -53,3 +53,5 @@ Optional identity permission in the main extension verifies the current installa
 Integrated gateway target selection fails closed on link loss; select a different target explicitly. Route eligibility requires both exact current registry peer instances. Cross-repository browser tests use synthetic authentication and do not establish live OAuth or account isolation.
 
 Local workspace launch sets reference fixed catalog IDs only, are modified by the existing authenticated internal UI, and cannot grant app access or trigger automatic navigation. Stale edits are rejected; no new permissions, cloud sync, payload capture or remote tool exposure.
+
+Shield imported snapshots are user-supplied local data; no arbitrary network fetch, redirect rules, script execution or automatic enablement. Unsupported formats fail atomically. All owned rule chunks share the existing third-party scope and site exceptions; rule integrity compares every owned rule.
