@@ -2,7 +2,7 @@
 import {APPLICATIONS,workspaceView} from "./core.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
 const $=id=>document.getElementById(id);
 const version=chrome.runtime.getManifest().version;
 $("mode").textContent="v"+version;
@@ -19,7 +19,7 @@ $("settings").addEventListener("click",safe(()=>chrome.runtime.openOptionsPage()
 $("account").addEventListener("click",safe(()=>openPage("gateway.html")));
 async function refresh(){
  const seq=++refreshSeq;
- const results=await Promise.allSettled([call("state"),call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary()]);
+ const results=await Promise.allSettled([call("state"),call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary(),readAccountState()]);
  if(seq!==refreshSeq)return;
  const value=i=>results[i].status==="fulfilled"?results[i].value:null;
  const state=value(0)?.state,lab=value(2)?.lab,update=value(3)?.update;
@@ -29,6 +29,7 @@ async function refresh(){
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
  $("shield-toggle").disabled=!shield||shieldBusy;
  $("account-receipt").textContent=value(4)??"Account check status unavailable.";
+ $("account-session-state").textContent=value(5)?accountStateLabel(value(5)):"Account status unavailable.";
  $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
  $("launcher").replaceChildren();
  if(state?.enabled?.launcher)for(const {name,url} of APPLICATIONS){const a=document.createElement("a");a.textContent=name;a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);}
@@ -63,9 +64,9 @@ $("browser-selection").addEventListener("click",()=>inspect("selection"));
 $("browser-clear").addEventListener("click",clearInspection);
 clearInspection();
 chrome.storage.onChanged.addListener((changes,area)=>{
- if((area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))||(area==="session"&&changes[ACCOUNT_CHECK_KEY]))void refresh();
+ if((area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))||(area==="session"&&(changes[ACCOUNT_CHECK_KEY]||changes["smi.account.session.v1"])))void refresh();
 });
-chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")void refresh();});
+chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&["lab.changed","account.changed"].includes(m?.type))void refresh();});
 chrome.permissions.onAdded.addListener(()=>void refresh());
 chrome.permissions.onRemoved.addListener(()=>void refresh());
 void refresh();
