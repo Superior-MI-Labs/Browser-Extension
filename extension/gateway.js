@@ -64,6 +64,7 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  function accountBusy(busy){
   $("account-check").disabled=busy;
   $("account-cancel").disabled=!busy;
+  $("account-revoke").disabled=busy;
  }
  function cancelAccount(message){
   accountJob?.abort();
@@ -80,20 +81,21 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    if(!granted||!await chrome.permissions.contains(accountPermissions)){
     $("account-status").textContent="Account permissions not granted.";return;
    }
+   if(controller.signal.aborted)return;
    verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);
    $("account-status").textContent="Checking staging configuration…";
    const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
    if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions))throw Error("Staging configuration mismatch");
    $("account-status").textContent="Complete sign-in in the provider window…";
    const result=await check.run({signal:controller.signal,launch:async url=>{
-    if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions))throw Error("Permission removed");
+    if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
     const endpoint=new URL(url);
     if(endpoint.origin!==STAGING_ISSUER||endpoint.pathname!=="/oauth2/authorize")throw Error("Unexpected issuer");
     return chrome.identity.launchWebAuthFlow({url,interactive:true});
    }});
-   if(!controller.signal.aborted&&await chrome.permissions.contains(accountPermissions)&&!controller.signal.aborted&&result.authenticated===true){
-    $("account-status").textContent="Account authentication passed. Device not enrolled; remote access disabled.";
-   }
+   if(controller.signal.aborted)return;
+   if(!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted||result.authenticated!==true)throw Error("Permission removed");
+   $("account-status").textContent="Account authentication passed. Device not enrolled; remote access disabled.";
   }catch{
    if(!controller.signal.aborted)$("account-status").textContent="Account check failed or staging unavailable. Verify the registered callback, permissions and account, then retry manually.";
   }finally{if(accountJob===controller){accountJob=null;accountBusy(false);}}
