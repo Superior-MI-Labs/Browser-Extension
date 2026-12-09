@@ -74,6 +74,8 @@ jobs:
       - run: |
           python3 -m pip install playwright==1.65.2
           python3 -m playwright install --with-deps chromium
+      - name: Qualify installation identity in isolated MV3 fixture
+        run: python3 tests/installation_storage_browser.py
       - run: python3 tests/browser_smoke.py
         env:
           SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
