@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createInstallationKey} from "../website/sdk/installation-proof.js";
+import {createInstallationKey,createInstallationSigner} from "../website/sdk/installation-proof.js";
 const resource="https://gateway.example.test/companion",epoch=1700000000123;
 const b64=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
 function challenge(key,{purpose="enroll",aud=resource,nonce=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url"),iat=Math.floor(epoch/1000),exp=Math.floor(epoch/1000)+30,header={},payload={}}={}){
@@ -30,4 +30,17 @@ test("concurrent signing, close and expiry during async signing fail closed",asy
  const pending=k.prove(c,"enroll");await assert.rejects(k.prove(c,"enroll"),/unavailable/);await pending;
  const late=k.prove(c,"enroll");time=c.expiresAt;await assert.rejects(late,/denied/);
  time=epoch;const closed=k.prove(c,"enroll");k.close();await assert.rejects(closed,/denied/);
+});
+
+test("restored key pair must be nonextractable and corresponding",async()=>{
+ const a=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]),b=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+ const k=await createInstallationSigner(a,{resource,now:()=>epoch});assert.ok(await k.prove(challenge(k),"enroll"));
+ await assert.rejects(createInstallationSigner({privateKey:a.privateKey,publicKey:b.publicKey},{resource}),/Invalid installation key/);
+ const extractable=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ await assert.rejects(createInstallationSigner(extractable,{resource}),/Invalid installation key/);
+});
+test("mutable challenge cannot change returned signed bytes or deadline during signing",async()=>{
+ const k=await createInstallationKey({resource,now:()=>epoch}),c=challenge(k),expected=c.signingInput;
+ const pending=k.prove(c,"enroll");c.signingInput="arbitrary";c.expiresAt=epoch+99999999;
+ const proof=await pending;assert.equal(proof.split(".").slice(0,2).join("."),expected);
 });

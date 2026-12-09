@@ -11,7 +11,7 @@ function fixture({meta=metadata,reply=result,fetchOverride,now=Date.now,signal}=
   assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");assert.equal(options.referrerPolicy,"no-referrer");
   if(fetchOverride){const response=await fetchOverride(url,options);if(response)return response;}
   if(url===metadataUrl){assert.equal(options.headers.authorization,undefined);return Response.json(meta);}
-  if(url===issuer+"/oauth2/token"){assert.equal(options.headers.authorization,undefined);assert.equal(options.body.get("client_secret"),null);return Response.json({access_token:token,token_type:"bearer",expires_in:300,id_token:"discard-me"});}
+  if(url===issuer+"/oauth2/token"){assert.equal(options.body.get("resource"),resource);assert.equal(options.body.getAll("resource").length,1);assert.equal(options.headers.authorization,undefined);assert.equal(options.body.get("client_secret"),null);return Response.json({access_token:token,token_type:"bearer",expires_in:300,id_token:"discard-me"});}
   if(url===resource){assert.equal(options.headers.authorization,"Bearer "+token);return Response.json(reply);}
   throw Error("Unexpected URL");
  };
@@ -67,4 +67,19 @@ test("late successful diagnostic after cancellation is discarded",async()=>{
  const f=fixture({fetchOverride:async url=>{if(url===resource){controller.abort();return Response.json(result)}return null}});
  const check=await f.prepare();
  await assert.rejects(check.run({signal:controller.signal,launch:f.launch}),/Companion account check failed/);
+});
+
+test("failure stage codes are bounded and contain no provider details",async()=>{
+ const offline=fixture({fetchOverride:async()=>{throw Error("private network detail")}});
+ await assert.rejects(offline.prepare(),{message:"Companion configuration unavailable",code:"metadata_unavailable"});
+ const wrong=fixture({meta:{...metadata,resource:"https://wrong.example.test/companion"}});
+ await assert.rejects(wrong.prepare(),{code:"metadata_mismatch"});
+ const f=fixture(),check=await f.prepare();
+ await assert.rejects(check.run({launch:async()=>{throw Error("private provider detail")}}),{message:"Companion account check failed",code:"provider_launch_failed"});
+ const g=fixture(),bad=await g.prepare();
+ await assert.rejects(bad.run({launch:async()=>redirect+"?code=fixture&state=wrong"}),{code:"callback_rejected"});
+ const h=fixture({fetchOverride:async url=>url===issuer+"/oauth2/token"?Response.json({error:"private provider detail"},{status:400}):null}),exchange=await h.prepare();
+ await assert.rejects(exchange.run({launch:h.launch}),{code:"token_exchange_failed"});
+ const i=fixture({reply:{...result,authenticated:false}}),gateway=await i.prepare();
+ await assert.rejects(gateway.run({launch:i.launch}),{code:"gateway_verification_failed"});
 });

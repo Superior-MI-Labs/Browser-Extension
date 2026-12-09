@@ -1,7 +1,13 @@
 import {CALLBACK_PATH,redirectFor,verifyRedirect,prepareCompanionAccountCheck,STAGING_GATEWAY} from "./sdk/oauth-preflight.js";
+import {ACCOUNT_CHECK_KEY,ACCOUNT_FAILURES,readAccountSummary,saveAccountCheck} from "./account-status.js";
 import {BridgeClient} from "./sdk/client.js";
 const $=id=>document.getElementById(id);
 $("callback").value=redirectFor(chrome.runtime.id);
+$("build-version").textContent="Installed version "+chrome.runtime.getManifest().version;
+const refreshAccountReceipt=async()=>{$("account-receipt").textContent=await readAccountSummary();};
+const recordAccount=async(status,code=null)=>{try{await saveAccountCheck(status,code);await refreshAccountReceipt();}catch{}};
+refreshAccountReceipt().catch(()=>{});
+chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c[ACCOUNT_CHECK_KEY])refreshAccountReceipt().catch(()=>{});});
 let client=null,job=null,selectedTarget=null;
 function render(){
  const r=client?.registry,approved=r?.approved===true&&r.role==="client";
@@ -82,22 +88,36 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
    if(controller.signal.aborted)return;
    if(!stillGranted){$("account-status").textContent="Account permissions not granted.";return;}
    if(controller.signal.aborted)return;
-   verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);
-   $("account-status").textContent="Checking staging configuration…";
+   if(typeof chrome.identity?.getRedirectURL!=="function"||typeof chrome.identity?.launchWebAuthFlow!=="function")throw Object.assign(Error("Browser identity unavailable"),{code:"identity_unavailable"});
+   try{verifyRedirect(chrome.identity.getRedirectURL(CALLBACK_PATH),chrome.runtime.id);}catch{throw Object.assign(Error("Browser callback mismatch"),{code:"callback_mismatch"});}
+   $("account-status").textContent="Checking staging configuration (free hosting may need to wake up)…";
    const check=await prepareCompanionAccountCheck({expectedId:chrome.runtime.id,signal:controller.signal});
-   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Staging configuration mismatch");
+   if(check.issuer!==STAGING_ISSUER||controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Object.assign(Error("Staging configuration mismatch"),{code:"metadata_mismatch"});
    $("account-status").textContent="Complete sign-in in the provider window…";
    const result=await check.run({signal:controller.signal,launch:async url=>{
     if(controller.signal.aborted||!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted)throw Error("Permission removed");
     const endpoint=new URL(url);
     if(endpoint.origin!==STAGING_ISSUER||endpoint.pathname!=="/oauth2/authorize")throw Error("Unexpected issuer");
-    return chrome.identity.launchWebAuthFlow({url,interactive:true});
+    // Callback form works across Chromium-derived browsers; never expose
+    // the raw lastError or callback URL to UI or logs.
+    return new Promise((resolve,reject)=>{
+     chrome.identity.launchWebAuthFlow({url,interactive:true},callback=>{
+      if(chrome.runtime.lastError||typeof callback!=="string")reject(Error("Browser sign-in unavailable"));
+      else resolve(callback);
+     });
+    });
    }});
    if(controller.signal.aborted)return;
    if(!await chrome.permissions.contains(accountPermissions)||controller.signal.aborted||result.authenticated!==true)throw Error("Permission removed");
    $("account-status").textContent="Account authentication passed. Device not enrolled; remote access disabled.";
-  }catch{
-   if(!controller.signal.aborted)$("account-status").textContent="Account check failed or staging unavailable. Verify the registered callback, permissions and account, then retry manually.";
+   await recordAccount("passed");
+  }catch(error){
+   if(!controller.signal.aborted){
+    const messages={identity_unavailable:"Browser identity API is unavailable. Check browser compatibility and identity permission.",callback_mismatch:"The browser callback differs from the installed extension ID.",metadata_unavailable:"Gateway configuration unavailable. Check network access and retry after the staging server wakes up.",metadata_mismatch:"Gateway configuration does not match this installed extension. Verify the callback.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider sign-in callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected the account credential or could not verify it."};
+    const stage=ACCOUNT_FAILURES.includes(error?.code)?error.code:"local_setup_failed";
+    $("account-status").textContent=(messages[stage]??"Local identity or permission check failed.")+" ["+stage+"]";
+    await recordAccount("failed",stage);
+   }
   }finally{if(accountJob===controller){accountJob=null;accountBusy(false);}}
  });
  $("account-cancel").addEventListener("click",()=>cancelAccount("Account check cancelled. Close any remaining provider sign-in window."));

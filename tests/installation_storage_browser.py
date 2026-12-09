@@ -1,0 +1,60 @@
+"""Real installed test-only MV3 worker: persistent CryptoKey storage.
+No production extension packaging, network, account, grants or device enrollment.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json, shutil
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+def start(pw,fixture,profile):
+    ctx=pw.chromium.launch_persistent_context(str(profile),channel="chromium",headless=True,args=["--disable-extensions-except="+str(fixture),"--load-extension="+str(fixture),"--no-proxy-server"])
+    try:
+        worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker",timeout=15000)
+        assert worker.url.startswith("chrome-extension://")
+        return ctx,worker
+    except:
+        ctx.close()
+        raise
+with TemporaryDirectory() as tmp,sync_playwright() as pw:
+    tmp=Path(tmp);fixture=tmp/"fixture";fixture.mkdir()
+    (fixture/"manifest.json").write_text(json.dumps({"manifest_version":3,"name":"Installation storage qualification fixture","version":"0.0.1","background":{"service_worker":"worker.js","type":"module"}}))
+    (fixture/"worker.js").write_text('import * as store from "./experiments/installation-key/store.js";globalThis.fixture=store;')
+    for path in ["website/sdk/installation-proof.js","experiments/installation-key/store.js"]:
+        dest=fixture/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/path,dest)
+    a,w=start(pw,fixture,tmp/"a")
+    try:
+        assert w.evaluate('async()=>await fixture.loadInstallation({resource:"https://gateway.example.test/companion"})===null')
+        identity=w.evaluate("""async()=>{
+          const options={resource:"https://gateway.example.test/companion"};
+          const [a,b]=await Promise.all([fixture.createInstallation(options),fixture.createInstallation(options)]);
+          if(a.generation!==b.generation||a.keyThumbprint!==b.keyThumbprint)throw Error("split identity");
+          const id={generation:a.generation,thumb:a.keyThumbprint};a.close();b.close();return id;
+        }""")
+    finally:a.close()
+    a,w=start(pw,fixture,tmp/"a")
+    try:
+        restored=w.evaluate("""async()=>{
+          const k=await fixture.loadInstallation({resource:"https://gateway.example.test/companion"});
+          const result={generation:k.generation,thumb:k.keyThumbprint};k.close();return result;
+        }""")
+        assert restored==identity
+        # Key pair is actually persisted and nonextractable, not merely a cached thumbprint.
+        assert w.evaluate("""async()=>{
+          const db=await new Promise((ok,bad)=>{const r=indexedDB.open("smi-installation-identity-v1",1);r.onsuccess=()=>ok(r.result);r.onerror=bad;});
+          const record=await new Promise((ok,bad)=>{const r=db.transaction("keys").objectStore("keys").get("installation");r.onsuccess=()=>ok(r.result);r.onerror=bad;});db.close();
+          try{await crypto.subtle.exportKey("jwk",record.pair.privateKey);return false}catch{return record.pair.privateKey.extractable===false}
+        }""")
+        assert w.evaluate('async()=>await fixture.resetInstallation("stale")===false')
+        assert w.evaluate('async id=>await fixture.resetInstallation(id)',identity["generation"])
+        assert w.evaluate('async()=>await fixture.loadInstallation({resource:"https://gateway.example.test/companion"})===null')
+        replacement=w.evaluate("""async()=>{const k=await fixture.createInstallation({resource:"https://gateway.example.test/companion"});return {generation:k.generation,thumb:k.keyThumbprint}}""")
+        assert replacement["generation"]!=identity["generation"] and replacement["thumb"]!=identity["thumb"]
+        assert w.evaluate('async id=>await fixture.resetInstallation(id)===false',identity["generation"])
+    finally:a.close()
+    b,w=start(pw,fixture,tmp/"b")
+    try:
+        assert w.evaluate('async()=>await fixture.loadInstallation({resource:"https://gateway.example.test/companion"})===null')
+        other=w.evaluate("""async()=>{const k=await fixture.createInstallation({resource:"https://gateway.example.test/companion"});return k.keyThumbprint}""")
+        assert other not in (identity["thumb"],replacement["thumb"])
+    finally:b.close()
+print("Installed MV3 fixture: concurrent creation, browser restart, nonextractability, explicit reset, stale generation and profile isolation PASS")

@@ -15,8 +15,10 @@ test("one-use public token exchange submits exact PKCE fields, never a secret or
   assert.equal(opts.method,"POST");assert.equal(opts.credentials,"omit");assert.equal(opts.redirect,"error");
   assert.equal(opts.cache,"no-store");assert.equal(opts.referrerPolicy,"no-referrer");
   assert.equal(opts.signal.aborted,false);
-  assert.deepEqual([...opts.body.keys()].sort(),["client_id","code","code_verifier","grant_type","redirect_uri"]);
+  assert.deepEqual([...opts.body.keys()].sort(),["client_id","code","code_verifier","grant_type","redirect_uri","resource"]);
   assert.equal(opts.body.get("grant_type"),"authorization_code");assert.equal(opts.body.get("client_id"),config.clientId);
+  assert.equal(opts.body.get("resource"),config.resource);
+  assert.equal(opts.body.get("resource"),new URL(t.authorizationUrl).searchParams.get("resource"));
   assert.equal(opts.body.get("redirect_uri"),redirect);assert.equal(opts.body.get("code"),"fixture");
   const challenge=createHash("sha256").update(opts.body.get("code_verifier")).digest("base64url");
   assert.equal(challenge,new URL(t.authorizationUrl).searchParams.get("code_challenge"));
@@ -74,4 +76,12 @@ test("cancel or close during exchange drops even a late successful provider resp
 test("expired transaction rejects late response; no credential escapes",async()=>{
  let now=1000;const t=await createPkceTransaction({...config,now:()=>now},id);
  await assert.rejects(t.exchange(callback(t),{fetchImpl:async()=>{now+=300000;return Response.json(result)}}),/Companion token exchange failed/);
+});
+
+test("authorization includes a fresh independent OIDC nonce",async()=>{
+ const a=await createPkceTransaction(config,id),b=await createPkceTransaction(config,id);
+ const x=new URL(a.authorizationUrl).searchParams,y=new URL(b.authorizationUrl).searchParams;
+ assert.match(x.get("nonce"),/^[A-Za-z0-9_-]{43}$/);
+ assert.notEqual(x.get("nonce"),x.get("state"));assert.notEqual(x.get("nonce"),y.get("nonce"));
+ a.close();b.close();
 });

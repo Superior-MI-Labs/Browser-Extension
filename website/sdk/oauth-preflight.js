@@ -2,6 +2,7 @@
 // Not wired to live login; account/device identity remains gateway-verified.
 export const CALLBACK_PATH="oauth/companion";
 export function redirectFor(id){if(typeof id!=="string"||!/^[a-p]{32}$/.test(id))throw Error("Invalid extension ID");return "https://"+id+".chromiumapp.org/"+CALLBACK_PATH;}
+const stagedError=(message,code)=>Object.assign(Error(message),{code});
 const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 export function verifyRedirect(value,expectedId){if(value!==redirectFor(expectedId))throw Error("Unexpected extension redirect");return value;}
 function canonicalHttps(value){
@@ -52,9 +53,10 @@ export async function createPkceTransaction(config,expectedId){
  let verifier=b64url(crypto.getRandomValues(new Uint8Array(32))),state=b64url(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
  const expires=now()+300000;
+ const nonce=b64url(crypto.getRandomValues(new Uint8Array(32)));
  let pending=true,activeExchange=null;
  const auth=new URL(authorizationEndpoint);
- auth.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:redirect,resource,scope,state,code_challenge:challenge,code_challenge_method:"S256"}).toString();
+ auth.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:redirect,resource,scope,state,nonce,code_challenge:challenge,code_challenge_method:"S256"}).toString();
  function close(){pending=false;verifier=null;state=null;activeExchange?.abort();}
  function consume(callback){
   if(!pending)throw Error("Transaction closed");
@@ -74,7 +76,8 @@ export async function createPkceTransaction(config,expectedId){
  // transaction before any network request. The server, not this helper,
  // validates the access token's signature, audience, claims and active consent.
  async function exchange(callback,{fetchImpl=fetch,signal}={}){
-  const proof=consume(callback);
+  let proof;
+  try{proof=consume(callback)}catch{throw stagedError("Companion callback rejected","callback_rejected")}
   const controller=new AbortController(),abort=()=>controller.abort();
   activeExchange=controller;
   const timeout=setTimeout(abort,Math.max(0,Math.min(10000,expires-now())));
@@ -87,7 +90,7 @@ export async function createPkceTransaction(config,expectedId){
     method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
     headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
     body:new URLSearchParams({grant_type:"authorization_code",client_id:proof.clientId,
-     code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier}),
+     code:proof.code,redirect_uri:proof.redirect,code_verifier:proof.verifier,resource:proof.resource}),
     signal:controller.signal
    });
    const result=await boundedJson(response,{url:proof.tokenEndpoint,limit:32768,signal:controller.signal,live:()=>now()<expires});
@@ -101,7 +104,7 @@ export async function createPkceTransaction(config,expectedId){
    // Return only an unverified access credential, never ID/refresh tokens.
    // No persistence, token logging, account identity or local grant.
    return Object.freeze({accessToken:result.access_token,expiresAt:requestStartedAt+result.expires_in*1000});
-  }catch{throw Error("Companion token exchange failed");}
+  }catch{throw stagedError("Companion token exchange failed","token_exchange_failed");}
   finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);activeExchange=null;controller.abort();}
  }
  return Object.freeze({authorizationUrl:auth.href,consume,exchange,close});
@@ -112,7 +115,9 @@ const resource=STAGING_GATEWAY+"/companion",metadataUrl=STAGING_GATEWAY+"/.well-
 const exactList=(value,expected)=>Array.isArray(value)&&value.length===1&&value[0]===expected;
 const exactFields=(value,fields)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length===fields.length&&fields.every(k=>Object.hasOwn(value,k));
 async function readGatewayJson(url,{fetchImpl,signal,token,now=Date.now,expiresAt=Infinity}){
- const timeout=AbortSignal.timeout(10000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
+ // A free hosting instance can need a cold start. Only public metadata gets
+ // the extended deadline; credential-bearing requests keep the short bound.
+ const timeout=AbortSignal.timeout(token?10000:90000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
  if(combined.aborted||now()>=expiresAt)throw Error("Cancelled");
  const response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});
  return boundedJson(response,{url,limit:8192,signal:combined,live:()=>now()<expiresAt});
@@ -121,9 +126,11 @@ async function readGatewayJson(url,{fetchImpl,signal,token,now=Date.now,expiresA
 // user/model content. The UI must separately obtain optional host access to
 // the gateway and exact issuer before calling prepare/run respectively.
 export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,signal,now=Date.now}={}){
+ let stage="metadata_unavailable";
  try{
   const redirect=redirectFor(expectedId);
   const metadata=await readGatewayJson(metadataUrl,{fetchImpl,signal});
+  stage="metadata_mismatch";
   if(!exactFields(metadata,["resource","authorization_servers","scopes_supported","bearer_methods_supported","smi_companion"])||
    metadata.resource!==resource||!Array.isArray(metadata.authorization_servers)||metadata.authorization_servers.length!==1||
    !exactList(metadata.scopes_supported,"openid")||!exactList(metadata.bearer_methods_supported,"header")||
@@ -138,7 +145,7 @@ export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,s
    used=true;
    const controller=new AbortController();
    const combined=AbortSignal.any([controller.signal,...[signal,runSignal].filter(Boolean)]);
-   let tx;
+   let tx,stage="provider_launch_failed";
    const stop=()=>tx?.close();
    combined.addEventListener("abort",stop,{once:true});
    try{
@@ -147,16 +154,18 @@ export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,s
     if(combined.aborted)throw Error("Cancelled");
     const callback=await launch(tx.authorizationUrl);
     if(combined.aborted)throw Error("Cancelled");
+    stage="callback_rejected";
     const credential=await tx.exchange(callback,{fetchImpl,signal:combined});
+    stage="gateway_verification_failed";
     if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
     const result=await readGatewayJson(resource,{fetchImpl,signal:combined,token:credential.accessToken,now,expiresAt:credential.expiresAt});
     if(!exactFields(result,["status","authenticated","deviceEnrolled","browserBridge"])||result.status!=="ok"||result.authenticated!==true||result.deviceEnrolled!==false||result.browserBridge!=="not-connected")throw Error("Invalid diagnostic");
     if(combined.aborted||now()>=credential.expiresAt)throw Error("Cancelled");
     return Object.freeze({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
-   }catch{throw Error("Companion account check failed")}
+   }catch(e){throw stagedError("Companion account check failed",e?.code==="token_exchange_failed"?"token_exchange_failed":stage)}
    finally{combined.removeEventListener("abort",stop);tx?.close();controller.abort();}
   }
   // No credential, account identifiers or grants are retained or returned.
   return Object.freeze({issuer:config.issuer,clientId:config.clientId,redirect:config.redirect,run});
- }catch{throw Error("Companion configuration unavailable")}
+ }catch{throw stagedError("Companion configuration unavailable",stage)}
 }

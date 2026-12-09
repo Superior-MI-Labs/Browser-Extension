@@ -1,0 +1,71 @@
+// Thin toolbar presentation. Existing worker services own all operations.
+import {APPLICATIONS,workspaceView} from "./core.js";
+import {SHIELD_KEY} from "./shield.js";
+import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary} from "./account-status.js";
+const $=id=>document.getElementById(id);
+const version=chrome.runtime.getManifest().version;
+$("mode").textContent="v"+version;
+let shield=null,refreshSeq=0,shieldBusy=false,inspectionSeq=0;
+async function call(type,extra={}){
+ const result=await chrome.runtime.sendMessage({type,...extra});
+ if(!result||result.error)throw Error(result?.error??"Extension unavailable");
+ return result;
+}
+function safe(fn){return async()=>{try{$("error").textContent="";await fn()}catch{$("error").textContent="Action unavailable. Open Settings for details.";}}}
+function openPage(path){return chrome.tabs.create({url:chrome.runtime.getURL(path)});}
+for(const el of document.querySelectorAll("[data-view]"))el.addEventListener("click",safe(()=>openPage("index.html#"+workspaceView(el.dataset.view))));
+$("settings").addEventListener("click",safe(()=>chrome.runtime.openOptionsPage()));
+$("account").addEventListener("click",safe(()=>openPage("gateway.html")));
+async function refresh(){
+ const seq=++refreshSeq;
+ const results=await Promise.allSettled([call("state"),call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary()]);
+ if(seq!==refreshSeq)return;
+ const value=i=>results[i].status==="fulfilled"?results[i].value:null;
+ const state=value(0)?.state,lab=value(2)?.lab,update=value(3)?.update;
+ shield=value(1)?.shield??null;
+ $("relay-summary").textContent=state?.enabled?.bridge?(lab?lab.endpoints.filter(x=>x.status==="connected").length+" connected · "+lab.endpoints.filter(x=>x.status==="pending").length+" awaiting approval":"Local relay ready; registry unavailable"):state?"Local relay disabled":"Local state unavailable";
+ $("shield-status").textContent=shield?(shield.active?"Protection active":shield.enabled?"Protection not active":"Protection off"):"Shield unavailable";
+ $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
+ $("shield-toggle").disabled=!shield||shieldBusy;
+ $("account-receipt").textContent=value(4)??"Account check status unavailable.";
+ $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
+ $("launcher").replaceChildren();
+ if(state?.enabled?.launcher)for(const {name,url} of APPLICATIONS){const a=document.createElement("a");a.textContent=name;a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);}
+}
+$("shield-toggle").addEventListener("click",safe(async()=>{
+ if(!shield||shieldBusy)return;
+ shieldBusy=true;$("shield-toggle").disabled=true;
+ try{await call("shield.configure",{operation:{action:"enabled",value:!shield.enabled}});}
+ finally{shieldBusy=false;await refresh();}
+}));
+$("check").addEventListener("click",safe(async()=>{
+ if(!await chrome.permissions.request({origins:[UPDATE_ORIGIN]}))return;
+ $("update-result").textContent="Checking…";
+ await call("updates.check");await refresh();
+}));
+function clearInspection(){
+ inspectionSeq++;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent="No inspection yet.";
+ $("browser-details").disabled=false;$("browser-selection").disabled=false;$("browser-clear").disabled=true;
+}
+async function inspect(mode){
+ clearInspection();const seq=inspectionSeq;
+ $("browser-details").disabled=true;$("browser-selection").disabled=true;$("browser-clear").disabled=false;$("browser-status").textContent="Inspecting active page…";
+ try{
+  const {page}=await call("browser.inspect",{mode});if(seq!==inspectionSeq)return;
+  $("browser-title").textContent=page.title||"(Untitled)";$("browser-origin").textContent=page.origin;$("browser-text").value=page.selection;$("browser-truncated").textContent=page.truncated?"Selection limited to 4000 characters.":"";$("browser-result").hidden=false;
+  $("browser-status").textContent=mode==="selection"&&!page.selection?"No non-editable selection found.":"Inspection complete.";
+ }catch(e){if(seq===inspectionSeq)$("browser-status").textContent=e.message;}
+ finally{if(seq===inspectionSeq){$("browser-details").disabled=false;$("browser-selection").disabled=false;}}
+}
+$("browser-details").addEventListener("click",()=>inspect("details"));
+$("browser-selection").addEventListener("click",()=>inspect("selection"));
+$("browser-clear").addEventListener("click",clearInspection);
+clearInspection();
+chrome.storage.onChanged.addListener((changes,area)=>{
+ if((area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))||(area==="session"&&changes[ACCOUNT_CHECK_KEY]))void refresh();
+});
+chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")void refresh();});
+chrome.permissions.onAdded.addListener(()=>void refresh());
+chrome.permissions.onRemoved.addListener(()=>void refresh());
+void refresh();

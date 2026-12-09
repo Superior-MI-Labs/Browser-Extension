@@ -1,11 +1,11 @@
 # Release roadmap
 
-This is a dependency-ordered plan, not a calendar or a promise of feature completeness. Each release must pass regression and security qualification before merge. Independent modules can advance in parallel; no automatic privilege expansion.
+This is a dependency-ordered plan, not a calendar or a promise of feature completeness. Qualification is proportional to change risk: routine reversible updates may merge directly and use the main publication gate; authentication, permission, routing and substantial UI changes require focused negative tests and packaged browser regression. Independent modules can advance in parallel; no automatic privilege expansion.
 
 | Release series | Goal | Exit criteria |
 |---|---|---|
 | 0.1–0.4.0 | Core foundation | Toolbar, updates, registry/SDK, explicit links, local gateway fixture, Ollama and handoff, Shield and read-only page inspector qualified |
-| 0.4.x | Unified browser workspace | Searchable command center, live capability explorer, metadata-only diagnostics, clear connection state and accessible toolbar |
+| 0.4.x | Unified browser workspace | Compact toolbar dashboard, full options workspace, searchable command center, live capability explorer, metadata-only diagnostics, clear account and connection state |
 | 0.5.x | External AI connectivity | Agreed IdP and deployment, device enrollment and pairing, authenticated outbound channel, revoked/expired/cross-account denial, actual ChatGPT echo, individually reviewed Nexus operations |
 | 0.6.x | Local computer integration | Optional native messaging companion, explicit project roots, bounded read operations, reviewed fixed commands, visible approvals and revocation; no unrestricted shell |
 | 0.7.x | Privacy and protection | Licensed filter-list pipeline, site exceptions, accurate privacy diagnostics, evaluate cosmetic filtering separately |
@@ -70,3 +70,5 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.12: integrated client cross-repository protocol qualification against current pinned plugin reference; no silent target fallback, stale connection-instance denial and duplicate internal session/sender regression. Await reviewed WorkOS client and independent device proof before remote transport.
 
 0.4.13: first local Workspaces slice, saved application launch sets using existing catalog IDs. Account/device pairing remains separate; no cloud persistence or app data sync until qualified. Subsequent resource references will use application-owned IDs and revisions under organization ADR 001.
+
+0.4.17: toolbar/dashboard and full options separation; shared non-authoritative last account-check status; installed version and browser-managed callback compatibility diagnostics. Actual Vivaldi login and persistent account session remain open. Scope next work to live login evidence, account session lifecycle, device proof and explicit local grants before remote execution.

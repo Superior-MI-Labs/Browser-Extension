@@ -1,13 +1,11 @@
-/* Native document scrolling: no fixed-height grid or nested main scrollport.
- * The browser determines the toolbar popup's actual viewport height. */
-html[data-surface=popup]{font-size:13px;width:420px;max-width:100%;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
-body{width:auto;min-width:0;min-height:0;margin:0;display:block;overflow:visible}
-header,footer{padding:10px 12px;gap:6px}header .brand{gap:7px}.brand strong{font-size:14px}.brand small{font-size:10px}.mark{padding:7px}.header-actions{gap:5px}.header-actions button{padding:5px 7px;font-size:11px}.pill{font-size:10px}
-nav{position:sticky;top:0;z-index:5;background:#172130;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:7px 10px}nav button{padding:7px 2px;font-size:11px;text-align:center;min-width:0}
-main{width:100%;max-width:none;min-height:0;margin:0;overflow:visible;padding:13px 12px}h1{font-size:22px;margin:4px 0 8px}h2{font-size:14px}p{margin:5px 0 10px}.eyebrow{font-size:10px}.quick-overview{margin:12px 0}.panel,.item{padding:10px;margin:8px 0}.item p{font-size:11px}.item button{flex-shrink:0;padding:6px 9px}.graph{margin:10px 0;padding:4px;max-height:none;overflow-x:auto;overscroll-behavior:auto}.graph svg{max-height:none}#launcher{gap:7px;margin-bottom:8px;grid-template-columns:1fr 1fr}#launcher a{padding:9px}footer{font-size:10px}pre{max-height:none;overflow-wrap:anywhere;white-space:pre-wrap}
-main :is(button,input,select,textarea,a,summary){scroll-margin-top:52px;scroll-margin-bottom:10px}
-main :is(.panel,.item,.connection-summary,.header-actions){min-width:0}
-main :is(.item,.connection-summary) span{overflow-wrap:anywhere}
-@media(max-width:350px){header{flex-wrap:wrap}.header-actions{margin-left:auto}nav{gap:2px;padding-inline:5px}nav button{font-size:10px;padding-inline:1px}.item{flex-wrap:wrap}}
-
-#back-top{margin:0;padding:4px 7px;font-size:10px;white-space:nowrap}
+html[data-surface=popup]{font-size:13px;width:370px;max-width:100%;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
+body{width:auto;min-width:0;min-height:0;margin:0}
+header,footer{padding:10px 12px;gap:8px}
+header .mark{padding:7px}header .brand{gap:8px}header .brand small{font-size:11px}
+main{width:100%;max-width:none;min-height:0;margin:0;padding:2px 10px 5px}
+.panel{padding:11px;margin:8px 0}p{margin:3px 0 6px;font-size:12px;overflow-wrap:anywhere}small{color:var(--muted)}
+.quick-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.quick-row>div{min-width:0}.quick-row button{flex-shrink:0}
+.quick-grid{margin:6px 0 0;gap:6px}.quick-grid button{text-align:center}
+button{padding:6px 10px}.subtle{background:transparent;border:0;padding:0;color:var(--accent);text-align:left}
+#launcher{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:8px 0 0}#launcher a{padding:7px;text-align:center;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:600}textarea{max-width:100%;width:100%;resize:vertical}footer{font-size:11px}footer button{flex-shrink:0}

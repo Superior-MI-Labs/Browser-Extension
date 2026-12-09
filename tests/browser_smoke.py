@@ -21,34 +21,25 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.end_headers();self.wfile.write(body)
     def log_message(self,*args):pass
 def qualify_scroll(popup):
-    # Test real wheel input at constrained popup-sized viewports. Playwright click()
-    # automatically scrolls controls, so it alone cannot detect a trapped scrollport.
-    for width,height in ((420,560),(340,320)):
+    # The toolbar is now a small dashboard, not the full options workspace.
+    for width,height in ((370,560),(340,320)):
         popup.set_viewport_size({"width":width,"height":height})
-        for view in ("home","connections","modules","shield","chat","browser","developer","local","activity","updates"):
-            popup.evaluate("(view)=>{location.hash=view}",view)
-            expect(popup.locator("#"+view)).to_be_visible()
-            # Start at top after navigation; assert the root is the scroll owner.
-            popup.evaluate("()=>window.scrollTo(0,0)")
-            before=popup.evaluate("()=>({height:document.scrollingElement.scrollHeight,viewport:innerHeight,main:getComputedStyle(document.querySelector('main')).overflowY})")
-            assert before["main"]=="visible",(view,before)
-            if before["height"]>before["viewport"]+2:
-                popup.mouse.move(width//2,height-30)
-                for _ in range(12):
-                    popup.mouse.wheel(0,1000)
-                    popup.wait_for_timeout(40)
-                    if popup.evaluate("()=>scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"):break
-                assert popup.evaluate("()=>scrollY>0 && scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"),(view,width,height)
-                footer=popup.locator("footer")
-                expect(footer).to_be_in_viewport()
-                expect(popup.locator("#back-top")).to_be_in_viewport()
-                popup.locator("#back-top").click()
-                assert popup.evaluate("()=>scrollY===0"),view
-            assert popup.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2"),(view,width,height)
-        popup.evaluate("()=>{location.hash='home'}")
-        expect(popup.locator("#home")).to_be_visible()
-    popup.set_viewport_size({"width":420,"height":560})
-    print("Toolbar document scrolling, wheel, sticky navigation, bottom controls and narrow viewport PASS",flush=True)
+        expect(popup.locator("#settings")).to_be_visible()
+        expect(popup.locator("#account-receipt")).to_contain_text("No completed account check")
+        expect(popup.locator("#shield-status")).to_have_text("Protection off")
+        assert popup.locator("#adapter-form").count()==0
+        assert popup.locator("#native-read").count()==0
+        assert popup.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
+        popup.evaluate("()=>window.scrollTo(0,0)")
+        if popup.evaluate("()=>document.scrollingElement.scrollHeight>innerHeight+2"):
+            popup.mouse.move(width//2,height-30)
+            for _ in range(12):
+                popup.mouse.wheel(0,1000)
+                popup.wait_for_timeout(40)
+                if popup.evaluate("()=>scrollY+innerHeight>=document.scrollingElement.scrollHeight-2"):break
+            expect(popup.locator("footer")).to_be_in_viewport()
+    popup.set_viewport_size({"width":370,"height":560})
+    print("Compact toolbar dashboard, account state and native scroll PASS",flush=True)
 
 def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion,internal=False):
     # Both real session cores, real SDK, real Chromium ports; authentication and
@@ -172,10 +163,11 @@ def run():
                 if f.is_file() and f.resolve().is_relative_to(DIST.resolve()):route.fulfill(path=f)
                 else:route.fulfill(status=404,body="not found")
             ctx.route(SITE+"**",serve)
-            popup=page();popup.goto("chrome-extension://"+bridge+"/popup.html")
-            try:expect(popup.locator("#mode")).to_have_text("v"+release["version"])
+            toolbar=page();toolbar.goto("chrome-extension://"+bridge+"/popup.html")
+            try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
-            qualify_scroll(popup)
+            qualify_scroll(toolbar)
+            popup=page();popup.goto("chrome-extension://"+bridge+"/index.html");popup.set_viewport_size({"width":1000,"height":560})
             popup.get_by_role("button",name="Home",exact=True).click()
             popup.get_by_role("button",name="Workspaces").click()
             popup.locator("#workspace-new").click()
@@ -375,7 +367,7 @@ def run():
             assert probe(), "Disabling protection must restore requests"
             print("Shield network blocking, first-party preservation, site exception, disable PASS",flush=True)
             fixture.bring_to_front()
-            denied=popup.evaluate("()=>chrome.runtime.sendMessage({type:'browser.inspect',mode:'details'})")
+            denied=toolbar.evaluate("()=>chrome.runtime.sendMessage({type:'browser.inspect',mode:'details'})")
             assert "error" in denied,denied
             print("Browser inspection without host grant rejected PASS",flush=True)
             popup.get_by_role("button",name="Home",exact=True).click()
@@ -489,7 +481,7 @@ def run():
             graph_box=popup.locator("#graph").bounding_box()
             assert graph_box
             wheel_y=max(100,min(520,graph_box["y"]+graph_box["height"]/2))
-            popup.mouse.move(200,wheel_y)
+            popup.mouse.move(max(1,min(998,graph_box["x"]+graph_box["width"]/2)),wheel_y)
             for _ in range(12):
                 popup.mouse.wheel(0,1000)
                 popup.wait_for_timeout(40)
@@ -632,7 +624,7 @@ def qualify_chat():
                 ctx.pages[0].wait_for_timeout(150)
             eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
-            pg.goto("chrome-extension://"+eid+"/popup.html")
+            pg.goto("chrome-extension://"+eid+"/index.html")
             # Actual native host registered in the isolated Chromium user-data dir.
             extract(DIST/"sdk/local-bridge-linux.zip",tmp)
             native=tmp/"local-bridge-linux"/"host.py";native.chmod(0o700)
@@ -672,27 +664,28 @@ def qualify_chat():
             print("Actual native messaging exact file grant, local read, denial and revoke PASS",flush=True)
             pg.get_by_role("button",name="Home",exact=True).click()
             print("Actual Chromium native messaging host diagnostic and echo PASS (test-only permission grant)",flush=True)
-            pg.get_by_role("button",name="Browser Tools").click()
+            toolbar=ctx.new_page();toolbar.on("pageerror",lambda e:errors.append(str(e)));toolbar.goto("chrome-extension://"+eid+"/popup.html")
+            toolbar.locator("summary").click()
             page=ctx.new_page();page.goto("http://127.0.0.1:11434/inspection?private=secret")
             page.bring_to_front()
             page.evaluate("()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('#sample'));getSelection().removeAllRanges();getSelection().addRange(range)}")
             # An ordinary extension tab stands in for the native toolbar in headless CI.
             # The fixture has a test-only loopback host grant; no native activeTab gesture.
-            pg.locator("#browser-selection").evaluate("el=>el.click()")
-            expect(pg.locator("#browser-status")).to_have_text("Inspection complete.")
-            expect(pg.locator("#browser-title")).to_have_text("Inspection fixture")
-            expect(pg.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
-            expect(pg.locator("#browser-text")).to_have_value("Selected sample")
+            toolbar.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_have_text("Inspection complete.")
+            expect(toolbar.locator("#browser-title")).to_have_text("Inspection fixture")
+            expect(toolbar.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
+            expect(toolbar.locator("#browser-text")).to_have_value("Selected sample")
             page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
-            pg.locator("#browser-selection").evaluate("el=>el.click()")
-            expect(pg.locator("#browser-status")).to_have_text("No non-editable selection found.")
-            expect(pg.locator("#browser-text")).to_have_value("")
+            toolbar.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
+            expect(toolbar.locator("#browser-text")).to_have_value("")
             page.evaluate("()=>{document.activeElement.blur();const range=document.createRange();range.setStart(document.querySelector('#sample').firstChild,0);range.setEnd(document.querySelector('#after').firstChild,5);getSelection().removeAllRanges();getSelection().addRange(range)}")
-            pg.locator("#browser-selection").evaluate("el=>el.click()")
-            expect(pg.locator("#browser-status")).to_have_text("No non-editable selection found.")
-            expect(pg.locator("#browser-text")).to_have_value("")
-            pg.locator("#browser-clear").evaluate("el=>el.click()")
-            expect(pg.locator("#browser-result")).to_be_hidden()
+            toolbar.locator("#browser-selection").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
+            expect(toolbar.locator("#browser-text")).to_have_value("")
+            toolbar.locator("#browser-clear").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-result")).to_be_hidden()
             page.close()
             pg.bring_to_front()
             pg.get_by_role("button",name="Home",exact=True).click()
@@ -803,7 +796,7 @@ def qualify_main_identity():
                 return Response.json({resource,authorization_servers:[f.wrongIssuer?"https://other.example.test":issuer],scopes_supported:["openid"],bearer_methods_supported:["header"],smi_companion:{version:1,client_id:"client_fixture",redirect_uri:redirect}});
                }
                if(url===issuer+"/oauth2/token"){
-                if(o.body.get("client_secret")!==null||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
+                if(o.body.get("client_secret")!==null||o.body.get("resource")!==resource||o.body.getAll("resource").length!==1||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
                 return Response.json({access_token:token,token_type:"bearer",expires_in:300,refresh_token:"discard-me"});
                }
                if(url===resource){
@@ -812,12 +805,12 @@ def qualify_main_identity():
                }
                throw Error("unexpected endpoint");
               };
-              chrome.identity.launchWebAuthFlow=async({url,interactive})=>{
+              chrome.identity.launchWebAuthFlow=({url,interactive},done)=>{
                const u=new URL(url);f.launches++;
-               if(!interactive||u.origin!==issuer||u.pathname!=="/oauth2/authorize"||u.searchParams.get("resource")!==resource||u.searchParams.get("redirect_uri")!==redirect||u.searchParams.get("code_challenge_method")!=="S256")throw Error("invalid launch");
+               if(!interactive||u.origin!==issuer||u.pathname!=="/oauth2/authorize"||u.searchParams.get("resource")!==resource||u.searchParams.get("redirect_uri")!==redirect||u.searchParams.get("code_challenge_method")!=="S256"||!u.searchParams.get("nonce"))throw Error("invalid launch");
                const callback=redirect+"?code=fixture&state="+u.searchParams.get("state");
-               if(f.hold)return new Promise(resolve=>{f.finish=()=>resolve(callback)});
-               return callback;
+               if(f.hold){f.finish=()=>done(callback);return;}
+               done(callback);
               };
             }""")
             assert page.evaluate("()=>accountFixture.requests.length")==0
@@ -825,6 +818,10 @@ def qualify_main_identity():
             expect(page.locator("#account-status")).to_have_text("Account authentication passed. Device not enrolled; remote access disabled.")
             assert page.evaluate("()=>accountFixture.requests.length")==3
             assert page.evaluate("()=>accountFixture.launches")==1
+            expect(page.locator("#account-receipt")).to_contain_text("Last check: passed")
+            dashboard=ctx.new_page();dashboard.goto("chrome-extension://"+eid+"/popup.html")
+            expect(dashboard.locator("#account-receipt")).to_contain_text("Last check: passed")
+            expect(dashboard.get_by_text("Not signed in · staging account check")).to_be_visible()
             assert "fixture.header.signature" not in page.locator("body").inner_text()
             assert page.evaluate("async()=>!JSON.stringify(await chrome.storage.local.get(null)).includes('fixture.header.signature')")
             expect(page.locator("#status")).to_have_text("Disconnected")
@@ -840,7 +837,8 @@ def qualify_main_identity():
             expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
             page.evaluate("()=>{accountFixture.hold=false;accountFixture.wrongIssuer=true}")
             page.locator("#account-check").click()
-            expect(page.locator("#account-status")).to_contain_text("Account check failed")
+            expect(page.locator("#account-status")).to_contain_text("[metadata_mismatch]")
+            expect(dashboard.locator("#account-receipt")).to_contain_text("Last check: failed (metadata_mismatch)")
             assert page.evaluate("()=>accountFixture.launches")==2
             assert page.evaluate("()=>accountFixture.requests.length")==5
             print("Main extension actual identity callback and account UI PASS (test-only pregrants and synthetic provider, no live login)",flush=True)

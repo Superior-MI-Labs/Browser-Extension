@@ -12,11 +12,21 @@ function decode(value,max=2048){
  return bytes;
 }
 export async function createInstallationKey({resource,now=Date.now}={}){
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+ return createInstallationSigner(pair,{resource,now});
+}
+// Internal trusted key owner only. Never expose this to a message handler.
+export async function createInstallationSigner(pair,{resource,now=Date.now}={}){
  const url=new URL(resource);
  if(typeof resource!=="string"||resource!==url.href||url.protocol!=="https:"||url.pathname!=="/companion"||url.username||url.password||url.search||url.hash||typeof now!=="function")throw Error("Invalid installation configuration");
- const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
- let privateKey=pair.privateKey;
- const {kty,crv,x,y}=await crypto.subtle.exportKey("jwk",pair.publicKey);
+ const {privateKey:secret,publicKey}=pair??{};
+ if(secret?.type!=="private"||secret.extractable!==false||secret.algorithm?.name!=="ECDSA"||secret.algorithm?.namedCurve!=="P-256"||secret.usages.length!==1||secret.usages[0]!=="sign"||publicKey?.type!=="public"||publicKey.algorithm?.name!=="ECDSA"||publicKey.algorithm?.namedCurve!=="P-256"||publicKey.usages.length!==1||publicKey.usages[0]!=="verify")throw Error("Invalid installation key");
+ // Validate the persisted pair really corresponds; no key export or user data.
+ const check=crypto.getRandomValues(new Uint8Array(32));
+ const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},secret,check);
+ if(!await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},publicKey,sig,check))throw Error("Invalid installation key");
+ let privateKey=secret;
+ const {kty,crv,x,y}=await crypto.subtle.exportKey("jwk",publicKey);
  const publicJwk=Object.freeze({kty,crv,x,y});
  // RFC 7638 lexicographic member order for an EC public JWK.
  const keyThumbprint=encodeBytes(new Uint8Array(await crypto.subtle.digest("SHA-256",utf8.encode(JSON.stringify({crv,kty,x,y})))));
@@ -33,18 +43,19 @@ export async function createInstallationKey({resource,now=Date.now}={}){
      !Number.isSafeInteger(challenge.expiresAt)||challenge.expiresAt<=at||challenge.expiresAt>at+65000||
      typeof challenge.signingInput!=="string"||challenge.signingInput.length>2048||
      typeof challenge.challengeId!=="string"||challenge.challengeId.length!==43||decode(challenge.challengeId,43).length!==32)throw Error("Invalid challenge");
-   const [h,p,...extra]=challenge.signingInput.split(".");
+   const {signingInput,expiresAt,challengeId}=challenge;
+   const [h,p,...extra]=signingInput.split(".");
    if(extra.length||h!==header||!p)throw Error("Invalid challenge header");
    const claims=JSON.parse(decoder.decode(decode(p)));
    if(!exact(claims,["aud","jti","iat","exp","purpose"])||
-     claims.aud!==resource||claims.jti!==challenge.challengeId||claims.purpose!==purpose||
+     claims.aud!==resource||claims.jti!==challengeId||claims.purpose!==purpose||
      !Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||
      claims.iat<0||claims.exp<=claims.iat||claims.exp-claims.iat>60||claims.iat>Math.floor(at/1000)+5||
-     claims.exp*1000!==challenge.expiresAt||
-     p!==segment({aud:resource,jti:challenge.challengeId,iat:claims.iat,exp:claims.exp,purpose}))throw Error("Invalid challenge payload");
-   const key=privateKey,signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,utf8.encode(challenge.signingInput));
-   if(privateKey!==key||now()>=challenge.expiresAt||signature.byteLength!==64)throw Error("Expired or closed");
-   return challenge.signingInput+"."+encodeBytes(new Uint8Array(signature));
+     claims.exp*1000!==expiresAt||
+     p!==segment({aud:resource,jti:challengeId,iat:claims.iat,exp:claims.exp,purpose}))throw Error("Invalid challenge payload");
+   const key=privateKey,signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,utf8.encode(signingInput));
+   if(privateKey!==key||now()>=expiresAt||signature.byteLength!==64)throw Error("Expired or closed");
+   return signingInput+"."+encodeBytes(new Uint8Array(signature));
   }catch{throw Error("Installation proof denied")}
   finally{busy=false}
  }
