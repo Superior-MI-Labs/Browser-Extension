@@ -1,4 +1,4 @@
-import {ACCOUNT_CHECK_KEY,readAccountSummary} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
 import {atlasGraph,arrowSegment,endpointRelationships} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
@@ -413,8 +413,8 @@ $("send").addEventListener("click",()=>safe(async()=>{const result=await echoReq
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=true;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
 if(installed){
- const accountReceipt=async()=>{$("account-receipt").textContent="No active account session. "+await readAccountSummary();};
- accountReceipt().catch(()=>{});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c[ACCOUNT_CHECK_KEY])accountReceipt().catch(()=>{});});
+ const accountReceipt=async()=>{$("account-receipt").textContent=accountStateLabel(await readAccountState())+" · "+await readAccountSummary();};
+ accountReceipt().catch(()=>{});chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")accountReceipt().catch(()=>{});});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))accountReceipt().catch(()=>{});});
 }
 $("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
 $("open-workspace").hidden=true;
