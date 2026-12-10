@@ -1,6 +1,6 @@
 // A historical diagnostic receipt, never a token, session or authorization.
 export const ACCOUNT_CHECK_KEY="smi.account.check.v1";
-export const ACCOUNT_FAILURES=Object.freeze(["metadata_unavailable","metadata_mismatch","provider_launch_failed","callback_rejected","token_exchange_failed","gateway_verification_failed","local_setup_failed","identity_unavailable","callback_mismatch"]);
+export const ACCOUNT_FAILURES=Object.freeze(["metadata_unavailable","metadata_mismatch","provider_launch_failed","callback_rejected","token_exchange_failed","gateway_verification_failed","gateway_credential_rejected","gateway_unavailable","local_setup_failed","identity_unavailable","callback_mismatch"]);
 export function normalizeAccountCheck(raw,version,now=Date.now()){
  if(!raw||raw.version!==version||!Number.isSafeInteger(raw.at)||raw.at<0||raw.at>now||
  !["passed","failed"].includes(raw.status)||raw.status==="passed"&&raw.code!==null||raw.status==="failed"&&!ACCOUNT_FAILURES.includes(raw.code))return null;

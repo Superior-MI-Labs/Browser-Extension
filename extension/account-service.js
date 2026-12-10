@@ -32,7 +32,7 @@ export function createAccountService(api=chrome){
    if(signal.aborted||!verified)throw fail("cancelled");
    return {...verified,result};
   },
-  verify:async(v,options)=>{try{return await verifyCompanionCredential(v,options);}catch{throw fail("gateway_verification_failed");}}
+  verify:async(v,options)=>{try{return await verifyCompanionCredential(v,options);}catch(error){throw fail(["gateway_credential_rejected","gateway_unavailable"].includes(error?.code)?error.code:"gateway_verification_failed");}}
  });
  const receipt=async(status,code=null)=>{try{await saveAccountCheck(status,code,api);}catch{}};
  async function handle(message){

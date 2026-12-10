@@ -786,7 +786,7 @@ def qualify_main_identity():
               const base="https://openai-plugin.onrender.com",issuer="https://organic-school-43-staging.authkit.app";
               const resource=base+"/companion",metadata=base+"/.well-known/oauth-protected-resource/companion";
               const redirect=chrome.identity.getRedirectURL("oauth/companion"),token="fixture.header.signature";
-              globalThis.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false};
+              globalThis.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false,gatewayStatus:200};
               const f=globalThis.accountFixture;
               globalThis.fetch=async(url,o)=>{
                f.requests.push(url);
@@ -801,6 +801,7 @@ def qualify_main_identity():
                }
                if(url===resource){
                 if(o.headers.authorization!=="Bearer "+token)throw Error("missing credential");
+                if(f.gatewayStatus!==200)return Response.json({error:"private provider detail"},{status:f.gatewayStatus});
                 return Response.json({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
                }
                throw Error("unexpected endpoint");
@@ -860,6 +861,22 @@ def qualify_main_identity():
             expect(dashboard.locator("#account-receipt")).to_contain_text("Last check: failed (metadata_mismatch)")
             assert worker.evaluate("()=>accountFixture.launches")==2
             assert worker.evaluate("()=>accountFixture.requests.length")==5
+            worker.evaluate("()=>{accountFixture.wrongIssuer=false;accountFixture.gatewayStatus=401}")
+            page.locator("#account-check").click()
+            expect(page.locator("#account-status")).to_contain_text("[gateway_credential_rejected]")
+            expect(page.locator("#account-receipt")).to_contain_text("gateway_credential_rejected")
+            assert "private provider detail" not in page.locator("body").inner_text()
+            expect(page.locator("#account-session-state")).to_have_text("Not signed in")
+            expect(page.locator("#account-expiry")).to_contain_text("expire automatically")
+            worker.evaluate("()=>{accountFixture.gatewayStatus=200}")
+            page.locator("#account-check").click()
+            expect(page.locator("#account-session-state")).to_contain_text("Signed in")
+            worker.evaluate("()=>{accountFixture.gatewayStatus=503}")
+            page.locator("#account-recheck").click()
+            expect(page.locator("#account-status")).to_contain_text("[gateway_unavailable]")
+            expect(page.locator("#account-session-state")).to_have_text("Not signed in")
+            assert page.evaluate("async()=>!(await chrome.storage.session.get('smi.account.session.v1'))['smi.account.session.v1']")
+            print("Packaged account feedback: credential rejection, service unavailable, fail-closed recheck and expiry guidance PASS",flush=True)
             print("Main extension worker account session, cross-surface sign-out, cancellation and callback PASS (synthetic provider; no live login)",flush=True)
         finally:ctx.close()
 

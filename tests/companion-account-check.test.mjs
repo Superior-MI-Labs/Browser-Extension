@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {prepareCompanionAccountCheck,STAGING_GATEWAY,redirectFor} from "../website/sdk/oauth-preflight.js";
+import {prepareCompanionAccountCheck,verifyCompanionCredential,STAGING_GATEWAY,redirectFor} from "../website/sdk/oauth-preflight.js";
 const id="a".repeat(32),redirect=redirectFor(id),issuer="https://identity.example.test",clientId="client_fixture",resource=STAGING_GATEWAY+"/companion",metadataUrl=STAGING_GATEWAY+"/.well-known/oauth-protected-resource/companion";
 const metadata={resource,authorization_servers:[issuer],scopes_supported:["openid"],bearer_methods_supported:["header"],smi_companion:{version:1,client_id:clientId,redirect_uri:redirect}};
 const token="fixture.header.signature",result={status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"};
@@ -82,4 +82,25 @@ test("failure stage codes are bounded and contain no provider details",async()=>
  await assert.rejects(exchange.run({launch:h.launch}),{code:"token_exchange_failed"});
  const i=fixture({reply:{...result,authenticated:false}}),gateway=await i.prepare();
  await assert.rejects(gateway.run({launch:i.launch}),{code:"gateway_verification_failed"});
+});
+
+test("credential rejection and service unavailability have finite distinct codes for login and recheck",async()=>{
+ const cases=[
+  ...[401,403].map(status=>({code:"gateway_credential_rejected",respond:()=>new Response("private provider detail",{status})})),
+  ...[429,500,502,503,504].map(status=>({code:"gateway_unavailable",respond:()=>new Response("private provider detail",{status})})),
+  {code:"gateway_unavailable",respond:()=>{throw Error("private network detail")}}
+ ];
+ for(const {code,respond} of cases){
+  const f=fixture({fetchOverride:async url=>url===resource?respond():null}),check=await f.prepare();
+  await assert.rejects(check.run({launch:f.launch,onVerified:()=>assert.fail("must not verify")}),{message:"Companion account check failed",code});
+  await assert.rejects(verifyCompanionCredential({accessToken:token,expiresAt:Date.now()+300000},{fetchImpl:async()=>respond()}),{code});
+  assert.equal(f.calls.length,3);
+ }
+});
+test("cancellation, unexpected URL or invalid response cannot masquerade as verified or credential rejection",async()=>{
+ const controller=new AbortController(),credential={accessToken:token,expiresAt:Date.now()+300000};
+ await assert.rejects(verifyCompanionCredential(credential,{signal:controller.signal,fetchImpl:async()=>{controller.abort();return new Response("private",{status:401});}}),e=>!["gateway_credential_rejected","gateway_unavailable"].includes(e.code));
+ const unexpected=new Response("private",{status:401});Object.defineProperty(unexpected,"url",{value:"https://other.example.test/companion"});
+ await assert.rejects(verifyCompanionCredential(credential,{fetchImpl:async()=>unexpected}),e=>e.code!=="gateway_credential_rejected");
+ await assert.rejects(verifyCompanionCredential(credential,{fetchImpl:async()=>Response.json({...result,subject:"private"})}));
 });
