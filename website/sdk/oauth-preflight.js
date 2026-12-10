@@ -1,5 +1,5 @@
 // Trusted public-client PKCE transaction and bounded exchange candidate.
-// Not wired to live login; account/device identity remains gateway-verified.
+// Used by the installed account service; account/device identity remains gateway-verified.
 export const CALLBACK_PATH="oauth/companion";
 export function redirectFor(id){if(typeof id!=="string"||!/^[a-p]{32}$/.test(id))throw Error("Invalid extension ID");return "https://"+id+".chromiumapp.org/"+CALLBACK_PATH;}
 const stagedError=(message,code)=>Object.assign(Error(message),{code});
@@ -119,7 +119,18 @@ async function readGatewayJson(url,{fetchImpl,signal,token,now=Date.now,expiresA
  // the extended deadline; credential-bearing requests keep the short bound.
  const timeout=AbortSignal.timeout(token?10000:90000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
  if(combined.aborted||now()>=expiresAt)throw Error("Cancelled");
- const response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});
+ let response;
+ try{response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});}
+ catch{
+  if(token&&!signal?.aborted&&now()<expiresAt)throw stagedError("Companion gateway unavailable","gateway_unavailable");
+  throw Error("Gateway request failed");
+ }
+ // Only classify exact, nonredirected responses to a credential-bearing
+ // request. Do not consume or display any untrusted error body or headers.
+ if(token&&!combined.aborted&&now()<expiresAt&&!response.redirected&&(!response.url||response.url===url)&&!response.ok){
+  const code=[401,403].includes(response.status)?"gateway_credential_rejected":response.status===429||response.status>=500&&response.status<=599?"gateway_unavailable":null;
+  if(code){void response.body?.cancel().catch(()=>{});throw stagedError("Companion gateway check failed",code);}
+ }
  return boundedJson(response,{url,limit:8192,signal:combined,live:()=>now()<expiresAt});
 }
 // Reuse the exact gateway verification for live account-session rechecks.
@@ -173,7 +184,7 @@ export async function prepareCompanionAccountCheck({expectedId,fetchImpl=fetch,s
     // Default diagnostic API still returns no credentials.
     if(onVerified!==undefined){if(typeof onVerified!=="function")throw Error("Invalid session owner");onVerified(credential);}
     return result;
-   }catch(e){throw stagedError("Companion account check failed",e?.code==="token_exchange_failed"?"token_exchange_failed":stage)}
+   }catch(e){const code=e?.code==="token_exchange_failed"?"token_exchange_failed":stage==="gateway_verification_failed"&&["gateway_credential_rejected","gateway_unavailable"].includes(e?.code)?e.code:stage;throw stagedError("Companion account check failed",code)}
    finally{combined.removeEventListener("abort",stop);tx?.close();controller.abort();}
   }
   // No credential, account identifiers or grants are retained or returned.

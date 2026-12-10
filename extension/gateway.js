@@ -66,12 +66,12 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  const accountHosts={origins:[STAGING_GATEWAY+"/*",STAGING_ISSUER+"/*"]};
  const accountPermissions={permissions:["identity"],...accountHosts};
  let accountJob=false,seq=0,actionEpoch=0,expiryTimer;
- const messages={identity_unavailable:"Browser identity API is unavailable.",callback_mismatch:"Browser callback mismatch.",metadata_unavailable:"Gateway configuration unavailable.",metadata_mismatch:"Gateway configuration mismatch.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"Gateway rejected or could not verify the credential.",local_setup_failed:"Local identity or permission check failed.",busy:"An account operation is already running.",cancelled:"Account check cancelled. Close any remaining provider sign-in window."};
+ const messages={identity_unavailable:"Browser identity API is unavailable.",callback_mismatch:"Browser callback mismatch.",metadata_unavailable:"Gateway configuration unavailable.",metadata_mismatch:"Gateway configuration mismatch.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"The gateway response could not be verified. Sign in again or check service status.",gateway_credential_rejected:"This sign-in was not accepted by the gateway. Check that you selected the authorized account.",gateway_unavailable:"The gateway could not complete the check. Try again when the service is available.",local_setup_failed:"Local identity or permission check failed.",busy:"An account operation is already running.",cancelled:"Account check cancelled. Close any remaining provider sign-in window."};
  function renderAccount(a){
   clearTimeout(expiryTimer);
   const signed=a.status==="signed-in"&&a.expiresAt>Date.now();
   $("account-session-state").textContent=accountStateLabel(a);
-  $("account-expiry").textContent=signed?"Expires: "+new Date(a.expiresAt).toLocaleTimeString():"";
+  $("account-expiry").textContent=signed?"Expires: "+new Date(a.expiresAt).toLocaleTimeString():"Short-lived staging sessions expire automatically. Sign in again to start a new session.";
   $("account-check").disabled=accountJob||a.busy;
   $("account-cancel").disabled=!a.busy&&!accountJob;
   $("account-recheck").disabled=!signed||a.busy||accountJob;
