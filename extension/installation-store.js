@@ -1,6 +1,6 @@
-// Worker-owned candidate. Not packaged or reachable via extension messages.
+// Worker-owned installation storage. No direct message handler or key export.
 // IndexedDB structured clone preserves nonextractable CryptoKey objects.
-import {createInstallationSigner} from "../../website/sdk/installation-proof.js";
+import {createInstallationSigner} from "./sdk/installation-proof.js";
 const DB="smi-installation-identity-v1",STORE="keys",ID="installation";
 function open(){
  return new Promise((resolve,reject)=>{

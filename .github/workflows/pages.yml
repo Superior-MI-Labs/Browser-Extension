@@ -23,6 +23,9 @@ jobs:
           node --check extension/account-status.js
           node --check extension/account-session.js
           node --check extension/account-service.js
+          node --check extension/installation-store.js
+          node --check extension/installation-service.js
+          node --check website/sdk/installation-proof.js
           node --check website/sdk/companion-session.js
           node --check website/sdk/oauth-preflight.js
           node --check extension/browser-tools.js

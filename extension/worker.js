@@ -1,3 +1,4 @@
+import {createInstallationService} from "./installation-service.js";
 import {createAccountService} from "./account-service.js";
 import {createLocalService} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
@@ -9,9 +10,14 @@ import {apply,initialState} from "./core.js";
 const KEY="smi.state.v1";
 const localService=createLocalService(chrome);
 const accountService=createAccountService(chrome);
+const installationService=createInstallationService();
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
+ if(["installation.status","installation.prepare"].includes(message?.type)){
+  if(!local||page!==chrome.runtime.getURL("gateway.html")||sender.frameId!==0||sender.tab?.incognito===true){reply({error:"Unauthorized sender"});return false;}
+  installationService.handle(message).then(reply,()=>reply({error:"Installation service unavailable"}));return true;
+ }
  if(["account.status","account.signIn","account.signOut","account.cancel","account.recheck"].includes(message?.type)){
   const gateway=page===chrome.runtime.getURL("gateway.html");
   if(!local||!(gateway||message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page))){reply({error:"Unauthorized sender"});return false;}
