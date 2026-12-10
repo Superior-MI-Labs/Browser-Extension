@@ -1,5 +1,5 @@
 """Real installed test-only MV3 worker: persistent CryptoKey storage.
-No production extension packaging, network, account, grants or device enrollment.
+Uses the same production store and SDK bytes, no network, account, grants or enrollment.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,9 +18,9 @@ def start(pw,fixture,profile):
 with TemporaryDirectory() as tmp,sync_playwright() as pw:
     tmp=Path(tmp);fixture=tmp/"fixture";fixture.mkdir()
     (fixture/"manifest.json").write_text(json.dumps({"manifest_version":3,"name":"Installation storage qualification fixture","version":"0.0.1","background":{"service_worker":"worker.js","type":"module"}}))
-    (fixture/"worker.js").write_text('import * as store from "./experiments/installation-key/store.js";globalThis.fixture=store;')
-    for path in ["website/sdk/installation-proof.js","experiments/installation-key/store.js"]:
-        dest=fixture/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/path,dest)
+    (fixture/"worker.js").write_text('import * as store from "./installation-store.js";globalThis.fixture=store;')
+    for source,path in [("website/sdk/installation-proof.js","sdk/installation-proof.js"),("extension/installation-store.js","installation-store.js")]:
+        dest=fixture/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/source,dest)
     a,w=start(pw,fixture,tmp/"a")
     try:
         assert w.evaluate('async()=>await fixture.loadInstallation({resource:"https://gateway.example.test/companion"})===null')

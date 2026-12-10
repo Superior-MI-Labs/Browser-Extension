@@ -814,6 +814,13 @@ def qualify_main_identity():
               };
             }""")
             assert worker.evaluate("()=>accountFixture.requests.length")==0
+            expect(page.locator("#installation-status")).to_have_text("Browser not prepared.")
+            assert page.evaluate("async()=>!!(await chrome.runtime.sendMessage({type:'installation.prepare',resource:'https://other.example.test/companion'})).error")
+            assert page.evaluate("async()=>!!(await chrome.runtime.sendMessage({type:'installation.prove',challenge:'arbitrary'})).error")
+            page.locator("#installation-prepare").click()
+            expect(page.locator("#installation-status")).to_have_text("Browser prepared locally. Not enrolled; remote access disabled.")
+            assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({type:'installation.status'});return JSON.stringify(r)===JSON.stringify({installation:{status:'prepared',deviceEnrolled:false,remoteAccess:false}})}")
+            assert worker.evaluate("()=>accountFixture.requests.length")==0
             page.locator("#account-check").click()
             expect(page.locator("#account-status")).to_have_text("Account authentication passed. Device not enrolled; remote access disabled.")
             assert worker.evaluate("()=>accountFixture.requests.length")==3
@@ -824,9 +831,13 @@ def qualify_main_identity():
             expect(dashboard.locator("#account-session-state")).to_contain_text("Signed in")
             assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({type:'account.status'});return r.account.status==='signed-in'&&!JSON.stringify(r).includes('fixture.header.signature')}")
             assert dashboard.evaluate("async()=>!!(await chrome.runtime.sendMessage({type:'account.signOut'})).error")
+            assert dashboard.evaluate("async()=>!!(await chrome.runtime.sendMessage({type:'installation.prepare'})).error")
             page.locator("#account-sign-out").click()
             expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in")
             assert page.evaluate("async()=>!(await chrome.storage.session.get('smi.account.session.v1'))['smi.account.session.v1']")
+            expect(page.locator("#installation-status")).to_have_text("Browser prepared locally. Not enrolled; remote access disabled.")
+            assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({type:'installation.status'});return r.installation.status==='prepared'&&!r.installation.remoteAccess&&!r.installation.deviceEnrolled}")
+            print("Packaged worker local preparation, no network, no key disclosure, sender denial and sign-out independence PASS",flush=True)
             assert "fixture.header.signature" not in page.locator("body").inner_text()
             assert page.evaluate("async()=>!JSON.stringify(await chrome.storage.local.get(null)).includes('fixture.header.signature')")
             expect(page.locator("#status")).to_have_text("Disconnected")

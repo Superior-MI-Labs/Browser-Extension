@@ -105,3 +105,23 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="account.changed")refreshAccount().catch(()=>{});});
  chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&c["smi.account.session.v1"])refreshAccount().catch(()=>{});});
  refreshAccount().catch(()=>{$("account-session-state").textContent="Account status unavailable.";});
+
+// Local-only preparation; no credential, account identity, fingerprint or key
+// crosses the UI boundary. Only an explicit button action creates a key.
+let installationBusy=false,installationSeq=0;
+async function installationStatus(prepare=false){
+ if(installationBusy)return;
+ const seq=++installationSeq;installationBusy=prepare;
+ $("installation-prepare").disabled=true;
+ if(prepare)$("installation-status").textContent="Preparing this browser…";
+ try{
+  const out=await chrome.runtime.sendMessage({type:prepare?"installation.prepare":"installation.status"});
+  if(seq!==installationSeq)return;
+  const state=out?.installation?.status;
+  $("installation-status").textContent=state==="prepared"?"Browser prepared locally. Not enrolled; remote access disabled.":state==="not-prepared"?"Browser not prepared.":"Local device storage unavailable.";
+  $("installation-prepare").disabled=state!=="not-prepared";
+ }catch{if(seq===installationSeq){$("installation-status").textContent="Local device storage unavailable.";}}
+ finally{if(seq===installationSeq)installationBusy=false;}
+}
+$("installation-prepare").addEventListener("click",()=>installationStatus(true));
+installationStatus();
