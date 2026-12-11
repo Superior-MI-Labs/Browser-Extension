@@ -44,3 +44,56 @@ test("unverified or malformed credentials never become a session",async()=>{
   const f=fixture(),s=createAccountSession({...f.config,authenticate:async()=>c});await assert.rejects(s.signIn());assert.equal((await s.status()).status,"signed-out");
  }
 });
+
+test("replacement removes former credential before asynchronous permission and provider checks",async()=>{
+ const f=fixture(),gate=deferred(),started=deferred();
+ let hold=false;
+ const s=createAccountSession({...f.config,hasPermission:async()=>{
+  if(hold){started.resolve();await gate.promise;}return true;
+ }});
+ await s.signIn();hold=true;
+ const attempt=s.signIn();await started.promise;
+ assert.equal(f.stored()[ACCOUNT_SESSION_KEY],undefined);
+ const status=await s.status();assert.equal(status.status,"signed-out");assert.equal(status.busy,true);
+ hold=false;gate.resolve();assert.equal((await attempt).status,"signed-in");
+});
+test("a status read begun before logout does not return the old signed-in state",async()=>{
+ const f=fixture(),gate=deferred(),started=deferred();
+ let hold=false;
+ const s=createAccountSession({...f.config,hasPermission:async()=>{
+  if(hold){started.resolve();await gate.promise;}return true;
+ }});
+ await s.signIn();hold=true;
+ const read=s.status();await started.promise;
+ const logout=s.signOut();hold=false;gate.resolve();
+ assert.equal((await read).status,"signed-out");
+ assert.equal((await logout).status,"signed-out");
+ assert.equal(f.stored()[ACCOUNT_SESSION_KEY],undefined);
+});
+test("cancelled revalidation cannot retain the previous credential or accept a late result",async()=>{
+ const f=fixture(),gate=deferred(),started=deferred();
+ const s=createAccountSession({...f.config,verify:async()=>{started.resolve();return gate.promise}});
+ await s.signIn();
+ const attempt=s.recheck(),rejected=assert.rejects(attempt,{code:"cancelled"});await started.promise;
+ assert.equal((await s.cancel()).status,"signed-out");
+ assert.equal(f.stored()[ACCOUNT_SESSION_KEY],undefined);
+ gate.resolve(ok);await rejected;
+ assert.equal((await s.status()).status,"signed-out");
+});
+test("observed expiry during a pending recheck invalidates it and removes the credential",async()=>{
+ const f=fixture(),gate=deferred(),started=deferred();
+ const s=createAccountSession({...f.config,verify:async()=>{started.resolve();return gate.promise}});
+ await s.signIn();
+ const attempt=s.recheck(),rejected=assert.rejects(attempt,{code:"cancelled"});await started.promise;
+ f.advance(300000);
+ assert.equal((await s.status()).status,"signed-out");
+ assert.equal(f.stored()[ACCOUNT_SESSION_KEY],undefined);
+ gate.resolve(ok);await rejected;assert.equal(f.expiry(),null);
+});
+test("permission loss during alarm scheduling denies the commit",async()=>{
+ const f=fixture();
+ const s=createAccountSession({...f.config,onExpiry:async at=>{if(at!==null)f.revoke()}});
+ await assert.rejects(s.signIn());
+ assert.equal(f.stored()[ACCOUNT_SESSION_KEY],undefined);
+ assert.equal((await s.status()).status,"signed-out");
+});

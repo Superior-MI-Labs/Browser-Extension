@@ -9,33 +9,55 @@ export function createAccountSession({storage,hasPermission,authenticate,verify,
  const enqueue=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p;};
  async function erase(){await storage.remove(ACCOUNT_SESSION_KEY);await onExpiry(null);}
  async function read(){
+  const readingJob=job,readingEpoch=epoch;
   const v=(await storage.get(ACCOUNT_SESSION_KEY))[ACCOUNT_SESSION_KEY];
-  if(!valid(v,now())||!await hasPermission()||!valid(v,now())){if(v!==undefined)await erase();return null;}
+  if(!valid(v,now())||!await hasPermission()||!valid(v,now())){
+   if(v!==undefined){
+    // Expiry or permission loss during revalidation invalidates that exact
+    // operation; never abort a newer replacement account.
+    if(job===readingJob&&epoch===readingEpoch&&job?.kind==="recheck")stop();
+    await erase();
+   }
+   return null;
+  }
   return v;
  }
- async function status(){return enqueue(async()=>state(await read(),now(),!!job));}
+ async function status(){return enqueue(async()=>{
+  const readingEpoch=epoch,v=await read();
+  // An in-flight status read must not expose a previous session after a
+  // replacement, cancellation or logout was requested.
+  return state(readingEpoch===epoch?v:null,now(),!!job);
+ });}
  function stop(){epoch++;job?.controller.abort();}
  function signOut(){stop();return enqueue(async()=>{await erase();return state(null,now(),!!job);});}
- function cancel(){stop();return enqueue(async()=>state(await read(),now(),!!job));}
+ function cancel(){
+  const pending=!!job;stop();
+  return enqueue(async()=>{
+   if(pending){await erase();return state(null,now(),!!job);}
+   return state(await read(),now(),!!job);
+  });
+ }
  async function commit(v,active){
   if(!active()||!valid(v,now())||!await hasPermission()||!active())throw Error("Account check cancelled");
   await storage.set({[ACCOUNT_SESSION_KEY]:{accessToken:v.accessToken,expiresAt:v.expiresAt,verifiedAt:v.verifiedAt}});
   // A cancellation or revocation may occur while the storage operation is pending.
   if(!active()||!await hasPermission()||!active()||!valid(v,now())){await erase();throw Error("Account check cancelled");}
   await onExpiry(v.expiresAt);
-  if(!active()||!valid(v,now())){await erase();throw Error("Account check cancelled");}
+  if(!active()||!valid(v,now())||!await hasPermission()||!active()||!valid(v,now())){await erase();throw Error("Account check cancelled");}
   return state(v,now(),false);
  }
  function execute(kind){
   if(job)throw Error("Account operation already running");
-  const current={epoch:++epoch,controller:new AbortController()};job=current;
+  const current={epoch:++epoch,kind,controller:new AbortController()};job=current;
   const active=()=>job===current&&epoch===current.epoch&&!current.controller.signal.aborted;
+  // Queue removal synchronously at replacement start, before any permission
+  // or provider await; subsequent status reads cannot observe the old session.
+  const replacing=kind==="signin"?enqueue(erase):null;
   return (async()=>{
    try{
+    if(replacing)await replacing;
     if(!await hasPermission()||!active())throw Error("Account permission unavailable");
     if(kind==="signin"){
-     // Replacing an account must never leave the previous account active.
-     await enqueue(erase);
      const credential=await authenticate({signal:current.controller.signal});
      if(!active())throw Error("Account check cancelled");
      if(!credential||!passed(credential.result))throw Error("Account not verified");
