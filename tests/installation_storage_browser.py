@@ -57,4 +57,39 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
         other=w.evaluate("""async()=>{const k=await fixture.createInstallation({resource:"https://gateway.example.test/companion"});return k.keyThumbprint}""")
         assert other not in (identity["thumb"],replacement["thumb"])
     finally:b.close()
+    c,w=start(pw,fixture,tmp/"c")
+    try:
+        assert w.evaluate("""async()=>{
+          const options={resource:"https://gateway.example.test/companion"};
+          try{await fixture.createInstallation({resource:"https://gateway.example.test/wrong"});return false}catch{}
+          return await fixture.loadInstallation(options)===null;
+        }""")
+        assert w.evaluate("""async()=>{
+          const options={resource:"https://gateway.example.test/companion"};
+          const db=await new Promise((ok,bad)=>{const r=indexedDB.open("smi-installation-identity-v1",1);r.onsuccess=()=>ok(r.result);r.onerror=bad;});
+          const write=value=>new Promise((ok,bad)=>{const tx=db.transaction("keys","readwrite");tx.objectStore("keys").put(value,"installation");tx.oncomplete=ok;tx.onabort=bad;});
+          const read=()=>new Promise((ok,bad)=>{const r=db.transaction("keys").objectStore("keys").openCursor("installation");r.onsuccess=()=>ok(r.result===null?{exists:false}:{exists:true,value:r.result.value});r.onerror=bad;});
+          const denies=async fn=>{try{await fn();return false}catch{return true}};
+          try{
+            for(const value of [null,undefined,{}, {generation:"invalid",pair:{}}, {generation:crypto.randomUUID(),pair:{privateKey:null,publicKey:null}}]){
+              await write(value);
+              if(!await denies(()=>fixture.loadInstallation(options))||!await denies(()=>fixture.createInstallation(options)))return false;
+              const after=await read();
+              if(!after.exists||JSON.stringify(after.value)!==JSON.stringify(value))return false;
+            }
+            return true;
+          }finally{db.close()}
+        }""")
+    finally:c.close()
+    d,w=start(pw,fixture,tmp/"d")
+    try:
+        assert w.evaluate("""async()=>{
+          const db=await new Promise((ok,bad)=>{const r=indexedDB.open("smi-installation-identity-v1",2);r.onupgradeneeded=()=>r.result.createObjectStore("keys");r.onsuccess=()=>ok(r.result);r.onerror=bad;});
+          db.close();
+          const options={resource:"https://gateway.example.test/companion"};
+          for(const fn of [fixture.loadInstallation,fixture.createInstallation]){try{await fn(options);return false}catch{}}
+          return true;
+        }""")
+    finally:d.close()
+print("Installation storage integrity: invalid configuration, corrupt values, incompatible database version and no silent replacement PASS")
 print("Installed MV3 fixture: concurrent creation, browser restart, nonextractability, explicit reset, stale generation and profile isolation PASS")
