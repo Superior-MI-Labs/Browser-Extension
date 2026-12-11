@@ -899,9 +899,11 @@ def qualify_main_identity():
                 if worker.evaluate("()=>typeof accountFixture.finish==='function'"):break
                 page.wait_for_timeout(50)
             assert worker.evaluate("()=>typeof accountFixture.finish==='function'")
-            expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in")
+            expect(dashboard.locator("#account-session-state")).to_have_text("Signing in…")
+            assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({type:'account.status'});return r.account.status==='signed-out'&&r.account.busy}")
             assert page.evaluate("async()=>!(await chrome.storage.session.get('smi.account.session.v1'))['smi.account.session.v1']")
             page.locator("#account-cancel").click()
+            expect(page.locator("#account-status")).to_contain_text("Account check cancelled.")
             worker.evaluate("()=>accountFixture.finish()")
             expect(page.locator("#account-check")).to_be_enabled()
             expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in")
