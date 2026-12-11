@@ -36,7 +36,8 @@ export function createAccountService(api=chrome){
  });
  const receipt=async(status,code=null)=>{try{await saveAccountCheck(status,code,api);}catch{}};
  async function handle(message){
-  const type=message?.type;
+  if(!message||Object.keys(message).length!==1)return {error:"Invalid account request"};
+  const type=message.type;
   if(type==="account.status")return {account:await session.status()};
   if(type==="account.cancel"||type==="account.signOut"){
    try{return {account:await (type==="account.cancel"?session.cancel():session.signOut())};}finally{changed();}

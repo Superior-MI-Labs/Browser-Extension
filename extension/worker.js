@@ -19,8 +19,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   installationService.handle(message).then(reply,()=>reply({error:"Installation service unavailable"}));return true;
  }
  if(["account.status","account.signIn","account.signOut","account.cancel","account.recheck"].includes(message?.type)){
-  const gateway=page===chrome.runtime.getURL("gateway.html");
-  if(!local||!(gateway||message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page))){reply({error:"Unauthorized sender"});return false;}
+  const gateway=page===chrome.runtime.getURL("gateway.html")&&sender.frameId===0;
+  // Only the top-level gateway tab may mutate account state. A toolbar
+  // popup can lack tab/frame metadata; permit only its read-only status.
+  const statusSurface=message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)&&
+   (sender.frameId===0||(sender.frameId===undefined&&sender.tab===undefined));
+  if(!local||sender.tab?.incognito===true||!(gateway||statusSurface)){reply({error:"Unauthorized sender"});return false;}
   accountService.handle(message).then(reply,()=>reply({error:"Account service unavailable"}));return true;
  }
  if(!local||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)){reply({error:"Unauthorized sender"});return false;}
