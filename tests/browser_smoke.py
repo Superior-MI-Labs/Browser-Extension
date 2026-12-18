@@ -780,6 +780,12 @@ def qualify_main_identity():
             expect(page.locator("#callback")).to_have_value("https://"+eid+".chromiumapp.org/oauth/companion")
             assert page.evaluate("()=>chrome.identity.getRedirectURL('oauth/companion')")=="https://"+eid+".chromiumapp.org/oauth/companion"
             expect(page.locator("#account-status")).to_have_text("Not checked.")
+            hub_link=page.locator("#hub-account")
+            expect(hub_link).to_have_attribute("href","https://superior-mi-hub.onrender.com/account#integrations")
+            expect(hub_link).to_have_attribute("target","_blank")
+            expect(hub_link).to_have_attribute("rel","noopener noreferrer")
+            expect(hub_link).to_have_attribute("referrerpolicy","no-referrer")
+            # Navigation is not a sign-in or remote connection; never follow the live link in this fixture.
             # Synthetic provider/gateway only; exercise the real built page,
             # Chromium permissions API, callback API, DOM and SDK composition.
             worker.evaluate("""()=>{
