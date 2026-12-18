@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ACCOUNT_CHECK_KEY,normalizeAccountCheck,accountSummary,saveAccountCheck,readAccountSummary} from "../extension/account-status.js";
+import {ACCOUNT_CHECK_KEY,normalizeAccountCheck,accountSummary,saveAccountCheck,readAccountSummary,accountExpiryLabel} from "../extension/account-status.js";
 test("diagnostic receipts contain only version, finite outcome and time; no credentials",async()=>{
  const now=Date.now(),r=normalizeAccountCheck({version:"0.4.17",at:now,status:"passed",code:null,accessToken:"secret"},"0.4.17",now);
  assert.deepEqual(r,{version:"0.4.17",at:now,status:"passed",code:null});
@@ -14,4 +14,14 @@ test("diagnostic receipts contain only version, finite outcome and time; no cred
  assert.match(await readAccountSummary(api),/metadata_unavailable/);
  assert.deepEqual(Object.keys(record[ACCOUNT_CHECK_KEY]).sort(),["at","code","status","version"]);
  await assert.rejects(saveAccountCheck("failed","secret",api));
+});
+
+test("expiry guidance uses the projected active session and never implies persistence",()=>{
+ const now=1000000,a={status:"signed-in",expiresAt:now+300000,accessToken:"synthetic-secret"};
+ assert.match(accountExpiryLabel(a,now),/^Expires: .+ · ends on browser restart$/);
+ assert.doesNotMatch(accountExpiryLabel(a,now),/synthetic-secret/);
+ for(const state of [null,{...a,status:"signed-out"},{...a,expiresAt:now},{...a,expiresAt:Infinity},{...a,expiresAt:"1300000"}]){
+  assert.match(accountExpiryLabel(state,now),/expire automatically.*browser restart/);
+  assert.doesNotMatch(accountExpiryLabel(state,now),/^Expires:/);
+ }
 });
