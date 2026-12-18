@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: 'Owner requests publication after exact private qualification and protected environment review'
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -11,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -52,18 +60,12 @@ jobs:
     needs: validate
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/checkout@v4
-        with:
-          repository: Superior-MI-Labs/OpenAI-Plugin
-          ref: b8cc763f96b9e652295023ccdca808e6a0467ebd
-          path: .qualification/plugin
-          persist-credentials: false
-      - run: node --test tests/gateway-interoperability.test.mjs
-        env:
-          SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
+      # Cross-repository private evidence is required separately before owner publication.
       - run: |
           npm run build
           python3 -m zipfile -t dist/superior-mi-extension.zip
@@ -81,16 +83,18 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Qualify installation identity in isolated MV3 fixture
         run: python3 tests/installation_storage_browser.py
-      - run: python3 tests/browser_smoke.py
-        env:
-          SMI_PLUGIN_SESSION_FIXTURE: ${{ github.workspace }}/.qualification/plugin/src/bridge-session.mjs
+      - name: Qualify independent packaged browser behavior
+        run: python3 tests/browser_smoke.py
+      - name: Record independent evidence scope
+        run: |
+          echo 'Independent extension qualification only. Private interoperability evidence for this exact revision is required separately.' >> "$GITHUB_STEP_SUMMARY"
       # Publish the very dist directory exercised by the real Chromium suite.
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_preview == true
         with:
           path: dist
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_preview == true
     needs: browser-qualification
     runs-on: ubuntu-latest
     permissions:
