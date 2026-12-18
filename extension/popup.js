@@ -2,7 +2,7 @@
 import {APPLICATIONS,workspaceView} from "./core.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 const $=id=>document.getElementById(id);
 const version=chrome.runtime.getManifest().version;
 $("mode").textContent="v"+version;
@@ -29,7 +29,9 @@ async function refresh(){
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
  $("shield-toggle").disabled=!shield||shieldBusy;
  $("account-receipt").textContent=value(4)??"Account check status unavailable.";
- $("account-session-state").textContent=value(5)?accountStateLabel(value(5)):"Account status unavailable.";
+ const account=value(5),now=Date.now();
+ $("account-session-state").textContent=account?accountStateLabel(account,now):"Account status unavailable.";
+ $("account-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
  $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
  $("launcher").replaceChildren();
  if(state?.enabled?.launcher)for(const {name,url} of APPLICATIONS){const a=document.createElement("a");a.textContent=name;a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);}

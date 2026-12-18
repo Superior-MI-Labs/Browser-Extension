@@ -1,5 +1,5 @@
 import {CALLBACK_PATH,redirectFor,verifyRedirect,STAGING_GATEWAY} from "./sdk/oauth-preflight.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 import {BridgeClient} from "./sdk/client.js";
 const $=id=>document.getElementById(id);
 $("callback").value=redirectFor(chrome.runtime.id);
@@ -71,7 +71,7 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
   clearTimeout(expiryTimer);
   const signed=a.status==="signed-in"&&a.expiresAt>Date.now();
   $("account-session-state").textContent=accountStateLabel(a);
-  $("account-expiry").textContent=signed?"Expires: "+new Date(a.expiresAt).toLocaleTimeString():"Short-lived staging sessions expire automatically. Sign in again to start a new session.";
+  $("account-expiry").textContent=accountExpiryLabel(a);
   $("account-check").disabled=accountJob||a.busy;
   $("account-cancel").disabled=!a.busy&&!accountJob;
   $("account-recheck").disabled=!signed||a.busy||accountJob;

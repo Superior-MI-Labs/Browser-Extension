@@ -24,3 +24,9 @@ export async function saveAccountCheck(status,code=null,api=chrome){
 // Public projection only; callers never receive stored credentials.
 export async function readAccountState(api=chrome){const r=await api.runtime.sendMessage({type:"account.status"});if(!r?.account||r.error)throw Error("Account service unavailable");return r.account;}
 export function accountStateLabel(a,now=Date.now()){return a?.status==="signed-in"&&a.expiresAt>now?"Signed in · verified "+new Date(a.verifiedAt).toLocaleTimeString():a?.busy?"Signing in…":"Not signed in";}
+
+// Presentation of worker-projected expiry only; never extends or renews a session.
+export function accountExpiryLabel(a,now=Date.now()){
+ if(a?.status==="signed-in"&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>now)return "Expires: "+new Date(a.expiresAt).toLocaleTimeString()+" · ends on browser restart";
+ return "Short-lived staging sessions expire automatically. Sign in again after expiry or browser restart.";
+}

@@ -17,3 +17,16 @@ The public repository qualifies independent extension behavior (unit/native, pac
 For the preview, routine pulls and main pushes validate but never publish. Before requesting publication, review the exact main revision, successful independent and private qualification evidence, and any open review findings. Confirm the existing `github-pages` environment restricts deployment to main and requires the designated owner's approval without administrator bypass. Only then use the existing manual workflow on main, affirmatively selecting `publish_preview` (default false). Confirm the same-run tested package is awaiting the owner's environment review; approve only that exact run after rechecking evidence and scope. A missing, failed, stale, or unverified prerequisite blocks promotion. Do not dispatch or approve a release if protection settings cannot be verified. A live installed-browser or connected session requires separate acceptance; a published ZIP is a development package, not a public remote-access release.
 
 Record the exact tested commits, run identifiers, approval and published result in the existing organization coordination issue. If a release is defective, suspend publication and requalify the approved rollback revision through the same gate; preserve the developer's previous package and installation directory. No automatic update installation, paid service or new secret is required.
+
+## Installed-browser account acceptance
+
+The current staging account session is short-lived (at most 15 minutes) and ends on browser restart. A previous successful check is a historical receipt, not current authentication. The toolbar and dedicated Account page show the current projected expiry. Automatic renewal, persistent sign-in and shared website/extension sessions are not yet released.
+
+For an ordinary operator acceptance check on the installed development package:
+
+1. Record the installed version and confirm both windows use the same normal Vivaldi/Chromium profile, not a private or different profile. Sign in once via the extension Account page. Record the displayed expiry time, not account details or credentials.
+2. Immediately open the toolbar and Account page in the second window. Both should report signed in with the same expiry. If one differs, record the elapsed time and surface; do not sign in again until recording the result.
+3. Observe the same-profile windows after the displayed expiry; they should report not signed in. Repeat with a normal sign-in, then completely exit and reopen the browser. A new sign-in is expected. Report each result separately.
+4. Sign in normally and use the extension sign-out control. Both same-profile windows should report signed out; a historical check may still be present. Do not infer website or provider sign-out from extension sign-out.
+
+A local-only echo result is separate from account persistence and live interoperability. Record pass/fail and version in the coordination issue; do not capture tokens, provider callback URLs, account identifiers or personal information. Do not alter browser permissions or authentication configuration for this acceptance check.
