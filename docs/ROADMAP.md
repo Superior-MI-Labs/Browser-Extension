@@ -6,14 +6,20 @@ This is a dependency-ordered plan, not a calendar or a promise of feature comple
 |---|---|---|
 | 0.1–0.4.0 | Core foundation | Toolbar, updates, registry/SDK, explicit links, local gateway fixture, Ollama and handoff, Shield and read-only page inspector qualified |
 | 0.4.x | Unified browser workspace | Compact toolbar dashboard, full options workspace, searchable command center, live capability explorer, metadata-only diagnostics, clear account and connection state |
-| 0.5.x | External AI connectivity | Agreed IdP and deployment, device enrollment and pairing, authenticated outbound channel, revoked/expired/cross-account denial, actual ChatGPT echo, individually reviewed Nexus operations |
+| 0.5.x | External AI connectivity | Agreed IdP and deployment, device enrollment and pairing, authenticated outbound channel, revoked/expired/cross-account denial, actual controlled ChatGPT echo after required owner gates; later capability reviews remain separate |
 | 0.6.x | Local computer integration | Optional native messaging companion, explicit project roots, bounded read operations, reviewed fixed commands, visible approvals and revocation; no unrestricted shell |
 | 0.7.x | Privacy and protection | Licensed filter-list pipeline, site exceptions, accurate privacy diagnostics, evaluate cosmetic filtering separately |
 | 0.8.x | Intelligent workspaces | Saved environments, application relationships, reusable workflows with explicit typed operations and permissions |
 | 0.9.x | Release readiness | Chrome/Vivaldi manual qualification, installation and update usability, performance, threat model and security review, distribution |
 | 1.0 | Stable public release | Documented stable contracts, supported integrations and verified distribution; no claim of provider approval without evidence |
 
-## Current batch
+## Current baseline: v0.4.23
+
+The manifest remains the version authority. Current development builds include the local account session lifecycle, explicit local installation identity preparation and trusted-worker boundary hardening. The existing local-only communication and diagnostic features remain independently useful. No live browser enrollment, pairing, remote transport or remote browser access is established by this baseline. Actual installed Vivaldi account acceptance remains separate from CI.
+
+Follow the [organization release program](https://github.com/Superior-MI-Labs/.github/blob/main/docs/architecture/PLATFORM-RELEASE-PROGRAM.md) for the flagship integration gates. P3a/R4 owner and recovery decisions remain required before live integration; the first connectivity milestone remains controlled and echo-only after the gates pass. Existing Nexus/Atlas public projections are independent; deferred prototypes are not flagship release prerequisites. Do not interpret local fixtures, CI, or sign-in as a remote grant.
+
+## Earlier 0.4.x increments
 0.4.1: command center, capability inspector, metadata-only diagnostics, shared echo action and selection range safety.
 0.4.2: searchable Connection Atlas, live metadata-only request monitoring and local cancellation, dedicated companion session tab.
 0.4.3: registry-derived eligible links, directional capability preview, duplicate-link prevention and deadline hardening.
