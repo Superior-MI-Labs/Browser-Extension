@@ -43,6 +43,8 @@ def qualify_scroll(popup):
 
 def qualify_presentation(toolbar, workspace, account):
     """Presentation checks only: clean profile, no permission or account changes."""
+    evidence=ROOT/"visual-evidence"
+    evidence.mkdir(exist_ok=True)
     for width, height in ((370, 560), (340, 320)):
         toolbar.set_viewport_size({"width": width, "height": height})
         toolbar.evaluate("() => window.scrollTo(0,0)")
@@ -50,6 +52,8 @@ def qualify_presentation(toolbar, workspace, account):
         expect(toolbar.locator("#account-expiry")).to_be_visible()
         expect(toolbar.locator("#account-expiry")).to_contain_text("expire automatically")
         expect(toolbar.locator("#account")).to_be_enabled()
+        toolbar.locator("#settings").evaluate("el=>el.blur()")
+        toolbar.screenshot(path=str(evidence/f"toolbar-{width}x{height}.png"),animations="disabled",caret="hide")
         toolbar.locator("#settings").focus()
         toolbar.keyboard.press("Tab")
         toolbar.keyboard.press("Shift+Tab")
@@ -69,6 +73,8 @@ def qualify_presentation(toolbar, workspace, account):
         expect(account.locator("#account-expiry")).to_contain_text("expire automatically")
         assert account.locator("#account-check").evaluate("el=>el.getBoundingClientRect().top") < account.locator("#connect").evaluate("el=>el.getBoundingClientRect().top")
         assert account.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
+        workspace.screenshot(path=str(evidence/f"workspace-{width}x{height}.png"),animations="disabled",caret="hide")
+        account.screenshot(path=str(evidence/f"account-{width}x{height}.png"),animations="disabled",caret="hide")
     workspace.set_viewport_size({"width": 1000, "height": 560})
     print("Responsive presentation, account hierarchy, focus and reduced motion PASS",flush=True)
 
