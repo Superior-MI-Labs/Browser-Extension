@@ -23,10 +23,23 @@ export async function saveAccountCheck(status,code=null,api=chrome){
 
 // Public projection only; callers never receive stored credentials.
 export async function readAccountState(api=chrome){const r=await api.runtime.sendMessage({type:"account.status"});if(!r?.account||r.error)throw Error("Account service unavailable");return r.account;}
-export function accountStateLabel(a,now=Date.now()){return a?.status==="signed-in"&&a.expiresAt>now?"Signed in · verified "+new Date(a.verifiedAt).toLocaleTimeString():a?.busy?"Signing in…":"Not signed in";}
+// Shared, finite presentation state; never an authorization decision.
+export function accountPhase(a,now=Date.now()){
+ if(!a||!["signed-in","signed-out"].includes(a.status))return "unavailable";
+ if(a.status==="signed-in"){
+  if(!Number.isSafeInteger(a.expiresAt))return "unavailable";
+  if(a.expiresAt>now)return "signed-in";
+ }
+ return a.busy===true?"checking":"signed-out";
+}
+export function accountStateLabel(a,now=Date.now()){
+ const phase=accountPhase(a,now);
+ if(phase==="signed-in")return Number.isSafeInteger(a.verifiedAt)?"Signed in · verified "+new Date(a.verifiedAt).toLocaleTimeString():"Signed in";
+ return phase==="checking"?"Signing in…":phase==="signed-out"?"Not signed in":"Account status unavailable.";
+}
 
 // Presentation of worker-projected expiry only; never extends or renews a session.
 export function accountExpiryLabel(a,now=Date.now()){
- if(a?.status==="signed-in"&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>now)return "Expires: "+new Date(a.expiresAt).toLocaleTimeString()+" · ends on browser restart";
- return "Short-lived staging sessions (up to 15 minutes) expire automatically. Sign in again after expiry or browser restart.";
+ if(accountPhase(a,now)==="signed-in")return "Expires: "+new Date(a.expiresAt).toLocaleTimeString()+" · ends on browser restart. No automatic renewal.";
+ return "Staging credentials expire automatically at the issuer’s deadline. Sign in again after expiry or browser restart. Verify session does not renew a credential.";
 }

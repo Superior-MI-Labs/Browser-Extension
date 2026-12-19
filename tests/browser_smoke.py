@@ -41,6 +41,33 @@ def qualify_scroll(popup):
     popup.set_viewport_size({"width":370,"height":560})
     print("Compact toolbar dashboard, account state and native scroll PASS",flush=True)
 
+def qualify_chat_setup(ctx, page, bridge):
+    # Synthetic activeTab metadata only: never visit or interact with a live chat provider.
+    for service,origin in (("chatgpt","https://chatgpt.com"),("gemini","https://gemini.google.com")):
+        toolbar=page()
+        tab={"id":21,"url":origin+"/c/fixture?example=private","incognito":False,"title":"Synthetic title"}
+        toolbar.add_init_script("if(location.protocol==='chrome-extension:'){chrome.tabs.query=async()=>["+json.dumps(tab)+"];}")
+        toolbar.goto("chrome-extension://"+bridge+"/popup.html")
+        expect(toolbar.locator("#chat-setup")).to_be_visible()
+        expect(toolbar.locator("#chat-setup-status")).to_contain_text("detected · setup available")
+        assert "fixture" not in toolbar.locator("#chat-setup").inner_text()
+        if service=="chatgpt":
+            expect(toolbar.locator("#chat-plugin-help")).to_be_visible()
+            toolbar.locator("#chat-plugin-help summary").click()
+            expect(toolbar.locator("#chat-plugin-help")).to_contain_text("cannot detect whether the plugin is installed")
+        else:
+            expect(toolbar.locator("#chat-plugin-help")).to_be_hidden()
+        with ctx.expect_page() as opened:
+            toolbar.locator("#chat-setup-open").click()
+        workspace=opened.value
+        workspace.wait_for_url("chrome-extension://"+bridge+"/index.html?provider="+service+"#chat")
+        expect(workspace.locator("#handoff-service")).to_have_value(service)
+        expect(workspace.locator("#handoff-url")).to_have_value("")
+        expect(workspace.locator("#handoff-status")).to_have_text("No chat handoff connected.")
+        expect(workspace.locator("#handoff-form")).to_be_visible()
+        workspace.close();toolbar.close()
+    print("Contextual provider setup, no URL transfer, plugin guidance and no auto-connection PASS (synthetic tab metadata)",flush=True)
+
 def qualify_presentation(toolbar, workspace, account):
     """Presentation checks only: clean profile, no permission or account changes."""
     evidence=ROOT/"visual-evidence"
@@ -327,6 +354,8 @@ def run():
             try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
             qualify_scroll(toolbar)
+            expect(toolbar.locator("#chat-setup")).to_be_hidden()
+            qualify_chat_setup(ctx,page,bridge)
             popup=page();popup.goto("chrome-extension://"+bridge+"/index.html");popup.set_viewport_size({"width":1000,"height":560})
             account_view=page();account_view.goto("chrome-extension://"+bridge+"/gateway.html")
             qualify_presentation(toolbar,popup,account_view)
@@ -367,6 +396,9 @@ def run():
             expect(popup.locator("#capability-list pre")).to_contain_text("maxLength")
             report=json.loads(popup.locator("#diagnostic-result").inner_text())
             assert report["surface"]=="installed" and report["relay"] is True,report
+            assert report["readiness"]["hostedPlugin"]=="not-checked-in-extension"
+            assert report["readiness"]["deviceAccess"]=="not-enabled"
+            expect(popup.locator("#diagnostic-guidance")).to_contain_text("Hosted plugin status must be checked in the AI conversation.")
             popup.get_by_role("button",name="Home",exact=True).click()
             print("Command Center search, shared echo, capability schema and metadata-only diagnostics PASS",flush=True)
             popup.get_by_role("button",name="Connections",exact=True).click()
@@ -847,7 +879,7 @@ def qualify_chat():
             pg.get_by_role("button",name="Home",exact=True).click()
             print("Actual Chromium native messaging host diagnostic and echo PASS (test-only permission grant)",flush=True)
             toolbar=ctx.new_page();toolbar.on("pageerror",lambda e:errors.append(str(e)));toolbar.goto("chrome-extension://"+eid+"/popup.html")
-            toolbar.locator("summary").click()
+            toolbar.locator(".tool-disclosure > summary").click()
             page=ctx.new_page();page.goto("http://127.0.0.1:11434/inspection?private=secret")
             page.bring_to_front()
             page.evaluate("()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('#sample'));getSelection().removeAllRanges();getSelection().addRange(range)}")
@@ -858,16 +890,24 @@ def qualify_chat():
             expect(toolbar.locator("#browser-title")).to_have_text("Inspection fixture")
             expect(toolbar.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
             expect(toolbar.locator("#browser-text")).to_have_value("Selected sample")
+            expect(toolbar.locator("#browser-copy")).to_be_enabled()
+            # Fixture clipboard only, verifying explicit transfer of the displayed selection.
+            toolbar.evaluate("()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__fixtureCopy=value}}})")
+            toolbar.locator("#browser-copy").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_have_text("Copied selected text to clipboard.")
+            assert toolbar.evaluate("()=>window.__fixtureCopy")=="Selected sample"
             page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
             toolbar.locator("#browser-selection").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
             expect(toolbar.locator("#browser-text")).to_have_value("")
+            expect(toolbar.locator("#browser-copy")).to_be_disabled()
             page.evaluate("()=>{document.activeElement.blur();const range=document.createRange();range.setStart(document.querySelector('#sample').firstChild,0);range.setEnd(document.querySelector('#after').firstChild,5);getSelection().removeAllRanges();getSelection().addRange(range)}")
             toolbar.locator("#browser-selection").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
             expect(toolbar.locator("#browser-text")).to_have_value("")
             toolbar.locator("#browser-clear").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-result")).to_be_hidden()
+            expect(toolbar.locator("#browser-copy")).to_be_disabled()
             page.close()
             pg.bring_to_front()
             pg.get_by_role("button",name="Home",exact=True).click()

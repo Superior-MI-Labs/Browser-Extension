@@ -1,5 +1,6 @@
 // UI command descriptors. These are navigation and explicit human actions, not remote tools.
 import {MODULES,workspaceView} from "./core.js";
+import {accountPhase} from "./account-status.js";
 export const COMMANDS=Object.freeze([
  {id:"workspace.home",name:"Open home",group:"Workspace",view:"home"},
  {id:"workspace.connections",name:"Open Connection Atlas",group:"Workspace",view:"connections"},
@@ -29,9 +30,16 @@ export function commandRequest(id,text=""){
  throw Error("Unknown command");
 }
 // Projection only: no IDs, URLs, names, transcript content, credentials, or payloads.
-export function diagnostics({installed=false,version=null,state,lab,shield,chat}={}){
+export function diagnostics({installed=false,version=null,state,lab,shield,chat,account,handoff,now=Date.now()}={}){
+ const readiness={
+  account:installed?accountPhase(account,now):"preview",
+  localRegistry:installed?(typeof lab?.enabled==="boolean"?(lab.enabled?"enabled":"disabled"):"unavailable"):"preview",
+  manualHandoff:installed?(typeof lab?.enabled!=="boolean"?"unavailable":lab.enabled&&handoff?"connected":"not-connected"):"preview",
+  hostedPlugin:"not-checked-in-extension",
+  deviceAccess:"not-enabled"
+ };
  const endpoints=lab?.endpoints??[];
- return {surface:installed?"installed":"preview",version:installed?version:null,relay:!!state?.enabled?.bridge,registry:lab?"available":"unavailable",registered:endpoints.filter(e=>e.kind==="adapter").length,connected:endpoints.filter(e=>e.status==="connected").length,pendingApproval:endpoints.filter(e=>e.status==="pending").length,links:lab?.links?.length??0,inFlight:lab?.pending??0,recentRelayEvents:lab?.events?.length??0,shieldActive:!!shield?.active,localModelSelected:!!chat?.granted&&!!chat?.model};
+ return {surface:installed?"installed":"preview",version:installed?version:null,relay:!!state?.enabled?.bridge,registry:lab?"available":"unavailable",registered:endpoints.filter(e=>e.kind==="adapter").length,connected:endpoints.filter(e=>e.status==="connected").length,pendingApproval:endpoints.filter(e=>e.status==="pending").length,links:lab?.links?.length??0,inFlight:lab?.pending??0,recentRelayEvents:lab?.events?.length??0,shieldActive:!!shield?.active,localModelSelected:!!chat?.granted&&!!chat?.model,readiness};
 }
 export function capabilityRows(lab,relay){
  const rows=[];

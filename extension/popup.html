@@ -10,6 +10,20 @@
     <button id="settings" aria-label="Open settings">Settings <span aria-hidden="true">↗</span></button>
   </header>
   <main>
+    <section class="panel chat-setup-panel" id="chat-setup" hidden aria-labelledby="chat-setup-heading">
+      <div class="quick-row">
+        <div><h2 id="chat-setup-heading">Chat setup</h2><p id="chat-setup-status" role="status"></p></div>
+        <button id="chat-setup-open">Set up chat</button>
+      </div>
+      <p>Choose a reviewed handoff. No chat content or conversation link is read or sent.</p>
+      <details id="chat-plugin-help" hidden>
+        <summary>Plugin and connection check</summary>
+        <p>In ChatGPT, choose Superior MI Hosted if the private integration is available to your account. Ask it to run its diagnostic. Public installation is coming soon; this extension cannot detect whether the plugin is installed in your chat.</p>
+        <p>A successful plugin diagnostic is not a live browser connection. Check the reported browser bridge status separately.</p>
+        <a href="https://superior-mi-labs.github.io/OpenAI-Plugin/" target="_blank" rel="noopener noreferrer">Plugin information ↗</a>
+        <button id="chat-local-test" type="button">Open local echo test</button>
+      </details>
+    </section>
     <section class="panel account-panel" aria-labelledby="account-heading">
       <div class="quick-row">
         <div><h2 id="account-heading">Your account</h2><p id="account-session-state" role="status">Checking account status…</p></div>
@@ -34,10 +48,10 @@
     </section>
     <details class="tool-disclosure">
       <summary>Page tools</summary>
-      <p>Inspect this page locally, without sending data to AI.</p>
+      <p>Inspect this page and copy a reviewed selection locally. No data is sent to AI.</p>
       <div class="quick-grid"><button id="browser-details">Inspect page</button><button id="browser-selection">Read selected text</button></div>
       <p id="browser-status" role="status"></p><div id="browser-result" hidden><strong id="browser-title"></strong><p id="browser-origin"></p><textarea id="browser-text" rows="3" readonly aria-label="Selected text"></textarea><p id="browser-truncated"></p></div>
-      <button id="browser-clear" disabled>Clear</button>
+      <div class="quick-grid"><button id="browser-copy" disabled>Copy selected text</button><button id="browser-clear" disabled>Clear</button></div>
     </details>
     <section class="applications"><h2>Applications</h2><div id="launcher"></div></section>
     <p class="scope-note">Local tools only · Remote access is not enabled.</p>

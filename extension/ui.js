@@ -1,7 +1,7 @@
 import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 import {atlasGraph,arrowSegment,endpointRelationships,connectionOverview} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
-import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
+import {CHAT_SERVICES,HANDOFF_ENDPOINT,chatSetupProvider} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {MAX_INSTRUCTIONS,INSTRUCTION_HISTORY_KEY,PERSONALITY_PRESETS,normalizeInstructionHistory,rememberInstruction,localSpeechVoices} from "./composer-preferences.js";
 import {SCENE_PROFILES,SCENE_RATINGS,SCENE_MEMORY_KEY,MAX_SCENE_NOTE,sceneRating,normalizeSceneNotes,buildScenePrompt,buildRecapPrompt,insertSceneDraft} from "./spirits.js";
@@ -12,7 +12,7 @@ import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,S
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
-let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null;
+let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null,accountProjection=null;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0,labCheckedAt=null;
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
@@ -156,7 +156,15 @@ function renderDeveloper(){
   const details=el("details",undefined,"capability-detail");details.append(el("summary",c.endpoint+" · "+c.id+" · "+c.status),el("p",c.name),el("pre",JSON.stringify({input:c.input,output:c.output},null,2)));list.append(details);
  }
  if(!list.children.length)list.append(el("p","No matching capabilities."));
- $("diagnostic-result").textContent=JSON.stringify(diagnostics({installed,version,state,lab,shield,chat}),null,2);
+ renderDiagnosticSummary();
+}
+function renderDiagnosticSummary(){
+ const report=diagnostics({installed,version,state,lab,shield,chat,account:accountProjection,handoff});
+ $("diagnostic-result").textContent=JSON.stringify(report,null,2);
+ const r=report.readiness;
+ const labels={"signed-in":"signed in","signed-out":"signed out",checking:"checking",unavailable:"unavailable",preview:"preview only",enabled:"enabled",disabled:"disabled",connected:"connected","not-connected":"not connected"};
+ const guidance="Account: "+labels[r.account]+" · Local registry: "+labels[r.localRegistry]+" · Manual handoff: "+labels[r.manualHandoff]+". Hosted plugin status must be checked in the AI conversation. Remote device access is not enabled.";
+ if($("diagnostic-guidance").textContent!==guidance)$("diagnostic-guidance").textContent=guidance;
 }
 async function runCommand(id){
  const cmd=searchCommands().find(c=>c.id===id);
@@ -177,6 +185,10 @@ $("diagnostic-copy").addEventListener("click",async()=>{
  catch{$("diagnostic-status").textContent="Clipboard unavailable. Select and copy the summary manually.";}
 });
 for(const service of CHAT_SERVICES){const option=el("option",service.name);option.value=service.id;$("handoff-service").append(option);}
+// A toolbar hint can preselect only the service, never create a connection.
+const setupProvider=installed&&location.hash==="#chat"?chatSetupProvider(location.search):null;
+if(setupProvider)$("handoff-service").value=setupProvider.id;
+
 function renderHandoff(){
  const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;
  $("handoff-form").hidden=active;$("handoff-enable").disabled=!installed||!lab?.enabled;
@@ -656,6 +668,7 @@ if(installed){
   const account=stateResult.status==="fulfilled"?stateResult.value:null,now=Date.now();
   $("account-receipt").textContent=(account?accountStateLabel(account,now):"Account status unavailable.")+" · "+(receiptResult.status==="fulfilled"?receiptResult.value:"Last check unavailable.");
   $("account-workspace-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
+  accountProjection=account;renderDiagnosticSummary();
  };
  void accountReceipt();chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")void accountReceipt();});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))void accountReceipt();});
 }
@@ -703,5 +716,7 @@ if(installed){
  chrome.permissions.onAdded.addListener(()=>safe(()=>updateCommand("updates.status")));
 }
 show(workspaceView(location.hash));safe(()=>request({type:"state"}));
+if(setupProvider)requestAnimationFrame(()=>$("handoff-panel").scrollIntoView({block:"start"}));
+
 if(installed)chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes["smi.state.v1"])safe(()=>request({type:"state"}));});
 window.addEventListener("hashchange",()=>show(workspaceView(location.hash)));
