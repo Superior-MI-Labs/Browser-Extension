@@ -28,5 +28,5 @@ export function accountStateLabel(a,now=Date.now()){return a?.status==="signed-i
 // Presentation of worker-projected expiry only; never extends or renews a session.
 export function accountExpiryLabel(a,now=Date.now()){
  if(a?.status==="signed-in"&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>now)return "Expires: "+new Date(a.expiresAt).toLocaleTimeString()+" · ends on browser restart";
- return "Short-lived staging sessions expire automatically. Sign in again after expiry or browser restart.";
+ return "Short-lived staging sessions (up to 15 minutes) expire automatically. Sign in again after expiry or browser restart.";
 }

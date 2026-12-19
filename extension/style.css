@@ -30,3 +30,5 @@
 #native-result{overflow-wrap:anywhere;white-space:pre-wrap}#native-status{font-size:12px}#native-enable,#native-disable,#native-diagnostic,#native-echo,#native-clear{margin:4px 2px 4px 0}
 
 .workspace-card{border-top:1px solid #354457;padding:12px 0;display:grid;gap:8px}.workspace-links,.workspace-actions{display:flex;flex-wrap:wrap;gap:8px}.workspace-links a{padding:4px 8px;border:1px solid #354457;border-radius:6px}#workspace-editor fieldset{border:1px solid #354457;border-radius:6px;margin:10px 0;padding:8px}#workspace-editor-status{font-size:12px}
+
+.atlas-status-panel{border-left:3px solid var(--accent)}.atlas-status-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.atlas-status-heading strong{min-width:0;overflow-wrap:anywhere}.atlas-status-heading button{flex-shrink:0}.atlas-status-panel p{margin:8px 0 3px}.atlas-status-panel small{color:var(--muted)}

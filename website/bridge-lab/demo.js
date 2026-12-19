@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const role=document.documentElement.dataset.endpoint,target=role==="alpha"?"beta":"alpha",legacy=role==="alpha"?"uppercase":"echo";
 const own=[role==="alpha"?"echo":"uppercase","text.stats"];
 let client=null,available=[],pending=null;
-function controls(){ $("connect").disabled=!!client;$("disconnect").disabled=!client;$("send").disabled=!available.length||!!pending;$("cancel").disabled=!pending; }
+function controls(){ $("connect").disabled=!!client;$("disconnect").disabled=!client;$("send").disabled=!available.length||!!pending;$("cancel").disabled=!pending;$("result-state").textContent=pending?"Request in progress…":$("result").textContent?(client?"Last request result · not a connection check":"Previous request result · disconnected"):"No request result yet."; }
 function discovery(peer){
  const before=$("capability").value;
  available=peer?(Array.isArray(peer.capabilities)?peer.capabilities:[{id:peer.capability??legacy,name:peer.capability??legacy}]):[];
@@ -12,7 +12,7 @@ function discovery(peer){
  if(available.some(c=>c.id===before))$("capability").value=before;
 }
 function event(m){
- if(m.type==="disconnected"){client=null;discovery(null);pending=null;$("status").textContent="Disconnected"+(m.reason?": "+m.reason:"");}
+ if(m.type==="disconnected"){client=null;discovery(null);if(pending)$("result").textContent="Request interrupted; no confirmed response.";pending=null;$("status").textContent="Disconnected"+(m.reason?": "+m.reason:"");}
  else if(m.type==="registry"){discovery(m.approved?m.endpoints.find(e=>e.id===target):null);$("status").textContent=m.approved?(available.length?"Connected · peer ready":"Connected · waiting for peer"):"Waiting for approval in the extension";}
  else if(m.type==="invoke"&&typeof m.input?.text==="string"){
   const t=m.input.text;let output;

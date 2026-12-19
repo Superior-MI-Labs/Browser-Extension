@@ -15,3 +15,12 @@ export function endpointRelationships(lab,id){
  const names=new Map((lab?.endpoints??[]).map(e=>[e.id,e.name]));
  return (lab?.linkOptions??[]).filter(p=>p.linked).flatMap(p=>p.directions).filter(d=>d.from===id||d.to===id).map(d=>({from:names.get(d.from)??d.from,to:names.get(d.to)??d.to,capabilities:d.capabilities}));
 }
+
+// Presentation only: absence of a registry is not zero connections.
+export function connectionOverview(lab,installed=true){
+ if(!installed)return {summary:"Local preview · installed registry unavailable",guidance:"Install the extension to inspect local endpoints."};
+ if(!lab||typeof lab.enabled!=="boolean"||!Array.isArray(lab.endpoints)||!Number.isSafeInteger(lab.pending)||lab.pending<0||lab.endpoints.some(e=>!["connected","pending","offline"].includes(e?.status)))return {summary:"Connection status unavailable",guidance:"Refresh status to read the local registry. No active connection is confirmed."};
+ if(!lab.enabled)return {summary:"Local relay disabled",guidance:"Enable the local relay to use the local test."};
+ const count=status=>lab.endpoints.filter(e=>e.status===status).length;
+ return {summary:count("connected")+" connected · "+count("pending")+" awaiting approval · "+count("offline")+" offline",guidance:lab.pending+" in flight. Demo connections may disconnect when idle; reconnection requires approval. Account sign-in is independent."};
+}
