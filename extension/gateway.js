@@ -1,5 +1,5 @@
 import {CALLBACK_PATH,redirectFor,verifyRedirect,STAGING_GATEWAY} from "./sdk/oauth-preflight.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountPhase,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 import {BridgeClient} from "./sdk/client.js";
 const $=id=>document.getElementById(id);
 $("callback").value=redirectFor(chrome.runtime.id);
@@ -65,20 +65,19 @@ identityStatus().catch(()=>{$("identity-status").textContent="Identity API unava
  const STAGING_ISSUER="https://organic-school-43-staging.authkit.app";
  const accountHosts={origins:[STAGING_GATEWAY+"/*",STAGING_ISSUER+"/*"]};
  const accountPermissions={permissions:["identity"],...accountHosts};
- let accountJob=false,seq=0,actionEpoch=0,expiryTimer;
+ let accountJob=false,actionEpoch=0;
  const messages={identity_unavailable:"Browser identity API is unavailable.",callback_mismatch:"Browser callback mismatch.",metadata_unavailable:"Gateway configuration unavailable.",metadata_mismatch:"Gateway configuration mismatch.",provider_launch_failed:"Provider sign-in window failed or was closed.",callback_rejected:"Provider callback was rejected or expired.",token_exchange_failed:"WorkOS authorization code exchange failed.",gateway_verification_failed:"The gateway response could not be verified. Sign in again or check service status.",gateway_credential_rejected:"This sign-in was not accepted by the gateway. Check that you selected the authorized account.",gateway_unavailable:"The gateway could not complete the check. Try again when the service is available.",local_setup_failed:"Local identity or permission check failed.",busy:"An account operation is already running.",cancelled:"Account check cancelled. Close any remaining provider sign-in window."};
- function renderAccount(a){
-  clearTimeout(expiryTimer);
-  const signed=a.status==="signed-in"&&a.expiresAt>Date.now();
-  $("account-session-state").textContent=accountStateLabel(a);
-  $("account-expiry").textContent=accountExpiryLabel(a);
-  $("account-check").disabled=accountJob||a.busy;
-  $("account-cancel").disabled=!a.busy&&!accountJob;
-  $("account-recheck").disabled=!signed||a.busy||accountJob;
-  $("account-sign-out").disabled=!signed&&!a.busy&&!accountJob;
-  if(signed)expiryTimer=setTimeout(()=>refreshAccount().catch(()=>{}),Math.max(0,a.expiresAt-Date.now()+20));
+ function renderAccount(a,now){
+  const phase=accountPhase(a,now),signed=phase==="signed-in",busy=a?.busy===true;
+  $("account-session-state").textContent=accountStateLabel(a,now);
+  $("account-expiry").textContent=a?accountExpiryLabel(a,now):"Session lifetime unavailable.";
+  $("account-check").disabled=accountJob||busy;
+  $("account-cancel").disabled=!busy&&!accountJob;
+  $("account-recheck").disabled=!signed||busy||accountJob;
+  $("account-sign-out").disabled=phase==="signed-out"&&!busy&&!accountJob;
  }
- async function refreshAccount(){const n=++seq,a=await readAccountState();if(n===seq)renderAccount(a);}
+ const observer=watchAccountStatus(renderAccount);
+ const refreshAccount=()=>observer.refresh();
  async function command(type){const out=await chrome.runtime.sendMessage({type});if(!out||out.error)throw Error("Account service unavailable");return out;}
  async function perform(type){
   if(accountJob)return;accountJob=true;const attempt=++actionEpoch;

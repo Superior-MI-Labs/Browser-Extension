@@ -1,4 +1,4 @@
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 import {atlasGraph,arrowSegment,endpointRelationships,connectionOverview} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT,chatSetupProvider} from "./handoff.js";
@@ -661,16 +661,24 @@ $("send").addEventListener("click",()=>safe(async()=>{const result=await echoReq
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=true;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
 if(installed){
- let accountSeq=0;
- const accountReceipt=async()=>{
-  const seq=++accountSeq,[stateResult,receiptResult]=await Promise.allSettled([readAccountState(),readAccountSummary()]);
-  if(seq!==accountSeq)return;
-  const account=stateResult.status==="fulfilled"?stateResult.value:null,now=Date.now();
-  $("account-receipt").textContent=(account?accountStateLabel(account,now):"Account status unavailable.")+" · "+(receiptResult.status==="fulfilled"?receiptResult.value:"Last check unavailable.");
+ let accountSeq=0,receipt="Checking account…";
+ const renderAccount=(account,now)=>{
+  accountProjection=account;
+  $("account-receipt").textContent=accountStateLabel(account,now)+" · "+receipt;
   $("account-workspace-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
-  accountProjection=account;renderDiagnosticSummary();
+  renderDiagnosticSummary();
  };
- void accountReceipt();chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")void accountReceipt();});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))void accountReceipt();});
+ const observer=watchAccountStatus(renderAccount);
+ const accountReceipt=async()=>{
+  const seq=++accountSeq;let result;
+  try{result=await readAccountSummary();}catch{result="Last check unavailable.";}
+  if(seq!==accountSeq)return;
+  receipt=result;renderAccount(accountProjection,Date.now());
+ };
+ const refreshAccount=()=>{void observer.refresh();void accountReceipt();};
+ refreshAccount();
+ chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")refreshAccount();});
+ chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))refreshAccount();});
 }
 $("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
 $("open-workspace").hidden=true;

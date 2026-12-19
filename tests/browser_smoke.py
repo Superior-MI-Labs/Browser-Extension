@@ -1042,7 +1042,7 @@ def qualify_main_identity():
               const base="https://openai-plugin.onrender.com",issuer="https://organic-school-43-staging.authkit.app";
               const resource=base+"/companion",metadata=base+"/.well-known/oauth-protected-resource/companion";
               const redirect=chrome.identity.getRedirectURL("oauth/companion"),token="fixture.header.signature";
-              globalThis.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false,gatewayStatus:200};
+              globalThis.accountFixture={requests:[],launches:0,hold:false,finish:null,wrongIssuer:false,gatewayStatus:200,expiresIn:300};
               const f=globalThis.accountFixture;
               globalThis.fetch=async(url,o)=>{
                f.requests.push(url);
@@ -1053,7 +1053,7 @@ def qualify_main_identity():
                }
                if(url===issuer+"/oauth2/token"){
                 if(o.body.get("client_secret")!==null||o.body.get("resource")!==resource||o.body.getAll("resource").length!==1||o.body.get("redirect_uri")!==redirect||!o.body.get("code_verifier"))throw Error("invalid public exchange");
-                return Response.json({access_token:token,token_type:"bearer",expires_in:300,refresh_token:"discard-me"});
+                return Response.json({access_token:token,token_type:"bearer",expires_in:f.expiresIn,refresh_token:"discard-me"});
                }
                if(url===resource){
                 if(o.headers.authorization!=="Bearer "+token)throw Error("missing credential");
@@ -1167,6 +1167,26 @@ def qualify_main_identity():
             worker.evaluate("()=>accountFixture.finish()")
             expect(page.locator("#account-check")).to_be_enabled()
             expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in")
+            # Short-lived synthetic credential only: an open workspace, toolbar
+            # and account page must agree on expiry; no network renewal.
+            workspace=ctx.new_page();workspace.goto("chrome-extension://"+eid+"/index.html#chat")
+            expect(workspace.locator("#account-receipt")).to_contain_text("Not signed in")
+            worker.evaluate("()=>{accountFixture.hold=false;accountFixture.finish=null;accountFixture.expiresIn=6}")
+            before=worker.evaluate("()=>accountFixture.requests.length")
+            page.locator("#account-check").click()
+            expect(page.locator("#account-session-state")).to_contain_text("Signed in")
+            expect(dashboard.locator("#account-session-state")).to_contain_text("Signed in")
+            expect(workspace.locator("#account-receipt")).to_contain_text("Signed in")
+            expect(workspace.locator("#account-workspace-expiry")).to_contain_text("ends on browser restart")
+            expect(page.locator("#account-session-state")).to_have_text("Not signed in",timeout=15000)
+            expect(dashboard.locator("#account-session-state")).to_have_text("Not signed in",timeout=10000)
+            expect(workspace.locator("#account-receipt")).to_contain_text("Not signed in",timeout=10000)
+            expect(page.locator("#account-recheck")).to_be_disabled()
+            expect(dashboard.locator("#account")).to_have_text("Sign in")
+            assert worker.evaluate("()=>accountFixture.requests.length")==before+3
+            assert page.evaluate("async()=>!(await chrome.storage.session.get('smi.account.session.v1'))['smi.account.session.v1']")
+            workspace.close()
+            print("Three open account surfaces converge after synthetic issuer expiry; no renewal PASS",flush=True)
             print("Packaged account boundary: top-level sender, exact commands, replacement and cancellation PASS",flush=True)
             print("Packaged account feedback: credential rejection, service unavailable, fail-closed recheck and expiry guidance PASS",flush=True)
             print("Main extension worker account session, cross-surface sign-out, cancellation and callback PASS (synthetic provider; no live login)",flush=True)
