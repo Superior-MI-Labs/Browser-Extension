@@ -193,6 +193,12 @@ $("handoff-copy").addEventListener("click",async()=>{
 });
 $("handoff-reply-form").addEventListener("submit",e=>{e.preventDefault();handoffAction(()=>labCommand("lab.handoff.reply",{},undefined,{route:handoffRoute,text:$("handoff-reply").value}));});
 $("handoff-decline").addEventListener("click",()=>handoffAction(()=>labCommand("lab.handoff.decline",{},undefined,{route:handoffRoute})));
+// Draft controls stay in this view; they never read browser content or send a request.
+function renderDraftActions(){
+ const input=$("chat-input"),editable=installed&&!input.disabled;
+ $("chat-draft-copy").disabled=!editable||!input.value.trim();
+ $("chat-draft-clear").disabled=!editable||!input.value;
+}
 function renderChat(){
  const c=chat??normalizeChat(null),ready=installed&&!!chat,allowed=ready&&chat.granted,busy=!!c.pending;
  $("chat-summary").textContent=handoff?handoff.service.name+(handoff.pending?" · request waiting":" · handoff"):allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect your preferred AI":"Requires installed extension";
@@ -207,7 +213,8 @@ function renderChat(){
  const empty=el("option","Select model");empty.value="";select.append(empty);
  for(const model of c.models){const option=el("option",model);option.value=model;select.append(option);}
  select.value=c.model??"";select.disabled=!allowed||busy||!c.models.length;
- $("chat-input").disabled=!allowed||!c.model||busy;
+ $("chat-input").disabled=!installed||busy;
+ renderDraftActions();
  $("chat-send").disabled=!allowed||!c.model||busy;
  $("chat-cancel").disabled=!allowed||!busy;
  $("chat-clear").disabled=!allowed||(!busy&&!c.messages.length&&!c.error);
@@ -228,7 +235,18 @@ $("chat-connect").addEventListener("click",()=>safe(async()=>{
 }));
 $("chat-disconnect").addEventListener("click",()=>safe(()=>chatCommand("chat.disconnect")));
 $("chat-model").addEventListener("change",()=>safe(async()=>{try{await chatCommand("chat.select",{model:$("chat-model").value});}finally{renderChat();}}));
-$("chat-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await chatCommand("chat.send",{text:$("chat-input").value});$("chat-input").value="";});});
+$("chat-input").addEventListener("input",()=>{$("chat-draft-feedback").textContent="";renderDraftActions();});
+$("chat-draft-copy").addEventListener("click",async()=>{
+ if($("chat-draft-copy").disabled)return;
+ const value=$("chat-input").value;
+ try{await navigator.clipboard.writeText(value);$("chat-draft-feedback").textContent="Draft copied. Paste it into the chat you choose.";}
+ catch{$("chat-input").focus();$("chat-input").select();$("chat-draft-feedback").textContent="Clipboard unavailable. Use your device’s copy command.";}
+});
+$("chat-draft-clear").addEventListener("click",()=>{
+ if($("chat-draft-clear").disabled)return;
+ $("chat-input").value="";$("chat-draft-feedback").textContent="Draft cleared.";renderDraftActions();$("chat-input").focus();
+});
+$("chat-form").addEventListener("submit",e=>{e.preventDefault();if($("chat-send").disabled)return;safe(async()=>{await chatCommand("chat.send",{text:$("chat-input").value});$("chat-input").value="";$("chat-draft-feedback").textContent="";renderDraftActions();});});
 $("chat-cancel").addEventListener("click",()=>safe(()=>chatCommand("chat.cancel")));
 $("chat-clear").addEventListener("click",()=>safe(()=>chatCommand("chat.clear")));
 if(installed){

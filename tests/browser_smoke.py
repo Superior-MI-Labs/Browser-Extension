@@ -1,7 +1,7 @@
 """Real Chromium qualification against built artifacts; public URLs served from the local build."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import hashlib, json, zipfile, os, subprocess
+import hashlib, json, zipfile, os, subprocess, re
 from queue import Queue
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -85,7 +85,28 @@ def qualify_presentation(toolbar, workspace, account):
         workspace.screenshot(path=str(evidence/f"workspace-{width}x{height}.png"),animations="disabled",caret="hide")
         account.screenshot(path=str(evidence/f"account-{width}x{height}.png"),animations="disabled",caret="hide")
     workspace.set_viewport_size({"width": 1000, "height": 560})
-    print("Responsive presentation, account hierarchy, focus and reduced motion PASS",flush=True)
+    workspace.get_by_role("button",name="AI Chat Bridge").click()
+    expect(workspace.locator("#chat-input")).to_be_enabled()
+    expect(workspace.locator("#chat-send")).to_be_disabled()
+    expect(workspace.locator("#chat-status")).to_have_text("Not connected")
+    expect(workspace.locator("#chat-draft-copy")).to_be_disabled()
+    for width, height in ((1280, 800), (390, 844)):
+        workspace.set_viewport_size({"width": width, "height": height})
+        assert workspace.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
+        workspace.screenshot(path=str(evidence/f"composer-{width}x{height}.png"),animations="disabled",caret="hide")
+    workspace.locator("#chat-input").fill("Synthetic local draft")
+    expect(workspace.locator("#chat-draft-copy")).to_be_enabled()
+    workspace.locator("#chat-draft-copy").click()
+    expect(workspace.locator("#chat-draft-feedback")).to_have_text(re.compile(r"Draft copied|Clipboard unavailable"))
+    expect(workspace.locator("#chat-input")).to_have_value("Synthetic local draft")
+    expect(workspace.locator("#chat-status")).to_have_text("Not connected")
+    expect(workspace.locator("#chat-send")).to_be_disabled()
+    workspace.locator("#chat-draft-clear").click()
+    expect(workspace.locator("#chat-input")).to_have_value("")
+    expect(workspace.locator("#chat-draft-copy")).to_be_disabled()
+    workspace.set_viewport_size({"width": 1000, "height": 560})
+    workspace.get_by_role("button",name="Home",exact=True).click()
+    print("Responsive presentation, account hierarchy, draft-only copy/clear, focus and reduced motion PASS",flush=True)
 
 def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion,internal=False):
     # Both real session cores, real SDK, real Chromium ports; authentication and

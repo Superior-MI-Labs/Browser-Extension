@@ -14,3 +14,10 @@ Conversation and model selection use browser session storage, not persistent loc
 
 ## Existing chat handoff (v0.3.4)
 Select a service, optionally paste its conversation URL, connect and link an approved adapter in Connection Atlas. Review an incoming prompt, copy and manually submit it in your chosen chat, then paste and review the reply before returning it. You can decline. No local model or paid API required. The service may see what you manually send and use existing conversation context; the Bridge neither reads nor controls that context. A pasted reply is not independently authenticated model output. One pending request, with a five-minute deadline while the worker is active. Disconnect and worker shutdown invalidate the endpoint. Direct Nexus web integration, native AI integrations and automated chat-site access are not included.
+
+
+## Draft-first workspace (v0.4.28 candidate)
+
+Choose **Compose** in the toolbar to open the existing AI workspace in a regular extension tab; pin the tab with the browser's own tab menu if desired. The existing conversation text field is editable before choosing a model. Copy or clear the text explicitly; sending to a local model still requires the existing connection and model selection. The draft is held only in the open page and is discarded on reload or close. There is no saved draft or automatic context transfer. Device accessibility dictation can be used in the ordinary text field; the extension does not record microphone audio.
+
+For an existing hosted chat, review the draft and manually paste it, using that service's supported interface. A user can choose an image attachment in that interface as normal. This change adds no recording, screen capture, screen monitoring, website DOM access, remote mouse/keyboard control, chat-site automation, provider API or new permission. Keep local assistance and any future approved integrations explicit, scoped and independently qualified.
