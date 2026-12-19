@@ -85,6 +85,15 @@ jobs:
         run: python3 tests/installation_storage_browser.py
       - name: Qualify independent packaged browser behavior
         run: python3 tests/browser_smoke.py
+      # Only clean-profile, pre-auth fixture screenshots; not part of the public Pages payload.
+      - name: Upload presentation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: superior-mi-presentation-${{ github.sha }}
+          path: visual-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Record independent evidence scope
         run: |
           echo 'Independent extension qualification only. Private interoperability evidence for this exact revision is required separately.' >> "$GITHUB_STEP_SUMMARY"

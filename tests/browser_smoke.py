@@ -41,6 +41,52 @@ def qualify_scroll(popup):
     popup.set_viewport_size({"width":370,"height":560})
     print("Compact toolbar dashboard, account state and native scroll PASS",flush=True)
 
+def qualify_presentation(toolbar, workspace, account):
+    """Presentation checks only: clean profile, no permission or account changes."""
+    evidence=ROOT/"visual-evidence"
+    evidence.mkdir(exist_ok=True)
+    for width, height in ((370, 560), (340, 320)):
+        toolbar.set_viewport_size({"width": width, "height": height})
+        toolbar.evaluate("() => window.scrollTo(0,0)")
+        expect(toolbar.locator("#account")).to_be_in_viewport()
+        expect(toolbar.locator("#account-expiry")).to_be_visible()
+        expect(toolbar.locator("#account-expiry")).to_contain_text("expire automatically")
+        expect(toolbar.locator("#account")).to_be_enabled()
+        toolbar.locator("#settings").evaluate("el=>el.blur()")
+        toolbar.screenshot(path=str(evidence/f"toolbar-{width}x{height}.png"),animations="disabled",caret="hide")
+        toolbar.locator("#settings").focus()
+        toolbar.keyboard.press("Tab")
+        toolbar.keyboard.press("Shift+Tab")
+        assert toolbar.locator("#settings").evaluate("el=>getComputedStyle(el).outlineStyle") != "none"
+        toolbar.emulate_media(reduced_motion="reduce")
+        assert toolbar.locator("#settings").evaluate("el=>getComputedStyle(el).transitionDuration") == "0s"
+    toolbar.emulate_media(reduced_motion="no-preference")
+    toolbar.set_viewport_size({"width": 370, "height": 560})
+    for width, height in ((1280, 800), (390, 844)):
+        workspace.set_viewport_size({"width": width, "height": height})
+        workspace.get_by_role("button", name="Home", exact=True).click()
+        expect(workspace.locator('#nav [data-view="home"]')).to_have_attribute("aria-current", "true")
+        expect(workspace.locator("#home h1")).to_have_text("Workspace")
+        assert workspace.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
+        for nav_button in workspace.locator("#nav button").all():
+            expect(nav_button).to_be_in_viewport()
+        account.set_viewport_size({"width": width, "height": height})
+        expect(account.locator("#account-session-state")).to_be_visible()
+        expect(account.locator("#account-expiry")).to_contain_text("expire automatically")
+        expect(account.locator(".account-permissions details")).not_to_have_attribute("open", "")
+        expect(account.locator("#account-revoke")).to_be_visible()
+        expect(account.locator("#account-status")).to_be_visible()
+        account.get_by_text("Session and permission details",exact=True).click()
+        expect(account.locator(".account-permissions details p")).to_be_visible()
+        account.get_by_text("Session and permission details",exact=True).click()
+        account.evaluate("()=>window.scrollTo(0,0)")
+        assert account.locator("#account-check").evaluate("el=>el.getBoundingClientRect().top") < account.locator("#connect").evaluate("el=>el.getBoundingClientRect().top")
+        assert account.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
+        workspace.screenshot(path=str(evidence/f"workspace-{width}x{height}.png"),animations="disabled",caret="hide")
+        account.screenshot(path=str(evidence/f"account-{width}x{height}.png"),animations="disabled",caret="hide")
+    workspace.set_viewport_size({"width": 1000, "height": 560})
+    print("Responsive presentation, account hierarchy, focus and reduced motion PASS",flush=True)
+
 def qualify_gateway_pipe(popup,pa,gp,bridge,ea,gid,ia,companion,internal=False):
     # Both real session cores, real SDK, real Chromium ports; authentication and
     # network are explicitly replaced by a synthetic trusted stdio fixture.
@@ -168,6 +214,9 @@ def run():
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
             qualify_scroll(toolbar)
             popup=page();popup.goto("chrome-extension://"+bridge+"/index.html");popup.set_viewport_size({"width":1000,"height":560})
+            account_view=page();account_view.goto("chrome-extension://"+bridge+"/gateway.html")
+            qualify_presentation(toolbar,popup,account_view)
+            account_view.close()
             popup.get_by_role("button",name="Home",exact=True).click()
             popup.get_by_role("button",name="Workspaces").click()
             popup.locator("#workspace-new").click()

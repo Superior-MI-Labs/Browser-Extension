@@ -1,11 +1,48 @@
-html[data-surface=popup]{font-size:13px;width:370px;max-width:100%;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
-body{width:auto;min-width:0;min-height:0;margin:0}
-header,footer{padding:10px 12px;gap:8px}
-header .mark{padding:7px}header .brand{gap:8px}header .brand small{font-size:11px}
-main{width:100%;max-width:none;min-height:0;margin:0;padding:2px 10px 5px}
-.panel{padding:11px;margin:8px 0}p{margin:3px 0 6px;font-size:12px;overflow-wrap:anywhere}small{color:var(--muted)}
-.quick-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.quick-row>div{min-width:0}.quick-row button{flex-shrink:0}
-.quick-grid{margin:6px 0 0;gap:6px}.quick-grid button{text-align:center}
-button{padding:6px 10px}.subtle{background:transparent;border:0;padding:0;color:var(--accent);text-align:left}
-#launcher{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:8px 0 0}#launcher a{padding:7px;text-align:center;overflow-wrap:anywhere}
-summary{cursor:pointer;font-weight:600}textarea{max-width:100%;width:100%;resize:vertical}footer{font-size:11px}footer button{flex-shrink:0}
+/* Toolbar: a single document scroll, with everyday actions above diagnostics. */
+html[data-surface=popup] {
+  font-size: 13px;
+  width: 370px;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y:auto;
+  scrollbar-gutter: stable;
+}
+body { width: auto; min-width: 0; min-height:0; margin: 0; }
+header, footer { padding: 12px 14px; gap: 8px; }
+header .mark { width: 36px; height: 36px; }
+header .brand { gap: 9px; }
+header .brand strong { font-size: 15px; }
+header .brand small { font-size: 11px; }
+header button { background: transparent; }
+main { width: 100%; max-width: none; min-height:0; margin: 0; padding: 12px 12px 4px; }
+h2 { font-size: 13px; font-weight: 650; margin: 0; letter-spacing: -.015em; }
+.panel { padding: 12px; margin: 0 0 9px; border-radius: 12px; }
+.account-panel { background: var(--surface-raised); border-color: var(--border-strong); }
+p { margin: 4px 0 5px; font-size: 12px; overflow-wrap: anywhere; }
+#account-session-state { color: var(--text); font-weight: 600; }
+#account-expiry { font-size: 12px; line-height: 1.5; }
+.account-receipt { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 9px; font-size: 11px; }
+#account { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
+.quick-row { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
+.quick-row>div { min-width: 0; }
+.quick-row button { flex-shrink: 0; }
+.quick-grid { margin: 9px 0 0; gap: 6px; }
+.quick-grid button { display: flex; align-items: center; justify-content: space-between; gap: 5px; text-align: left; }
+button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+.subtle { background: transparent; border-color: transparent; color: var(--accent); margin: 4px 0 0 -6px; padding: 3px 6px; min-height: 26px; }
+.tool-disclosure { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 24px; }
+summary::marker { color: var(--muted); }
+.tool-disclosure[open] summary { margin-bottom: 7px; }
+#browser-clear { margin-top: 3px; }
+.applications { padding: 0 2px; }
+#launcher { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 7px 0 9px; }
+#launcher a { padding: 7px; text-align: center; overflow-wrap: anywhere; font-size: 12px; }
+.scope-note { font-size: 11px; margin: 10px 2px 6px; }
+textarea { max-width: 100%; width: 100%; resize: vertical; }
+footer { font-size: 11px; }
+footer button { flex-shrink: 0; }
+@media (max-width: 320px) {
+  .quick-grid { grid-template-columns: minmax(0,1fr); }
+  header, footer { padding-inline: 10px; }
+}
