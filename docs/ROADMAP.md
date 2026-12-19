@@ -105,3 +105,7 @@ v0.4.31 candidate: contextual provider selection, shared finite account status p
 The release landing page prioritizes these user tasks and accurately labels development preview, manual update, separate staging account and plugin status. Developer qualification details are secondary.
 
 This is a presentation and product-scope refinement. No runtime authorization, account policy, permission, adapter, native host or bridge protocol changes.
+
+## v0.4.33 — account lifecycle status correctness
+
+All installed account surfaces now observe the same read-only worker projection, reconcile a known expiry locally even if a worker alarm/message is delayed, and re-read on focus or visible resume. Status failure is displayed as unavailable rather than retaining a previously signed-in display. The status observer does not sign in, refresh, fetch network credentials, keep the worker alive on a polling interval, expand permissions, or change the issuer's expiry policy. Sign-in, verification, replacement, revocation and storage remain owned by the existing worker. A short synthetic credential fixture and deterministic deadline/resume tests qualify status behavior across the account page, popup and AI workspace; actual WorkOS/Hub persistent identity remains a separate requirement.

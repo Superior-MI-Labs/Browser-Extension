@@ -4,7 +4,7 @@ import {connectionOverview} from "./atlas-view.js";
 import {chatServiceForTab,chatSetupPath} from "./handoff.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountPhase,accountStateLabel,accountExpiryLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountPhase,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 const $=id=>document.getElementById(id);
 const version=chrome.runtime.getManifest().version;
 $("mode").textContent="v"+version;
@@ -40,7 +40,7 @@ $("chat-local-test").addEventListener("click",safe(()=>openPage("gateway.html#co
 void discoverChat();
 async function refresh(){
  const seq=++refreshSeq;
- const results=await Promise.allSettled([call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary(),readAccountState()]);
+ const results=await Promise.allSettled([call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary()]);
  if(seq!==refreshSeq)return;
  const value=i=>results[i].status==="fulfilled"?results[i].value:null;
  const lab=value(1)?.lab,update=value(2)?.update;
@@ -50,14 +50,16 @@ async function refresh(){
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
  $("shield-toggle").disabled=!shield||shieldBusy;
  $("account-receipt").textContent=value(3)??"Account check status unavailable.";
- const account=value(4),now=Date.now();
- $("account-session-state").textContent=account?accountStateLabel(account,now):"Account status unavailable.";
+ $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
+}
+const accountObserver=watchAccountStatus((account,now)=>{
+ $("account-session-state").textContent=accountStateLabel(account,now);
  $("account-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
  const needsSignIn=accountPhase(account,now)==="signed-out";
  $("account").textContent=needsSignIn?"Sign in":"Account";
  $("account").setAttribute("aria-label",needsSignIn?"Open account sign-in":"Open extension account");
- $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
-}
+});
+function refreshAccount(){void accountObserver.refresh();void refresh();}
 $("shield-toggle").addEventListener("click",safe(async()=>{
  if(!shield||shieldBusy)return;
  shieldBusy=true;$("shield-toggle").disabled=true;
@@ -99,9 +101,10 @@ $("browser-copy").addEventListener("click",async()=>{
 });
 clearInspection();
 chrome.storage.onChanged.addListener((changes,area)=>{
- if((area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))||(area==="session"&&(changes[ACCOUNT_CHECK_KEY]||changes["smi.account.session.v1"])))void refresh();
+ if(area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))void refresh();
+ if(area==="session"&&(changes[ACCOUNT_CHECK_KEY]||changes["smi.account.session.v1"]))refreshAccount();
 });
-chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&["lab.changed","account.changed"].includes(m?.type))void refresh();});
-chrome.permissions.onAdded.addListener(()=>void refresh());
-chrome.permissions.onRemoved.addListener(()=>void refresh());
-void refresh();
+chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id!==chrome.runtime.id)return;if(m?.type==="lab.changed")void refresh();if(m?.type==="account.changed")refreshAccount();});
+chrome.permissions.onAdded.addListener(refreshAccount);
+chrome.permissions.onRemoved.addListener(refreshAccount);
+refreshAccount();
