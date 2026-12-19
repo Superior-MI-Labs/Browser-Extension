@@ -226,3 +226,13 @@ html[data-surface=account] #account-receipt { margin: 10px 0 4px; font-size: 12p
 @media (prefers-reduced-motion: reduce) {
   button, a { transition: none; }
 }
+
+/* The existing conversation form doubles as a local draft, without a second chat engine. */
+.compose-panel { border-color: var(--border-strong); background: var(--surface-raised); }
+.compose-panel #chat-input { min-height: 110px; }
+.compose-panel #chat-messages { max-height: min(40vh,420px); overflow-y: auto; overscroll-behavior: auto; }
+.compose-panel #chat-messages:not(:empty) { margin: 8px 0 12px; }
+.compose-panel .chat-actions { align-items: center; }
+.compose-panel #chat-send:not(:disabled) { background: var(--accent-surface); border-color: var(--accent-border); }
+.compose-panel #chat-draft-feedback:empty { display: none; }
+.compose-panel small { display: block; color: var(--muted); margin-top: 10px; }
