@@ -3,6 +3,7 @@ import {atlasGraph,arrowSegment,endpointRelationships,connectionOverview} from "
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
+import {MAX_INSTRUCTIONS,INSTRUCTION_HISTORY_KEY,PERSONALITY_PRESETS,normalizeInstructionHistory,rememberInstruction,localSpeechVoices} from "./composer-preferences.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
@@ -21,7 +22,7 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);}
+function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);if(next==="chat")requestAnimationFrame(resizeDraft);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=connectionOverview(lab,installed).summary;
@@ -193,11 +194,128 @@ $("handoff-copy").addEventListener("click",async()=>{
 });
 $("handoff-reply-form").addEventListener("submit",e=>{e.preventDefault();handoffAction(()=>labCommand("lab.handoff.reply",{},undefined,{route:handoffRoute,text:$("handoff-reply").value}));});
 $("handoff-decline").addEventListener("click",()=>handoffAction(()=>labCommand("lab.handoff.decline",{},undefined,{route:handoffRoute})));
-// Draft controls stay in this view; they never read browser content or send a request.
+// Composer-only presentation, explicitly saved instruction history, and local voice playback.
+const disclosurePairs=[["chat-more","chat-tools"],["chat-settings-toggle","chat-settings"],["chat-personality-toggle","chat-personality"]];
+function setComposerDisclosure(toggleId,panelId,open){
+ const trigger=$(toggleId),panel=$(panelId);
+ trigger.setAttribute("aria-expanded",String(open));panel.dataset.open=String(open);
+ panel.inert=!open;panel.setAttribute("aria-hidden",String(!open));
+ if(!open&&panel.contains(document.activeElement))trigger.focus();
+}
+for(const [i,[toggle,panel]] of disclosurePairs.entries())$(toggle).addEventListener("click",()=>{
+ const open=$(toggle).getAttribute("aria-expanded")!=="true";
+ if(!open)for(let j=disclosurePairs.length-1;j>i;j--)setComposerDisclosure(...disclosurePairs[j],false);
+ setComposerDisclosure(toggle,panel,open);
+});
+document.getElementById("chat").addEventListener("keydown",event=>{
+ if(event.key!=="Escape")return;
+ const pair=disclosurePairs.findLast(([toggle])=>$(toggle).getAttribute("aria-expanded")==="true");
+ if(pair){event.preventDefault();setComposerDisclosure(...pair,false);$(pair[0]).focus();}
+});
+$("chat-model-settings").addEventListener("click",()=>{$("chat-model-heading").scrollIntoView({block:"start"});$("chat-model-heading").focus({preventScroll:true});});
+function resizeDraft(){
+ const input=$("chat-input");if(!input||!input.offsetWidth)return;
+ input.style.height="auto";
+ const height=Math.max(44,Math.min(156,input.scrollHeight+2));
+ input.style.height=height+"px";input.style.overflowY=input.scrollHeight+2>156?"auto":"hidden";
+}
+window.addEventListener("resize",resizeDraft);
+let instructionsHistory=[];
+function loadInstructionHistory(){
+ if(!installed)return;
+ try{instructionsHistory=normalizeInstructionHistory(JSON.parse(localStorage.getItem(INSTRUCTION_HISTORY_KEY)||"[]"));}
+ catch{instructionsHistory=[];}
+ renderInstructionHistory();
+}
+function renderInstructionHistory(){
+ const list=$("chat-profile-list");list.replaceChildren();
+ for(const value of instructionsHistory){
+  const button=el("button",value,"compose-history-entry");button.type="button";button.title=value;
+  button.addEventListener("click",()=>{$("chat-profile-preset").value="custom";$("chat-profile-instructions").value=value;$("chat-profile-status").textContent="Saved instructions restored for review.";renderDraftActions();});
+  list.append(button);
+ }
+ if(!instructionsHistory.length)list.append(el("p","No saved instructions.","compose-note"));
+ $("chat-profile-count").textContent="("+instructionsHistory.length+")";
+ $("chat-profile-clear-history").disabled=!installed||!instructionsHistory.length;
+}
+function persistInstructionHistory(next){
+ if(!installed)return false;
+ try{if(next.length)localStorage.setItem(INSTRUCTION_HISTORY_KEY,JSON.stringify(next));else localStorage.removeItem(INSTRUCTION_HISTORY_KEY);instructionsHistory=next;renderInstructionHistory();return true;}
+ catch{$("chat-profile-status").textContent="Could not save instructions on this browser.";return false;}
+}
+$("chat-profile-load").addEventListener("click",()=>{
+ const key=$("chat-profile-preset").value;
+ if(!installed||!Object.hasOwn(PERSONALITY_PRESETS,key))return;
+ $("chat-profile-instructions").value=PERSONALITY_PRESETS[key];$("chat-profile-status").textContent="Style loaded for review.";renderDraftActions();
+});
+$("chat-profile-preset").addEventListener("change",()=>{$("chat-profile-load").disabled=!installed||$("chat-profile-preset").value==="custom";});
+$("chat-profile-instructions").addEventListener("input",()=>{$("chat-profile-preset").value="custom";$("chat-profile-load").disabled=true;$("chat-profile-status").textContent="";renderDraftActions();});
+$("chat-profile-save").addEventListener("click",()=>{
+ if($("chat-profile-save").disabled)return;
+ if(persistInstructionHistory(rememberInstruction(instructionsHistory,$("chat-profile-instructions").value)))$("chat-profile-status").textContent="Saved on this browser.";
+});
+$("chat-profile-clear-history").addEventListener("click",()=>{
+ if(!$("chat-profile-clear-history").disabled&&persistInstructionHistory([]))$("chat-profile-status").textContent="Saved instruction history cleared.";
+});
+$("chat-profile-insert").addEventListener("click",()=>{
+ if($("chat-profile-insert").disabled)return;
+ const input=$("chat-input"),text=$("chat-profile-instructions").value.trim();
+ const next=[text,input.value].filter(Boolean).join("\n\n");
+ if(next.length>input.maxLength){$("chat-profile-status").textContent="Shorten the draft before inserting these instructions.";return;}
+ input.value=next;$("chat-profile-status").textContent="Instructions inserted into your draft. Nothing sent.";renderDraftActions();input.focus();
+});
+window.addEventListener("storage",event=>{if(event.key===INSTRUCTION_HISTORY_KEY||event.key===null)loadInstructionHistory();});
+$("chat-profile-preset").disabled=!installed;$("chat-profile-instructions").disabled=!installed;$("chat-profile-load").disabled=!installed;
+loadInstructionHistory();
+const speech=installed&&globalThis.speechSynthesis&&globalThis.SpeechSynthesisUtterance?globalThis.speechSynthesis:null;
+let localVoices=[],activeSpeech=null,latestReply="";
+function renderVoiceActions(){
+ const hasVoice=!!localVoices[Number($("chat-voice").value)]&&$("chat-voice").value!=="";
+ $("chat-voice").disabled=!hasVoice;
+ $("chat-voice-preview").disabled=!hasVoice||!!activeSpeech;
+ $("chat-voice-read").disabled=!hasVoice||!latestReply||!!activeSpeech;
+ $("chat-voice-stop").disabled=!activeSpeech;
+}
+function refreshLocalVoices(){
+ const select=$("chat-voice"),previous=localVoices[Number(select.value)]?.voiceURI;
+ try{localVoices=speech?localSpeechVoices(speech.getVoices()):[];}catch{localVoices=[];}
+ select.replaceChildren();
+ for(const [index,voice] of localVoices.entries()){const option=el("option",voice.name+" · "+voice.lang);option.value=String(index);select.append(option);}
+ if(!localVoices.length){const option=el("option","No local device voice");option.value="";select.append(option);}
+ else{const index=localVoices.findIndex(v=>v.voiceURI===previous);select.value=String(Math.max(0,index));}
+ if(!activeSpeech)$("chat-voice-status").textContent=localVoices.length?"Choose a local voice, then preview or read a reply.":"No local speech voices available on this device.";
+ renderVoiceActions();
+}
+function stopLocalSpeech(){
+ if(activeSpeech){activeSpeech=null;speech?.cancel();$("chat-voice-status").textContent="Voice stopped.";}
+ renderVoiceActions();
+}
+function speakLocal(text){
+ const voice=localVoices[Number($("chat-voice").value)];
+ if(!speech||activeSpeech||!text||!voice||voice.localService!==true)return;
+ try{
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.voice=voice;utterance.lang=voice.lang;activeSpeech=utterance;
+  const done=(message)=>{if(activeSpeech!==utterance)return;activeSpeech=null;$("chat-voice-status").textContent=message;renderVoiceActions();};
+  utterance.onend=()=>done("Voice playback finished.");utterance.onerror=()=>done("Local voice playback unavailable.");
+  $("chat-voice-status").textContent="Playing local AI-generated speech…";renderVoiceActions();speech.speak(utterance);
+ }catch{activeSpeech=null;$("chat-voice-status").textContent="Local voice playback unavailable.";renderVoiceActions();}
+}
+$("chat-voice").addEventListener("change",renderVoiceActions);
+$("chat-voice-preview").addEventListener("click",()=>speakLocal("Hello. This is a Superior MI voice preview."));
+$("chat-voice-read").addEventListener("click",()=>speakLocal(latestReply));
+$("chat-voice-stop").addEventListener("click",stopLocalSpeech);
+speech?.addEventListener("voiceschanged",refreshLocalVoices);
+window.addEventListener("pagehide",stopLocalSpeech);
+refreshLocalVoices();
 function renderDraftActions(){
- const input=$("chat-input"),editable=installed&&!input.disabled;
+ const input=$("chat-input"),editable=installed&&!input.disabled,instructions=$("chat-profile-instructions").value.trim();
  $("chat-draft-copy").disabled=!editable||!input.value.trim();
  $("chat-draft-clear").disabled=!editable||!input.value;
+ $("chat-profile-insert").disabled=!editable||!instructions||instructions.length>MAX_INSTRUCTIONS;
+ $("chat-profile-save").disabled=!installed||!instructions||instructions.length>MAX_INSTRUCTIONS;
+ $("chat-profile-load").disabled=!installed||$("chat-profile-preset").value==="custom";
+ resizeDraft();
 }
 function renderChat(){
  const c=chat??normalizeChat(null),ready=installed&&!!chat,allowed=ready&&chat.granted,busy=!!c.pending;
@@ -217,6 +335,8 @@ function renderChat(){
  renderDraftActions();
  $("chat-send").disabled=!allowed||!c.model||busy;
  $("chat-cancel").disabled=!allowed||!busy;
+ $("chat-cancel").hidden=!busy;
+ latestReply=c.messages.findLast(m=>m.role==="assistant")?.content??"";renderVoiceActions();
  $("chat-clear").disabled=!allowed||(!busy&&!c.messages.length&&!c.error);
  const log=$("chat-messages");log.replaceChildren();
  const messages=[...c.messages,...(c.pending?[{role:"user",content:c.pending.text},...(c.pending.partial?[{role:"assistant",content:c.pending.partial}]:[])]:[])];

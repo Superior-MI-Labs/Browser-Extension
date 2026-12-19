@@ -236,3 +236,52 @@ html[data-surface=account] #account-receipt { margin: 10px 0 4px; font-size: 12p
 .compose-panel #chat-send:not(:disabled) { background: var(--accent-surface); border-color: var(--accent-border); }
 .compose-panel #chat-draft-feedback:empty { display: none; }
 .compose-panel small { display: block; color: var(--muted); margin-top: 10px; }
+
+/* Compact expanding composer; no hover-only controls or unpredictable nested flyouts. */
+.sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0; }
+.compose-panel .compose-help { margin-bottom: 8px; }
+.compose-panel .compose-line { display:flex;align-items:flex-end;gap:7px;min-width:0; }
+.compose-panel #chat-input { flex:1 1 auto;min-width:0;width:100%;resize:none;min-height:44px;max-height:156px;margin:0;padding:10px 11px;line-height:1.5;font-size:14px;overflow-y:hidden; }
+.compose-panel #chat-input::placeholder { color:var(--muted);opacity:.8; }
+.compose-panel .compose-line button { flex:none;min-height:44px;padding:8px 12px; }
+.compose-panel .compose-chevron { display:grid;place-items:center;width:44px;padding:0;background:var(--canvas);font-size:23px; }
+.compose-chevron span { display:block;line-height:1;transition:transform 160ms ease-out; }
+.compose-chevron[aria-expanded=true] span { transform:rotate(90deg); }
+.compose-disclosure { display:grid;grid-template-rows:0fr;opacity:0;transform:translateY(-4px);pointer-events:none;transition:grid-template-rows 180ms ease,opacity 140ms ease,transform 180ms ease; }
+.compose-disclosure[data-open=true] { grid-template-rows:1fr;opacity:1;transform:translateY(0);pointer-events:auto; }
+.compose-disclosure-inner { min-height:0;min-width:0;overflow:hidden; }
+.compose-disclosure[data-open=true]>.compose-disclosure-inner { padding:6px; }
+.compose-tools-row,.compose-categories,.compose-pref-row,.compose-pref-actions { display:flex;flex-wrap:wrap;align-items:center;gap:7px; }
+.compose-tools-row { justify-content:flex-end;padding:10px 0 4px; }
+.compose-tools-row button,.compose-categories button { min-height:40px; }
+.compose-tools-row button[aria-expanded=true],.compose-categories button[aria-expanded=true] { background:var(--accent-surface);border-color:var(--accent-border); }
+.compose-settings { margin-top:8px;padding:12px;border:1px solid var(--line);background:var(--canvas);border-radius:11px; }
+.compose-categories { gap:6px; }
+.compose-preferences { display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin-top:12px; }
+.compose-pref-group { min-width:0;padding:13px;background:var(--surface);border:1px solid var(--line);border-radius:10px; }
+.compose-pref-group h3 { margin:0 0 10px;font-size:15px; }
+.compose-pref-group label { display:block;font-size:12px;color:var(--muted);margin:7px 0 4px; }
+.compose-pref-group select,.compose-pref-group textarea { width:100%;margin:0 0 8px; }
+.compose-pref-row select { flex:1 1 160px;width:auto;min-width:0;margin:0; }
+.compose-pref-group textarea { min-height:82px;resize:vertical;padding:9px; }
+.compose-pref-actions { margin:3px 0 7px; }
+.compose-pref-group details { margin-top:10px; }
+.compose-pref-group summary { cursor:pointer;color:var(--accent);font-weight:600;padding:4px 0; }
+.compose-history-list { display:grid;gap:5px;margin:7px 0; }
+.compose-history-entry { width:100%;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.compose-note { font-size:12px;line-height:1.5;color:var(--muted); }
+#chat-profile-status:empty { display:none; }
+#chat-model-heading { scroll-margin-top:12px; }
+@media (max-width:760px) {
+ .compose-preferences { grid-template-columns:minmax(0,1fr); }
+ .compose-tools-row,.compose-categories { justify-content:flex-start; }
+}
+@media (max-width:400px) {
+ .compose-panel .compose-line { gap:5px; }
+ .compose-panel .compose-line button { padding:7px 9px; }
+ .compose-panel .compose-chevron { width:40px; }
+ .compose-settings { padding:8px; }
+}
+@media (prefers-reduced-motion:reduce) {
+ .compose-disclosure,.compose-chevron span { transition:none;transform:none; }
+}
