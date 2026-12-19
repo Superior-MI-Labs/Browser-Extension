@@ -92,3 +92,16 @@ The 0–10 assessment is an evidence rubric, not a release claim. A score of 8 o
 | Accessible assistance | Demonstrate keyboard-only navigation, readable feedback, explicit local selection review and copy, and supported user-operated voice/reading in an actual browser; test error and clear/revoke states with representative users or accessibility tools. No remote mouse, terminal or screen control is implied. |
 
 v0.4.31 candidate: contextual provider selection, shared finite account status projection, readable metadata-only readiness diagnostics and explicit local selected-text copy. No account lifetime, credential, grant, native execution, bridge protocol or provider transport change. The copy action does not read the clipboard or send text to a remote service. Hosted diagnostic availability is only verifiable in the AI conversation.
+
+
+## Flagship product focus (v0.4.32 candidate)
+
+- Keep the Hub Account Center as account and integration guidance; reject a duplicate browser-settings desktop/HUD or a second permission controller. Browser-local settings remain in the installed extension. The Hub must not imply it observes a live extension or plugin session.
+- Make the extension a task-oriented workspace. Compose and ordinary page tools are daily actions; Shield and per-browser account status are visible. Connection Atlas, command/capability inspection, optional native diagnostics and activity remain available in the advanced workspace, not prerequisites for composing a draft.
+- Remove the duplicated project launcher from the toolbar. Preserve the single catalog and saved workspace references; place independent R&D project links in a collapsed workspace disclosure. Do not silently delete existing preference/workspace data.
+- Retain approved local chat handoff and fictional scene preferences as intentional user actions. Do not simulate public plugin availability, a persistent account, automatic private-chat transfer, voice capture, remote screen or PC control, or live device connectivity.
+- Defer broad feature expansion while stable account lifecycle, actual supported interoperability, accessibility/usability evidence and managed distribution remain unqualified. Product scope reduction is not a substitute for passing the existing independent release gates.
+
+The release landing page prioritizes these user tasks and accurately labels development preview, manual update, separate staging account and plugin status. Developer qualification details are secondary.
+
+This is a presentation and product-scope refinement. No runtime authorization, account policy, permission, adapter, native host or bridge protocol changes.

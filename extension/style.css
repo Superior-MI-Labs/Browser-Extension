@@ -172,7 +172,7 @@ html[data-surface=workspace] main>section>p:first-of-type { max-width: 75ch; }
   font-weight: 500;
 }
 .connection-summary strong { font-size: 14px; font-weight: 650; }
-.connection-summary small { font-size: 12px; font-weight: 400; }
+.connection-summary small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .connection-summary>span:nth-last-child(2) { min-width: 0; }
 .connection-summary>span:last-child { color: var(--accent); font-size: 20px; flex: 0 0 auto; }
 .quick-overview>.connection-summary { background: var(--surface-raised); border-color: var(--border-strong); }
@@ -312,3 +312,31 @@ html[data-surface=account] #account-receipt { margin: 10px 0 4px; font-size: 12p
  .compose-disclosure[data-open=true]>.compose-disclosure-inner { padding:4px; }
  .compose-settings,.compose-pref-group { padding:8px; }
 }
+
+/* Workspace home: everyday user tasks first; diagnostics are distinct. */
+.home-everyday .section-label { margin-top: 20px; }
+.home-everyday .chat-summary { border-color: var(--accent-border); background: var(--surface-raised); }
+.home-advanced { margin-top: 30px; padding-top: 2px; border-top: 1px solid var(--line); }
+.home-advanced .section-label { margin-top: 16px; }
+.home-advanced .quick-overview { margin: 8px 0 0; }
+.home-projects { border-top: 1px solid var(--line); margin-top: 28px; padding-top: 12px; }
+.home-projects summary { cursor: pointer; color: var(--text); font-weight: 600; min-height: 30px; }
+.home-projects summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Release landing page: the same Northwoods palette, focused on available work. */
+html[data-surface=landing] main { max-width: 1060px; padding: 34px clamp(18px,4vw,48px); }
+.landing-hero { padding: 14px 0 18px; }
+.landing-hero h1 { max-width: 19ch; font-size: clamp(28px,5vw,44px); line-height: 1.13; }
+.landing-hero > p { max-width: 68ch; }
+.landing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 10px; }
+.landing-actions .install, .landing-secondary { display: inline-flex; align-items: center; min-height: 46px; padding: 10px 15px; border-radius: 9px; }
+.landing-actions .install { background: var(--accent-surface); color: var(--accent-text); border: 1px solid var(--accent-border); font-weight: 650; }
+.landing-secondary { border: 1px solid var(--border-strong); color: var(--text); text-decoration: none; }
+.landing-secondary:hover { background: var(--surface-raised); }
+.landing-note { font-size: 12px; }
+.landing-features { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+.landing-features .panel { margin: 0; }
+.landing-features .panel p { margin-bottom: 0; }
+.landing-advanced summary { min-height: 36px; cursor: pointer; font-weight: 650; }
+.landing-advanced summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media(max-width: 650px) { .landing-features { grid-template-columns: 1fr; } }

@@ -1,1 +1,46 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superior MI Browser Extension</title><link rel="stylesheet" href="workspace/style.css"></head><body><header><div class="brand"><span class="mark">MI</span><div><strong>Superior MI</strong><small>Browser Extension</small></div></div><span class="pill">Development preview</span></header><main><p class="eyebrow">LOCAL-FIRST · MODULAR · CONNECTED</p><h1>Make your browser a connected workspace.</h1><p>Explore the foundation of an extensible browser utility, visual connection manager and interoperability relay.</p><p><a class="install" href="superior-mi-extension.zip" download>Install extension · Download ZIP</a> <a class="install" href="workspace/index.html">Explore live demo</a></p><div class="panel"><h2>Installation</h2><p>This is an unpacked development release. Chrome and Vivaldi require manual confirmation and installation.</p><ol class="steps"><li>Download and extract the ZIP.</li><li>Open chrome://extensions (or vivaldi://extensions).</li><li>Enable Developer mode and select Load unpacked.</li><li>Select the extracted extension directory containing manifest.json.</li><li>Click the Superior MI toolbar icon for the compact dashboard. Select Settings for the full options workspace, Account for the staging account check, or Manage for connections.</li></ol><p>For updates, select Check updates in the toolbar or open Settings → Updates. When an update is available, choose Download update. Replace the files in the original directory and reload the extension. Automatic version checks are available after granting release-site access.</p><p><a href="release.json">Version and SHA-256</a> · <a href="https://github.com/Superior-MI-Labs/Browser-Extension">Source repository</a></p></div><div class="panel"><h2>What's included</h2><p>Application launcher, module catalog, connection graph, local echo relay and update checker. The <a href='bridge-lab/alpha.html'>connection lab</a> demonstrates explicitly approved communication between two separate pages. Superior MI Shield now offers opt-in third-party domain blocking, a small starter list, custom domains and site exceptions. AI Chat Bridge now supports user-operated Ollama chat and model discovery in the installed extension. Explicitly linked registered extension adapters can submit isolated prompts to Ollama. A human-reviewed handoff also supports existing ChatGPT, Gemini, Grok and Claude conversations. Direct web app routing, advanced browser tools and the local companion are still planned.</p></div></main><footer>Superior MI Labs · Development release</footer></body></html>
+<!doctype html>
+<html lang="en" data-surface="landing">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Superior MI Browser Extension</title><link rel="stylesheet" href="workspace/style.css">
+</head>
+<body>
+  <header><div class="brand"><span class="mark" aria-hidden="true">MI</span><div><strong>Superior MI</strong><small>Browser Extension</small></div></div><span class="pill">Development preview</span></header>
+  <main>
+    <section class="landing-hero" aria-labelledby="product-heading">
+      <h1 id="product-heading">A workspace for your browser.</h1>
+      <p>Prepare AI messages, review selected text and manage browser tools without giving up control of what is shared.</p>
+      <div class="landing-actions"><a class="install" id="development-download" href="superior-mi-extension.zip" download>Download development ZIP</a><a class="landing-secondary" href="workspace/index.html">Explore workspace preview</a></div>
+      <p class="landing-note">Manual development installation. The preview is isolated from your browser and accounts.</p>
+    </section>
+    <div class="landing-features" aria-label="Everyday tools">
+      <div class="panel"><h2>Compose</h2><p>Write and review a draft, select a local model or choose a manual handoff to a supported chat service.</p></div>
+      <div class="panel"><h2>Page tools</h2><p>Review the active page title and origin or explicitly selected non-editable text. Copy only what you choose.</p></div>
+      <div class="panel"><h2>Protection &amp; organization</h2><p>Configure optional Shield domain blocking and save local project launch sets in the full workspace.</p></div>
+    </div>
+    <section class="panel" aria-labelledby="install-heading">
+      <h2 id="install-heading">Installation &amp; updates</h2>
+      <p>This is an unpacked development release for Chrome and compatible Chromium browsers. It is not a store-published extension.</p>
+      <ol class="steps">
+        <li>Download and extract the ZIP.</li>
+        <li>Open the browser's extensions manager and select Developer mode, then Load unpacked.</li>
+        <li>Select the extracted directory containing <code>manifest.json</code>.</li>
+        <li>Click Superior MI in the toolbar. Choose Compose, Page tools or Workspace for local settings.</li>
+      </ol>
+      <p>Use Check updates, then replace the files in the same extracted directory and reload the extension. Keep the original directory to preserve its installation ID; do not uninstall to update.</p>
+      <p><a href="release.json">Version and SHA-256</a> · <a href="https://github.com/Superior-MI-Labs/Browser-Extension">Source repository</a></p>
+    </section>
+    <section class="panel" aria-labelledby="account-heading">
+      <h2 id="account-heading">Accounts &amp; AI connections</h2>
+      <p>Optional Superior MI staging sign-in is short-lived and separate from the Hub. Use the account page to see the actual expiry. Shared sign-in and automatic renewal are not available.</p>
+      <p>The private <a href="https://superior-mi-labs.github.io/OpenAI-Plugin/">Superior MI AI Plugin</a> is independently available to authorized testers. An online plugin or local echo test does not establish a live browser connection. Remote computer access is not enabled.</p>
+    </section>
+    <details class="panel landing-advanced">
+      <summary>Developer tools and qualification</summary>
+      <p>Connection Atlas, explicit local adapter links, command/capability inspection, local diagnostics and the optional local companion are development tools. The <a href="bridge-lab/alpha.html">connection lab</a> is an isolated example for testing local, approved text exchange.</p>
+      <p><a href="sdk/">SDK and examples</a></p>
+    </details>
+  </main>
+  <footer>Superior MI Labs · Development release</footer>
+</body>
+</html>
