@@ -1,6 +1,7 @@
 // Thin toolbar presentation. Existing worker services own all operations.
 import {APPLICATIONS,workspaceView} from "./core.js";
 import {connectionOverview} from "./atlas-view.js";
+import {chatServiceForTab,chatSetupPath} from "./handoff.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
 import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
@@ -18,6 +19,25 @@ function openPage(path){return chrome.tabs.create({url:chrome.runtime.getURL(pat
 for(const el of document.querySelectorAll("[data-view]"))el.addEventListener("click",safe(()=>openPage("index.html#"+workspaceView(el.dataset.view))));
 $("settings").addEventListener("click",safe(()=>chrome.runtime.openOptionsPage()));
 $("account").addEventListener("click",safe(()=>openPage("gateway.html")));
+// Read only one active tab at popup invocation; use a validated provider ID.
+let identifiedChat=null;
+async function activeChatService(){
+ try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chatServiceForTab(tab);}
+ catch{return null;}
+}
+async function discoverChat(){
+ identifiedChat=await activeChatService();
+ $("chat-setup").hidden=!identifiedChat;
+ $("chat-plugin-help").hidden=identifiedChat?.id!=="chatgpt";
+ $("chat-setup-status").textContent=identifiedChat?identifiedChat.name+" detected · setup available":"";
+}
+$("chat-setup-open").addEventListener("click",safe(async()=>{
+ const current=await activeChatService();
+ if(!current||current.id!==identifiedChat?.id){await discoverChat();return;}
+ await openPage(chatSetupPath(current.id));
+}));
+$("chat-local-test").addEventListener("click",safe(()=>openPage("gateway.html#connect")));
+void discoverChat();
 async function refresh(){
  const seq=++refreshSeq;
  const results=await Promise.allSettled([call("state"),call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary(),readAccountState()]);

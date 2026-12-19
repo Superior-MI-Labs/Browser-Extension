@@ -11,3 +11,17 @@ test("compact toolbar uses document scrolling without a clipped fixed-height gri
 test("all toolbar controller IDs exist in compact markup",()=>{const ids=new Set([...read("extension/popup.html").matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));for(const match of read("extension/popup.js").matchAll(/\$\("([^"]+)"\)/g))assert.ok(ids.has(match[1]),"Missing toolbar element: "+match[1]);});
 
 test("all static controller element IDs exist in the shared layout",()=>{const ids=new Set([...layout.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));for(const match of read("extension/ui.js").matchAll(/\$\("([^"]+)"\)/g))assert.ok(ids.has(match[1]),"Missing layout element: "+match[1]);});
+
+test("contextual chat onboarding remains a manual setup hint, not a plugin-install or connection claim",()=>{
+ const p=read("extension/popup.html"),js=read("extension/popup.js"),ui=read("extension/ui.js");
+ assert.ok(p.includes('id="chat-setup" hidden'));
+ assert.match(p,/cannot detect whether the plugin is installed/);
+ assert.match(p,/Public installation is coming soon/);
+ assert.match(p,/not a live browser connection/);
+ assert.ok(js.includes('chrome.tabs.query({active:true,currentWindow:true})'));
+ assert.ok(js.includes('openPage(chatSetupPath(current.id))'));
+ assert.ok(!js.includes('lab.handoff.enable'));
+ assert.ok(!js.includes('executeScript'));
+ assert.ok(ui.includes('if(setupProvider)$("handoff-service").value=setupProvider.id'));
+ assert.ok(ui.includes('location.hash==="#chat"?chatSetupProvider(location.search):null'));
+});

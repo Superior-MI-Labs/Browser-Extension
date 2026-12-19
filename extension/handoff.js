@@ -7,6 +7,25 @@ export const CHAT_SERVICES=Object.freeze([
  {id:"grok",name:"Grok",origin:"https://grok.com"},
  {id:"claude",name:"Claude",origin:"https://claude.ai"}
 ].map(Object.freeze));
+// Toolbar-initiated discovery uses the active tab's origin only. No URL,
+// title, conversation identifier, credential, or other page data is retained.
+export function chatServiceForTab(tab){
+ if(!tab||tab.incognito||typeof tab.url!=="string")return null;
+ try{
+  const url=new URL(tab.url);
+  if(url.protocol!=="https:"||url.username||url.password)return null;
+  return CHAT_SERVICES.find(service=>service.origin===url.origin)??null;
+ }catch{return null;}
+}
+export function chatSetupPath(id){
+ if(!CHAT_SERVICES.some(service=>service.id===id))throw Error("Select a supported chat service");
+ return "index.html?provider="+id+"#chat";
+}
+export function chatSetupProvider(search){
+ const params=new URLSearchParams(search);
+ if([...params.keys()].length!==1)return null;
+ return CHAT_SERVICES.find(service=>service.id===params.get("provider"))??null;
+}
 export function selectChatService(id,link=""){
  const service=CHAT_SERVICES.find(s=>s.id===id);
  if(!service)throw Error("Select a supported chat service");

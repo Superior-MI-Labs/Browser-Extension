@@ -41,6 +41,33 @@ def qualify_scroll(popup):
     popup.set_viewport_size({"width":370,"height":560})
     print("Compact toolbar dashboard, account state and native scroll PASS",flush=True)
 
+def qualify_chat_setup(ctx, page, bridge):
+    # Synthetic activeTab metadata only: never visit or interact with a live chat provider.
+    for service,origin in (("chatgpt","https://chatgpt.com"),("gemini","https://gemini.google.com")):
+        toolbar=page()
+        tab={"id":21,"url":origin+"/c/fixture?example=private","incognito":False,"title":"Synthetic title"}
+        toolbar.add_init_script("if(location.protocol==='chrome-extension:'){chrome.tabs.query=async()=>["+json.dumps(tab)+"];}")
+        toolbar.goto("chrome-extension://"+bridge+"/popup.html")
+        expect(toolbar.locator("#chat-setup")).to_be_visible()
+        expect(toolbar.locator("#chat-setup-status")).to_contain_text("detected · setup available")
+        assert "fixture" not in toolbar.locator("#chat-setup").inner_text()
+        if service=="chatgpt":
+            expect(toolbar.locator("#chat-plugin-help")).to_be_visible()
+            toolbar.locator("#chat-plugin-help summary").click()
+            expect(toolbar.locator("#chat-plugin-help")).to_contain_text("cannot detect whether the plugin is installed")
+        else:
+            expect(toolbar.locator("#chat-plugin-help")).to_be_hidden()
+        with ctx.expect_page() as opened:
+            toolbar.locator("#chat-setup-open").click()
+        workspace=opened.value
+        workspace.wait_for_url("chrome-extension://"+bridge+"/index.html?provider="+service+"#chat")
+        expect(workspace.locator("#handoff-service")).to_have_value(service)
+        expect(workspace.locator("#handoff-url")).to_have_value("")
+        expect(workspace.locator("#handoff-status")).to_have_text("No chat handoff connected.")
+        expect(workspace.locator("#handoff-form")).to_be_visible()
+        workspace.close();toolbar.close()
+    print("Contextual provider setup, no URL transfer, plugin guidance and no auto-connection PASS (synthetic tab metadata)",flush=True)
+
 def qualify_presentation(toolbar, workspace, account):
     """Presentation checks only: clean profile, no permission or account changes."""
     evidence=ROOT/"visual-evidence"
@@ -327,6 +354,8 @@ def run():
             try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
             qualify_scroll(toolbar)
+            expect(toolbar.locator("#chat-setup")).to_be_hidden()
+            qualify_chat_setup(ctx,page,bridge)
             popup=page();popup.goto("chrome-extension://"+bridge+"/index.html");popup.set_viewport_size({"width":1000,"height":560})
             account_view=page();account_view.goto("chrome-extension://"+bridge+"/gateway.html")
             qualify_presentation(toolbar,popup,account_view)

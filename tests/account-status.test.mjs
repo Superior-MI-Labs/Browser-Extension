@@ -18,7 +18,7 @@ test("diagnostic receipts contain only version, finite outcome and time; no cred
 
 test("expiry guidance uses the projected active session and never implies persistence",()=>{
  const now=1000000,a={status:"signed-in",expiresAt:now+300000,accessToken:"synthetic-secret"};
- assert.match(accountExpiryLabel(a,now),/^Expires: .+ · ends on browser restart$/);
+ assert.match(accountExpiryLabel(a,now),/^Expires: .+ · ends on browser restart\. No automatic renewal\.$/);
  assert.doesNotMatch(accountExpiryLabel(a,now),/synthetic-secret/);
  for(const state of [null,{...a,status:"signed-out"},{...a,expiresAt:now},{...a,expiresAt:Infinity},{...a,expiresAt:"1300000"}]){
   assert.match(accountExpiryLabel(state,now),/expire automatically.*browser restart/);

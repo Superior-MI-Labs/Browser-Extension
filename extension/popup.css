@@ -46,3 +46,11 @@ footer button { flex-shrink: 0; }
   .quick-grid { grid-template-columns: minmax(0,1fr); }
   header, footer { padding-inline: 10px; }
 }
+
+/* One contextual setup card; the provider is detected locally, not connected. */
+.chat-setup-panel { border-color: var(--accent-border); }
+#chat-setup-open { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
+#chat-setup-status { color: var(--text); }
+#chat-plugin-help { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 7px; }
+#chat-plugin-help summary { font-size: 12px; }
+#chat-local-test { margin-top: 7px; width: 100%; text-align: left; }
