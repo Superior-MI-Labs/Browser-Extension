@@ -1,5 +1,5 @@
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel} from "./account-status.js";
-import {atlasGraph,arrowSegment,endpointRelationships} from "./atlas-view.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
+import {atlasGraph,arrowSegment,endpointRelationships,connectionOverview} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
@@ -11,7 +11,7 @@ document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
 let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null;
-let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0;
+let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0,labCheckedAt=null;
 const version=installed?chrome.runtime.getManifest().version:null;
 async function request(q){
  let out=installed?await chrome.runtime.sendMessage(q):apply(state,q);
@@ -24,7 +24,7 @@ async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("er
 function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
- $("bridge-summary").textContent=state.enabled.bridge?"Local relay ready · "+(lab?.endpoints.filter(e=>e.status==="connected").length??0)+" external endpoints":"Local relay disabled";
+ $("bridge-summary").textContent=connectionOverview(lab,installed).summary;
  $("module-summary").textContent=MODULES.filter(m=>m.ready&&(m.managed?(m.id==="shield"?shield?.active:m.id==="chat"?!!handoff||chat?.granted&&!!chat?.model:m.id==="browser"?installed:m.id==="developer"||m.id==="workspaces"?true:m.id==="local"?nativeGranted:false):state.enabled[m.id])).length+" enabled";
  $("activity-summary").textContent=state.activity.length+" recent local calls";
  $("status").textContent=state.enabled.bridge?"Local relay ready":"Relay disabled";
@@ -178,7 +178,7 @@ for(const service of CHAT_SERVICES){const option=el("option",service.name);optio
 function renderHandoff(){
  const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;
  $("handoff-form").hidden=active;$("handoff-enable").disabled=!installed||!lab?.enabled;
- $("handoff-status").textContent=active?handoff.service.name+" connected · "+(pending?"request waiting":"link an approved application in Connection Atlas"):"No chat handoff connected.";
+ $("handoff-status").textContent=installed&&!lab?"Connection status unavailable.":active?handoff.service.name+" connected · "+(pending?"request waiting":"link an approved application in Connection Atlas"):"No chat handoff connected.";
  $("handoff-connected").hidden=!active;$("handoff-request").hidden=!pending;
  if(active)$("handoff-open").href=handoff.service.url;else $("handoff-open").removeAttribute("href");
  if(route!==handoffRoute){handoffRoute=route;$("handoff-reply").value="";$("handoff-feedback").textContent="";}
@@ -326,10 +326,16 @@ function renderLab(){
  $("lab-install").hidden=!installed;
  $("adapter-panel").hidden=!installed;
  $("link-panel").hidden=!installed;
- if(!lab)return;
- for(const key of selections.keys())if(!lab.endpoints.some(e=>e.status==="pending"&&e.connection===key))selections.delete(key);
- $("lab-summary").textContent=lab.endpoints.filter(e=>e.status==="connected").length+" connected · "+lab.pending+" in flight";
+ const overview=connectionOverview(lab,installed);
+ $("lab-summary").textContent=overview.summary;
+ $("lab-guidance").textContent=overview.guidance;
+ $("lab-last-check").textContent=labCheckedAt!==null?"Last registry check: "+new Date(labCheckedAt).toLocaleTimeString():"";
+ $("lab-refresh").hidden=!installed;
+ for(const key of selections.keys())if(!lab?.endpoints.some(e=>e.status==="pending"&&e.connection===key))selections.delete(key);
  $("lab-endpoints").replaceChildren();
+ $("lab-events").replaceChildren();
+ $("adapter-form").querySelector("button").disabled=!lab;
+ if(!lab){$("endpoint-count").textContent=installed?"Registry unavailable":"Preview only";renderRoutes();renderLinks();return;}
  const visible=visibleEndpoints();$("endpoint-count").textContent=visible.length+" of "+lab.endpoints.length+" registered endpoints";
  if(!visible.length)$("lab-endpoints").append(el("p","No matching endpoints."));
  for(const e of visible){
@@ -340,7 +346,6 @@ function renderLab(){
   if(e.kind==="adapter"&&!e.internal)row.append(action("Remove",()=>labCommand("lab.adapter.remove",e)));
   $("lab-endpoints").append(row);
  }
- $("lab-events").replaceChildren();
  for(const e of [...lab.events].reverse().slice(0,6))$("lab-events").append(el("p",e.source+" → "+e.target+" · "+e.capability+" · "+e.status));
  renderRoutes();
  renderLinks();
@@ -348,7 +353,8 @@ function renderLab(){
 function renderRoutes(){
  const list=$("active-routes");list.replaceChildren();
  const routes=lab?.routes??[];
- if(!routes.length){list.append(el("p",installed?"No active requests.":"Requires an installed extension."));return;}
+ if(!lab){list.append(el("p",installed?"Request status unavailable.":"Requires an installed extension."));return;}
+ if(!routes.length){list.append(el("p","No active requests."));return;}
  const name=id=>lab.endpoints.find(e=>e.id===id)?.name??id;
  for(const route of routes){const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",name(route.source)+" → "+name(route.target)),el("p",route.capability+" · started "+new Date(route.startedAt).toLocaleTimeString()+" · deadline "+new Date(route.deadline).toLocaleTimeString()));row.append(info,action("Cancel request",()=>labCommand("lab.cancelRoute",{},undefined,{route:route.route})));list.append(row);}
 }
@@ -357,17 +363,17 @@ $("endpoint-search").addEventListener("input",refreshEndpointFilters);
 $("endpoint-status-filter").addEventListener("change",refreshEndpointFilters);
 $("endpoint-reset").addEventListener("click",()=>{$("endpoint-search").value="";$("endpoint-status-filter").value="all";refreshEndpointFilters();});
 function renderLinks(){
- const peers=lab.endpoints.filter(e=>["adapter","provider"].includes(e.kind)&&e.status==="connected");
+ const peers=(lab?.endpoints??[]).filter(e=>["adapter","provider"].includes(e.kind)&&e.status==="connected");
  const provider=peers.find(e=>e.id==="provider-ollama");
- $("ai-endpoint-status").textContent=provider?"Exposed: "+provider.model:chat?.granted&&chat?.model?"Selected: "+chat.model+" · not exposed":"Select a model in AI Chat Bridge first.";
- $("ai-endpoint-enable").disabled=!!provider||!lab.enabled||!chat?.granted||!chat?.model;
- const options=lab.linkOptions??[],first=$("link-from"),before=first.value;
+ $("ai-endpoint-status").textContent=installed&&!lab?"Connection status unavailable.":provider?"Exposed: "+provider.model:chat?.granted&&chat?.model?"Selected: "+chat.model+" · not exposed":"Select a model in AI Chat Bridge first.";
+ $("ai-endpoint-enable").disabled=!!provider||!lab?.enabled||!chat?.granted||!chat?.model;
+ const options=lab?.linkOptions??[],first=$("link-from"),before=first.value;
  first.replaceChildren();
  for(const e of peers.filter(e=>options.some(o=>o.from===e.id||o.to===e.id))){const option=el("option",e.name);option.value=e.id;first.append(option);}
  if([...first.options].some(o=>o.value===before))first.value=before;
  renderLinkTargets();
  $("link-list").replaceChildren();
- for(const link of lab.links??[]){
+ for(const link of lab?.links??[]){
   const a=peers.find(e=>e.id===link.from),b=peers.find(e=>e.id===link.to);if(!a||!b)continue;
   const row=el("div",undefined,"item");row.append(el("span",a.role==="client"?a.name+" → "+b.name:b.role==="client"?b.name+" → "+a.name:a.kind==="provider"?b.name+" → "+a.name:b.kind==="provider"?a.name+" → "+b.name:a.name+" ↔ "+b.name),action("Unlink",()=>setLink(a,b,false)));$("link-list").append(row);
  }
@@ -397,12 +403,20 @@ function setLink(a,b,enabled){
 $("ai-endpoint-enable").addEventListener("click",()=>safe(()=>labCommand("lab.ai.enable",{},undefined,{model:chat?.model})));
 $("link-form").addEventListener("submit",e=>{e.preventDefault();safe(()=>setLink(lab?.endpoints.find(p=>p.id===$("link-from").value),lab?.endpoints.find(p=>p.id===$("link-to").value),true));});
 async function labCommand(type,endpoint={},capabilities,extra={}){
- const seq=++labSeq,out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities,...extra});
- if(out.error)throw Error(out.error);
- if(seq!==labSeq)return;
- lab=out.lab;handoff=out.handoff??null;$("extension-id").value=out.extensionId;render();renderLab();
+ const seq=++labSeq;
+ try{
+  const out=await chrome.runtime.sendMessage({type,endpoint:endpoint.id,connection:endpoint.connection,capabilities,...extra});
+  if(!out?.lab||out.error)throw Error(out?.error??"Connection registry unavailable");
+  if(seq!==labSeq)return;
+  lab=out.lab;labCheckedAt=Date.now();handoff=out.handoff??null;$("extension-id").value=out.extensionId;render();renderLab();
+ }catch(e){
+  if(seq===labSeq&&type==="lab.status"){lab=null;labCheckedAt=null;handoff=null;render();renderLab();}
+  throw e;
+ }
 }
 $("adapter-form").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{await labCommand("lab.adapter.add",{},undefined,{name:$("adapter-name").value,extensionId:$("adapter-id").value,role:$("adapter-role").value});$("adapter-form").reset();});});
+$("lab-refresh").addEventListener("click",()=>safe(()=>labCommand("lab.status")));
+renderLab();
 if(installed){
  safe(()=>labCommand("lab.status"));
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")safe(()=>labCommand("lab.status"));});
@@ -413,8 +427,15 @@ $("send").addEventListener("click",()=>safe(async()=>{const result=await echoReq
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=true;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
 if(installed){
- const accountReceipt=async()=>{$("account-receipt").textContent=accountStateLabel(await readAccountState())+" · "+await readAccountSummary();};
- accountReceipt().catch(()=>{});chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")accountReceipt().catch(()=>{});});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))accountReceipt().catch(()=>{});});
+ let accountSeq=0;
+ const accountReceipt=async()=>{
+  const seq=++accountSeq,[stateResult,receiptResult]=await Promise.allSettled([readAccountState(),readAccountSummary()]);
+  if(seq!==accountSeq)return;
+  const account=stateResult.status==="fulfilled"?stateResult.value:null,now=Date.now();
+  $("account-receipt").textContent=(account?accountStateLabel(account,now):"Account status unavailable.")+" · "+(receiptResult.status==="fulfilled"?receiptResult.value:"Last check unavailable.");
+  $("account-workspace-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
+ };
+ void accountReceipt();chrome.runtime.onMessage.addListener((m,s)=>{if(s.id===chrome.runtime.id&&m?.type==="account.changed")void accountReceipt();});chrome.storage.onChanged.addListener((c,a)=>{if(a==="session"&&(c[ACCOUNT_CHECK_KEY]||c["smi.account.session.v1"]))void accountReceipt();});
 }
 $("integrated-gateway").hidden=!installed;$("gateway-preview").hidden=installed;
 $("open-workspace").hidden=true;

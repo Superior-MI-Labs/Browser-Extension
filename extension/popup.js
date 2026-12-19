@@ -1,5 +1,6 @@
 // Thin toolbar presentation. Existing worker services own all operations.
 import {APPLICATIONS,workspaceView} from "./core.js";
+import {connectionOverview} from "./atlas-view.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
 import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
@@ -24,7 +25,7 @@ async function refresh(){
  const value=i=>results[i].status==="fulfilled"?results[i].value:null;
  const state=value(0)?.state,lab=value(2)?.lab,update=value(3)?.update;
  shield=value(1)?.shield??null;
- $("relay-summary").textContent=state?.enabled?.bridge?(lab?lab.endpoints.filter(x=>x.status==="connected").length+" connected · "+lab.endpoints.filter(x=>x.status==="pending").length+" awaiting approval":"Local relay ready; registry unavailable"):state?"Local relay disabled":"Local state unavailable";
+ $("relay-summary").textContent=connectionOverview(lab).summary;
  $("shield-status").textContent=shield?(shield.active?"Protection active":shield.enabled?"Protection not active":"Protection off"):"Shield unavailable";
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
  $("shield-toggle").disabled=!shield||shieldBusy;

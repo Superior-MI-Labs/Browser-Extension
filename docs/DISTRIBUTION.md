@@ -20,7 +20,7 @@ Record the exact tested commits, run identifiers, approval and published result 
 
 ## Installed-browser account acceptance
 
-The current staging account session is short-lived (at most 15 minutes) and ends on browser restart. A previous successful check is a historical receipt, not current authentication. The toolbar and dedicated Account page show the current projected expiry. Automatic renewal, persistent sign-in and shared website/extension sessions are not yet released. The Account page provides a normal link to the staging Superior MI Hub Account Center integration guidance; navigation transfers no extension credentials or account state. Continue managing browser-specific preferences and permissions locally.
+Connection Atlas reports local endpoint states separately from the hosted plugin. Its status refresh reads the existing local registry without reconnecting or granting access. A previous demo request result is historical when a test page disconnects. The current staging account session is short-lived (at most 15 minutes) and ends on browser restart. A previous successful check is a historical receipt, not current authentication. The toolbar and dedicated Account page show the current projected expiry. Automatic renewal, persistent sign-in and shared website/extension sessions are not yet released. The Account page provides a normal link to the staging Superior MI Hub Account Center integration guidance; navigation transfers no extension credentials or account state. Continue managing browser-specific preferences and permissions locally.
 
 For an ordinary operator acceptance check on the installed development package:
 
