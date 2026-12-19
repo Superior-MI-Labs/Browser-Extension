@@ -172,7 +172,7 @@ html[data-surface=workspace] main>section>p:first-of-type { max-width: 75ch; }
   font-weight: 500;
 }
 .connection-summary strong { font-size: 14px; font-weight: 650; }
-.connection-summary small { font-size: 12px; font-weight: 400; }
+.connection-summary small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .connection-summary>span:nth-last-child(2) { min-width: 0; }
 .connection-summary>span:last-child { color: var(--accent); font-size: 20px; flex: 0 0 auto; }
 .quick-overview>.connection-summary { background: var(--surface-raised); border-color: var(--border-strong); }

@@ -23,7 +23,7 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);if(next==="chat")requestAnimationFrame(resizeDraft);}
+function show(view,focusHeading=false){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);if(focusHeading){const heading=$(next).querySelector("h1")??$(next).querySelector("h2");if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}}if(next==="chat")requestAnimationFrame(resizeDraft);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=connectionOverview(lab,installed).summary;
@@ -39,7 +39,7 @@ function render(){
  $("module-list").replaceChildren();
  for(const m of MODULES){
   const row=el("div",undefined,"item"),info=el("div");info.append(el("strong",m.name),el("p",m.description));row.append(info);
-  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?"Use toolbar popup":m.id==="developer"?"Command center ready":m.id==="workspaces"?"Local launch sets":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
+  if(m.managed){const status=m.id==="shield"?(shield?.active?"Protection active":"Protection off"):m.id==="chat"?(handoff?handoff.service.name+" handoff":chat?.granted&&chat?.model?"Model selected":"Connect your AI"):m.id==="browser"?"Use toolbar popup":m.id==="developer"?"Command center ready":m.id==="workspaces"?"Local launch sets":m.id==="local"?(nativeGranted?"Native permission granted":"Optional companion"):"Unavailable";info.append(el("p",installed?status:"Requires installed extension"));row.append(action("Open",()=>show(m.view,true)));}else{const b=action(m.ready?(state.enabled[m.id]?"Disable":"Enable"):"Planned",()=>request({type:"toggle",module:m.id,enabled:!state.enabled[m.id]}));b.disabled=!m.ready;row.append(b);}$("module-list").append(row);
  }
  renderWorkspaces();
  renderShield();
@@ -170,7 +170,7 @@ async function runCommand(id){
  const cmd=searchCommands().find(c=>c.id===id);
  if(commandBusy||!commandAvailable(cmd,{installed,relay:state.enabled.bridge}))return;
  const operation=commandRequest(id,$("command-input").value);
- if(operation.view){show(operation.view);return;}
+ if(operation.view){show(operation.view,true);return;}
  const epoch=++commandEpoch;commandBusy=true;renderDeveloper();$("command-result").textContent="Running…";
  try{
   if(operation.refresh){await labCommand("lab.status");if(epoch===commandEpoch)$("command-result").textContent="Connection registry refreshed.";}
@@ -655,8 +655,8 @@ if(installed){
  safe(()=>labCommand("lab.status"));
  chrome.runtime.onMessage.addListener((m,sender)=>{if(sender.id===chrome.runtime.id&&m?.type==="lab.changed")safe(()=>labCommand("lab.status"));});
 }
-for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>show(b.dataset.view));
-for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go));
+for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>show(b.dataset.view,true));
+for(const b of document.querySelectorAll("[data-go]"))b.addEventListener("click",()=>show(b.dataset.go,true));
 $("send").addEventListener("click",()=>safe(async()=>{const result=await echoRequest($("echo").value);$("result").textContent=JSON.stringify(result,null,2);}));
 $("version").textContent=installed?"Installed version: "+version:"Public preview — not an installed extension.";
 $("back-top").hidden=true;$("back-top").addEventListener("click",()=>window.scrollTo(0,0));
