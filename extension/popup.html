@@ -53,7 +53,7 @@
       <p>Inspect this page and copy a reviewed selection locally. No data is sent to AI.</p>
       <div class="quick-grid"><button id="browser-details">Inspect page</button><button id="browser-selection">Read selected text</button></div>
       <p id="browser-status" role="status"></p><div id="browser-result" hidden><strong id="browser-title"></strong><p id="browser-origin"></p><textarea id="browser-text" rows="3" readonly aria-label="Selected text"></textarea><p id="browser-truncated"></p></div>
-      <div class="quick-grid"><button id="browser-copy" disabled>Copy selected text</button><button id="browser-clear" disabled>Clear</button></div>
+      <div class="quick-grid"><button id="browser-copy" disabled>Copy selected text</button><button id="browser-context-copy" disabled title="Copy only the reviewed page title, site origin and selected text">Copy page context</button><button id="browser-clear" disabled>Clear</button></div><textarea id="browser-context-preview" rows="4" readonly hidden aria-label="Reviewed page context for manual copy"></textarea>
     </details>
     <section class="panel advanced-shortcut" aria-labelledby="connections-heading">
       <div class="quick-row">

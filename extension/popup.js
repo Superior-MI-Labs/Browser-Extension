@@ -1,4 +1,5 @@
 // Thin toolbar presentation. Existing worker services own all operations.
+import {reviewedPageContext} from "./assistant-inputs.js";
 import {workspaceView} from "./core.js";
 import {connectionOverview} from "./atlas-view.js";
 import {chatServiceForTab,chatSetupPath} from "./handoff.js";
@@ -8,7 +9,7 @@ import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountPhase,acc
 const $=id=>document.getElementById(id);
 const version=chrome.runtime.getManifest().version;
 $("mode").textContent="v"+version;
-let shield=null,refreshSeq=0,shieldBusy=false,inspectionSeq=0;
+let shield=null,refreshSeq=0,shieldBusy=false,inspectionSeq=0,reviewedContext=null;
 async function call(type,extra={}){
  const result=await chrome.runtime.sendMessage({type,...extra});
  if(!result||result.error)throw Error(result?.error??"Extension unavailable");
@@ -72,7 +73,7 @@ $("check").addEventListener("click",safe(async()=>{
  await call("updates.check");await refresh();
 }));
 function clearInspection(){
- inspectionSeq++;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent="No inspection yet.";
+ inspectionSeq++;reviewedContext=null;$("browser-context-preview").value="";$("browser-context-preview").hidden=true;$("browser-context-copy").disabled=true;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent="No inspection yet.";
  $("browser-details").disabled=false;$("browser-selection").disabled=false;$("browser-clear").disabled=true;$("browser-copy").disabled=true;
 }
 async function inspect(mode){
@@ -81,6 +82,7 @@ async function inspect(mode){
  try{
   const {page}=await call("browser.inspect",{mode});if(seq!==inspectionSeq)return;
   $("browser-title").textContent=page.title||"(Untitled)";$("browser-origin").textContent=page.origin;$("browser-text").value=page.selection;$("browser-truncated").textContent=page.truncated?"Selection limited to 4000 characters.":"";$("browser-result").hidden=false;
+  reviewedContext=reviewedPageContext(page);$("browser-context-copy").disabled=!reviewedContext;
   $("browser-copy").disabled=mode!=="selection"||!page.selection;
   $("browser-status").textContent=mode==="selection"&&!page.selection?"No non-editable selection found.":"Inspection complete.";
  }catch(e){if(seq===inspectionSeq)$("browser-status").textContent=e.message;}
@@ -97,6 +99,16 @@ $("browser-copy").addEventListener("click",async()=>{
   if(seq===inspectionSeq)$("browser-status").textContent="Copied selected text to clipboard.";
  }catch{
   if(seq===inspectionSeq){$("browser-text").focus();$("browser-text").select();$("browser-status").textContent="Clipboard unavailable. Text selected for manual copy.";}
+ }
+});
+$("browser-context-copy").addEventListener("click",async()=>{
+ const text=reviewedContext,seq=inspectionSeq;
+ if($("browser-context-copy").disabled||!text)return;
+ try{
+  await navigator.clipboard.writeText(text);
+  if(seq===inspectionSeq)$("browser-status").textContent="Page context copied. Paste it manually into the chat you choose.";
+ }catch{
+  if(seq===inspectionSeq){const preview=$("browser-context-preview");preview.value=text;preview.hidden=false;preview.focus();preview.select();$("browser-status").textContent="Clipboard unavailable. Context selected for manual copy.";}
  }
 });
 clearInspection();

@@ -340,3 +340,8 @@ html[data-surface=landing] main { max-width: 1060px; padding: 34px clamp(18px,4v
 .landing-advanced summary { min-height: 36px; cursor: pointer; font-weight: 650; }
 .landing-advanced summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media(max-width: 650px) { .landing-features { grid-template-columns: 1fr; } }
+
+/* Local review preview sizing only. */
+#chat-image-preview { display: block; max-height: 280px; max-width: 100%; width: auto; height: auto; object-fit: contain; margin: 8px 0; }
+#chat-review-file,#chat-image-file { max-width: 100%; }
+#chat-review-text { width: 100%; resize: vertical; }

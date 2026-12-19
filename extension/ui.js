@@ -1,3 +1,4 @@
+import {appendReviewedText,readReviewedText,checkReviewedPng,createDeviceDictation} from "./assistant-inputs.js";
 import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 import {atlasGraph,arrowSegment,endpointRelationships,connectionOverview} from "./atlas-view.js";
 import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRows} from "./commands.js";
@@ -23,7 +24,7 @@ async function request(q){
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function action(text,fn){const b=el("button",text);b.addEventListener("click",()=>safe(fn));return b;}
 async function safe(fn){$("error").textContent="";try{await fn();}catch(e){$("error").textContent=e.message;}}
-function show(view,focusHeading=false){const next=workspaceView(view);if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);if(focusHeading){const heading=$(next).querySelector("h1")??$(next).querySelector("h2");if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}}if(next==="chat")requestAnimationFrame(resizeDraft);}
+function show(view,focusHeading=false){const next=workspaceView(view);if(currentView==="chat"&&next!=="chat")clearReviewedInputs();if(currentView==="local"&&next!=="local"){clearNativeFile();$("native-result").textContent="";}currentView=next;for(const s of document.querySelectorAll("main section"))s.hidden=s.id!==currentView;for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-current",String(b.dataset.view===(["shield","chat","browser","developer","local","workspaces"].includes(currentView)?"modules":currentView)));window.scrollTo(0,0);if(focusHeading){const heading=$(next).querySelector("h1")??$(next).querySelector("h2");if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}}if(next==="chat")requestAnimationFrame(resizeDraft);}
 function render(){
  $("mode").textContent=installed?"v"+version:"Isolated preview";
  $("bridge-summary").textContent=connectionOverview(lab,installed).summary;
@@ -214,6 +215,7 @@ function setComposerDisclosure(toggleId,panelId,open){
  trigger.setAttribute("aria-expanded",String(open));panel.dataset.open=String(open);
  panel.inert=!open;panel.setAttribute("aria-hidden",String(!open));
  if(!open&&panel.contains(document.activeElement))trigger.focus();
+ if(toggleId==="chat-more"&&!open)clearReviewedInputs();
 }
 for(const [i,[toggle,panel]] of disclosurePairs.entries())$(toggle).addEventListener("click",()=>{
  const open=$(toggle).getAttribute("aria-expanded")!=="true";
@@ -403,6 +405,95 @@ $("chat-voice-stop").addEventListener("click",stopLocalSpeech);
 speech?.addEventListener("voiceschanged",refreshLocalVoices);
 window.addEventListener("pagehide",stopLocalSpeech);
 refreshLocalVoices();
+// Explicit input review; no registration as a bridge capability and no automatic send.
+let textReviewEpoch=0,imageReviewEpoch=0,imageUrl=null,imageBlob=null,imageReady=false,dictationPhase="unchecked";
+const reviewOpen=()=>installed&&currentView==="chat"&&$("chat-more").getAttribute("aria-expanded")==="true"&&$("chat-reviewed-inputs").open;
+const canDictate=()=>reviewOpen()&&document.visibilityState==="visible"&&!$("chat-input").disabled;
+const dictation=createDeviceDictation({
+ Recognition:globalThis.SpeechRecognition??globalThis.webkitSpeechRecognition,
+ language:navigator.language||"en-US",canListen:canDictate,
+ onStatus:(phase,message)=>{dictationPhase=phase;$("chat-dictation-status").textContent=message;renderReviewedInputActions();},
+ onTranscript:text=>{
+  if(!canDictate())return;
+  if($("chat-review-text").value.trim()){$("chat-review-status").textContent="Existing review text was kept. Clear it before dictating again.";return;}
+  $("chat-review-text").value=text;$("chat-review-status").textContent="Transcript ready. Edit or discard before inserting. Nothing sent.";renderReviewedInputActions();
+ }
+});
+function renderReviewedInputActions(){
+ const editable=installed&&!$("chat-input").disabled,active=["starting","listening","stopping"].includes(dictationPhase);
+ const review=$("chat-review-text").value;
+ $("chat-review-file").disabled=!editable||active;
+ $("chat-review-text").disabled=!editable||active;
+ $("chat-review-insert").disabled=!editable||active||!review.trim();
+ $("chat-review-clear").disabled=!installed||(!review&&!active);
+ $("chat-dictation-check").disabled=!editable||active||dictationPhase==="checking";
+ $("chat-dictation-start").disabled=!editable||active||dictationPhase!=="ready"||!!review.trim();
+ $("chat-dictation-stop").disabled=!active||dictationPhase==="stopping";
+ $("chat-image-file").disabled=!installed;
+ $("chat-image-copy").disabled=!installed||!imageReady||!globalThis.ClipboardItem||!navigator.clipboard?.write;
+ $("chat-image-clear").disabled=!installed||!imageUrl;
+}
+function clearReviewedText(){
+ textReviewEpoch++;$("chat-review-file").value="";$("chat-review-text").value="";
+ $("chat-review-status").textContent="Review cleared. Nothing sent.";dictation.discard();renderReviewedInputActions();
+}
+function clearReviewedImage(){
+ imageReviewEpoch++;imageReady=false;imageBlob=null;
+ $("chat-image-preview").hidden=true;$("chat-image-preview").removeAttribute("src");
+ $("chat-image-preview").onload=null;$("chat-image-preview").onerror=null;
+ if(imageUrl){URL.revokeObjectURL(imageUrl);imageUrl=null;}
+ $("chat-image-file").value="";$("chat-image-status").textContent="Image preview removed. Copied clipboard contents are not changed.";renderReviewedInputActions();
+}
+function clearReviewedInputs(){clearReviewedText();clearReviewedImage();}
+$("chat-reviewed-inputs").addEventListener("toggle",()=>{if(!$("chat-reviewed-inputs").open)clearReviewedInputs();});
+$("chat-review-file").addEventListener("change",async()=>{
+ const file=$("chat-review-file").files?.[0];$("chat-review-file").value="";
+ if(!installed||!reviewOpen()||!file||$("chat-review-file").disabled)return;
+ const turn=++textReviewEpoch;
+ try{
+  const text=await readReviewedText(file);
+  if(turn!==textReviewEpoch||!reviewOpen()||$("chat-review-file").disabled)return;
+  $("chat-review-text").value=text;$("chat-review-status").textContent="Text file opened for review. Nothing sent.";renderReviewedInputActions();
+ }catch(e){if(turn===textReviewEpoch&&reviewOpen())$("chat-review-status").textContent=e.message;}
+});
+$("chat-review-text").addEventListener("input",()=>{textReviewEpoch++;renderReviewedInputActions();});
+$("chat-review-clear").addEventListener("click",clearReviewedText);
+$("chat-review-insert").addEventListener("click",()=>{
+ if($("chat-review-insert").disabled||!reviewOpen())return;
+ const input=$("chat-input"),next=appendReviewedText(input.value,$("chat-review-text").value);
+ if(next===null){$("chat-review-status").textContent="Shorten the draft or reviewed text to fit within 4000 characters.";return;}
+ input.value=next;clearReviewedText();$("chat-draft-feedback").textContent="Reviewed text inserted. Nothing sent.";renderDraftActions();input.focus();
+});
+$("chat-dictation-check").addEventListener("click",()=>{if(canDictate()&&!$("chat-dictation-check").disabled)void dictation.check();});
+$("chat-dictation-start").addEventListener("click",()=>{if(canDictate()&&!$("chat-dictation-start").disabled){textReviewEpoch++;dictation.start();}});
+$("chat-dictation-stop").addEventListener("click",()=>dictation.stop());
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"&&["checking","starting","listening","stopping"].includes(dictationPhase))dictation.discard();});
+window.addEventListener("pagehide",clearReviewedInputs);
+$("chat-image-file").addEventListener("change",async()=>{
+ const file=$("chat-image-file").files?.[0];clearReviewedImage();
+ if(!installed||!reviewOpen()||!file)return;
+ const turn=imageReviewEpoch;
+ try{
+  const dimensions=await checkReviewedPng(file);
+  if(turn!==imageReviewEpoch||!reviewOpen())return;
+  const image=$("chat-image-preview");
+  imageBlob=file.type==="image/png"?file:new Blob([file],{type:"image/png"});
+  imageUrl=URL.createObjectURL(imageBlob);
+  image.onload=()=>{if(turn!==imageReviewEpoch)return;if(image.naturalWidth!==dimensions.width||image.naturalHeight!==dimensions.height){clearReviewedImage();$("chat-image-status").textContent="PNG dimensions did not match. Image removed.";return;}imageReady=true;
+   $("chat-image-status").textContent="PNG ready for review ("+dimensions.width+" × "+dimensions.height+"). "+(globalThis.ClipboardItem&&navigator.clipboard?.write?"Copy it explicitly or attach the original manually.":"Attach the original manually; image clipboard is unavailable.");
+   renderReviewedInputActions();};
+  image.onerror=()=>{if(turn===imageReviewEpoch){clearReviewedImage();$("chat-image-status").textContent="PNG could not be decoded. Image removed.";}};image.hidden=false;image.src=imageUrl;renderReviewedInputActions();
+ }catch(e){if(turn===imageReviewEpoch&&reviewOpen())$("chat-image-status").textContent=e.message;}
+});
+$("chat-image-clear").addEventListener("click",clearReviewedImage);
+$("chat-image-copy").addEventListener("click",async()=>{
+ if($("chat-image-copy").disabled||!reviewOpen()||!imageBlob)return;
+ const turn=imageReviewEpoch;
+ try{
+  await navigator.clipboard.write([new ClipboardItem({"image/png":imageBlob})]);
+  if(turn===imageReviewEpoch)$("chat-image-status").textContent="PNG copied. Paste it manually into the chat you choose.";
+ }catch{if(turn===imageReviewEpoch)$("chat-image-status").textContent="Image clipboard unavailable. Attach the original file manually.";}
+});
 function renderDraftActions(){
  const input=$("chat-input"),editable=installed&&!input.disabled,instructions=$("chat-profile-instructions").value.trim();
  $("chat-draft-copy").disabled=!editable||!input.value.trim();
@@ -411,6 +502,7 @@ function renderDraftActions(){
  $("chat-profile-save").disabled=!installed||!instructions||instructions.length>MAX_INSTRUCTIONS;
  $("chat-profile-load").disabled=!installed||$("chat-profile-preset").value==="custom";
  renderSceneActions();
+ renderReviewedInputActions();
  resizeDraft();
 }
 function renderChat(){
