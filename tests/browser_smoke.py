@@ -396,6 +396,9 @@ def run():
             expect(popup.locator("#capability-list pre")).to_contain_text("maxLength")
             report=json.loads(popup.locator("#diagnostic-result").inner_text())
             assert report["surface"]=="installed" and report["relay"] is True,report
+            assert report["readiness"]["hostedPlugin"]=="not-checked-in-extension"
+            assert report["readiness"]["deviceAccess"]=="not-enabled"
+            expect(popup.locator("#diagnostic-guidance")).to_contain_text("Hosted plugin status must be checked in the AI conversation.")
             popup.get_by_role("button",name="Home",exact=True).click()
             print("Command Center search, shared echo, capability schema and metadata-only diagnostics PASS",flush=True)
             popup.get_by_role("button",name="Connections",exact=True).click()
@@ -876,7 +879,7 @@ def qualify_chat():
             pg.get_by_role("button",name="Home",exact=True).click()
             print("Actual Chromium native messaging host diagnostic and echo PASS (test-only permission grant)",flush=True)
             toolbar=ctx.new_page();toolbar.on("pageerror",lambda e:errors.append(str(e)));toolbar.goto("chrome-extension://"+eid+"/popup.html")
-            toolbar.locator("summary").click()
+            toolbar.locator(".tool-disclosure > summary").click()
             page=ctx.new_page();page.goto("http://127.0.0.1:11434/inspection?private=secret")
             page.bring_to_front()
             page.evaluate("()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('#sample'));getSelection().removeAllRanges();getSelection().addRange(range)}")
@@ -887,16 +890,24 @@ def qualify_chat():
             expect(toolbar.locator("#browser-title")).to_have_text("Inspection fixture")
             expect(toolbar.locator("#browser-origin")).to_have_text("http://127.0.0.1:11434")
             expect(toolbar.locator("#browser-text")).to_have_value("Selected sample")
+            expect(toolbar.locator("#browser-copy")).to_be_enabled()
+            # Fixture clipboard only, verifying explicit transfer of the displayed selection.
+            toolbar.evaluate("()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__fixtureCopy=value}}})")
+            toolbar.locator("#browser-copy").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_have_text("Copied selected text to clipboard.")
+            assert toolbar.evaluate("()=>window.__fixtureCopy")=="Selected sample"
             page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
             toolbar.locator("#browser-selection").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
             expect(toolbar.locator("#browser-text")).to_have_value("")
+            expect(toolbar.locator("#browser-copy")).to_be_disabled()
             page.evaluate("()=>{document.activeElement.blur();const range=document.createRange();range.setStart(document.querySelector('#sample').firstChild,0);range.setEnd(document.querySelector('#after').firstChild,5);getSelection().removeAllRanges();getSelection().addRange(range)}")
             toolbar.locator("#browser-selection").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
             expect(toolbar.locator("#browser-text")).to_have_value("")
             toolbar.locator("#browser-clear").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-result")).to_be_hidden()
+            expect(toolbar.locator("#browser-copy")).to_be_disabled()
             page.close()
             pg.bring_to_front()
             pg.get_by_role("button",name="Home",exact=True).click()

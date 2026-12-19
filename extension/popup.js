@@ -70,7 +70,7 @@ $("check").addEventListener("click",safe(async()=>{
 }));
 function clearInspection(){
  inspectionSeq++;$("browser-result").hidden=true;$("browser-title").textContent="";$("browser-origin").textContent="";$("browser-text").value="";$("browser-truncated").textContent="";$("browser-status").textContent="No inspection yet.";
- $("browser-details").disabled=false;$("browser-selection").disabled=false;$("browser-clear").disabled=true;
+ $("browser-details").disabled=false;$("browser-selection").disabled=false;$("browser-clear").disabled=true;$("browser-copy").disabled=true;
 }
 async function inspect(mode){
  clearInspection();const seq=inspectionSeq;
@@ -78,6 +78,7 @@ async function inspect(mode){
  try{
   const {page}=await call("browser.inspect",{mode});if(seq!==inspectionSeq)return;
   $("browser-title").textContent=page.title||"(Untitled)";$("browser-origin").textContent=page.origin;$("browser-text").value=page.selection;$("browser-truncated").textContent=page.truncated?"Selection limited to 4000 characters.":"";$("browser-result").hidden=false;
+  $("browser-copy").disabled=mode!=="selection"||!page.selection;
   $("browser-status").textContent=mode==="selection"&&!page.selection?"No non-editable selection found.":"Inspection complete.";
  }catch(e){if(seq===inspectionSeq)$("browser-status").textContent=e.message;}
  finally{if(seq===inspectionSeq){$("browser-details").disabled=false;$("browser-selection").disabled=false;}}
@@ -85,6 +86,16 @@ async function inspect(mode){
 $("browser-details").addEventListener("click",()=>inspect("details"));
 $("browser-selection").addEventListener("click",()=>inspect("selection"));
 $("browser-clear").addEventListener("click",clearInspection);
+$("browser-copy").addEventListener("click",async()=>{
+ const text=$("browser-text").value,seq=inspectionSeq;
+ if($("browser-copy").disabled||!text)return;
+ try{
+  await navigator.clipboard.writeText(text);
+  if(seq===inspectionSeq)$("browser-status").textContent="Copied selected text to clipboard.";
+ }catch{
+  if(seq===inspectionSeq){$("browser-text").focus();$("browser-text").select();$("browser-status").textContent="Clipboard unavailable. Text selected for manual copy.";}
+ }
+});
 clearInspection();
 chrome.storage.onChanged.addListener((changes,area)=>{
  if((area==="local"&&["smi.state.v1",SHIELD_KEY,UPDATE_KEY].some(k=>changes[k]))||(area==="session"&&(changes[ACCOUNT_CHECK_KEY]||changes["smi.account.session.v1"])))void refresh();

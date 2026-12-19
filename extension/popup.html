@@ -48,10 +48,10 @@
     </section>
     <details class="tool-disclosure">
       <summary>Page tools</summary>
-      <p>Inspect this page locally, without sending data to AI.</p>
+      <p>Inspect this page and copy a reviewed selection locally. No data is sent to AI.</p>
       <div class="quick-grid"><button id="browser-details">Inspect page</button><button id="browser-selection">Read selected text</button></div>
       <p id="browser-status" role="status"></p><div id="browser-result" hidden><strong id="browser-title"></strong><p id="browser-origin"></p><textarea id="browser-text" rows="3" readonly aria-label="Selected text"></textarea><p id="browser-truncated"></p></div>
-      <button id="browser-clear" disabled>Clear</button>
+      <div class="quick-grid"><button id="browser-copy" disabled>Copy selected text</button><button id="browser-clear" disabled>Clear</button></div>
     </details>
     <section class="applications"><h2>Applications</h2><div id="launcher"></div></section>
     <p class="scope-note">Local tools only · Remote access is not enabled.</p>

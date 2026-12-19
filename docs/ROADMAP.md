@@ -78,3 +78,17 @@ Each milestone must validate security boundaries, compatibility and user experie
 0.4.13: first local Workspaces slice, saved application launch sets using existing catalog IDs. Account/device pairing remains separate; no cloud persistence or app data sync until qualified. Subsequent resource references will use application-owned IDs and revisions under organization ADR 001.
 
 0.4.17: toolbar/dashboard and full options separation; shared non-authoritative last account-check status; installed version and browser-managed callback compatibility diagnostics. Actual Vivaldi login and persistent account session remain open. Scope next work to live login evidence, account session lifecycle, device proof and explicit local grants before remote execution.
+
+
+## Qualification targets: usability and ecosystem cohesion
+
+The 0–10 assessment is an evidence rubric, not a release claim. A score of 8 or higher in each category requires the following independent evidence, not just passing isolated unit tests. Use the organization release program and #52 for identity and integration ownership; the extension does not add another control plane.
+
+| Category | Target 8/10 acceptance evidence |
+|---|---|
+| Architectural cohesion | Versioned public/independent fixture evidence agrees; ownership, shared state projection and local versus hosted boundaries are unambiguous; no duplicated grant or account system; release is traceable. |
+| Identity synchronization | The same authorized account is recognized through supported Hub/extension flows, session lifetime and recovery are predictable, independent sign-out/revocation and profile separation are qualified, and a real browser lifecycle test passes. The staging credential is not made persistent by UI work. |
+| Live interoperability | Independently verify the hosted public diagnostic, locally approved relay and handoff, and the program's controlled, non-sensitive owner-reviewed echo milestone. Distinguish success from unavailable, disconnected and not-enabled states. A fixture is not a live connection. |
+| Accessible assistance | Demonstrate keyboard-only navigation, readable feedback, explicit local selection review and copy, and supported user-operated voice/reading in an actual browser; test error and clear/revoke states with representative users or accessibility tools. No remote mouse, terminal or screen control is implied. |
+
+v0.4.31 candidate: contextual provider selection, shared finite account status projection, readable metadata-only readiness diagnostics and explicit local selected-text copy. No account lifetime, credential, grant, native execution, bridge protocol or provider transport change. The copy action does not read the clipboard or send text to a remote service. Hosted diagnostic availability is only verifiable in the AI conversation.
