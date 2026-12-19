@@ -4,6 +4,7 @@ import {searchCommands,commandAvailable,commandRequest,diagnostics,capabilityRow
 import {CHAT_SERVICES,HANDOFF_ENDPOINT} from "./handoff.js";
 import {CHAT_KEY,OLLAMA_ORIGIN,normalizeChat} from "./chat.js";
 import {MAX_INSTRUCTIONS,INSTRUCTION_HISTORY_KEY,PERSONALITY_PRESETS,normalizeInstructionHistory,rememberInstruction,localSpeechVoices} from "./composer-preferences.js";
+import {SCENE_PROFILES,SCENE_RATINGS,SCENE_MEMORY_KEY,MAX_SCENE_NOTE,sceneRating,normalizeSceneNotes,buildScenePrompt,buildRecapPrompt,insertSceneDraft} from "./spirits.js";
 import {SHIELD_KEY,STARTER_DOMAINS,normalizeShield} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN,PACKAGE_URL,fetchRelease} from "./updates.js";
 import {layout} from "./layout.js";
@@ -267,6 +268,88 @@ $("chat-profile-insert").addEventListener("click",()=>{
 window.addEventListener("storage",event=>{if(event.key===INSTRUCTION_HISTORY_KEY||event.key===null)loadInstructionHistory();});
 $("chat-profile-preset").disabled=!installed;$("chat-profile-instructions").disabled=!installed;$("chat-profile-load").disabled=!installed;
 loadInstructionHistory();
+// Fictional scene preparation stays in the visible draft. No automatic turn, capture, or transfer.
+let sceneId="standard",sceneRatings={},sceneScratch={};
+function readSceneNotes(){
+ if(!installed)return {};
+ try{return normalizeSceneNotes(JSON.parse(localStorage.getItem(SCENE_MEMORY_KEY)||"{}"));}catch{return {};}
+}
+function writeSceneNote(id,value){
+ if(!installed||!Object.hasOwn(SCENE_PROFILES,id)||typeof value!=="string"||value.length>MAX_SCENE_NOTE)return false;
+ try{
+  const notes=readSceneNotes();
+  if(value.trim())notes[id]=value.trim();else delete notes[id];
+  if(Object.keys(notes).length)localStorage.setItem(SCENE_MEMORY_KEY,JSON.stringify(notes));else localStorage.removeItem(SCENE_MEMORY_KEY);
+  return true;
+ }catch{return false;}
+}
+function renderSceneRatings(){
+ const list=$("chat-scene-ratings");list.replaceChildren();
+ if(!Object.hasOwn(SCENE_PROFILES,sceneId))return;
+ const current=sceneRating(sceneId,sceneRatings[sceneId]);
+ for(const rating of SCENE_PROFILES[sceneId].ratings){
+  const b=el("button",SCENE_RATINGS[rating]);b.type="button";b.setAttribute("aria-pressed",String(current===rating));
+  b.addEventListener("click",()=>{sceneRatings[sceneId]=rating;for(const child of list.children)child.setAttribute("aria-pressed",String(child===b));$("chat-scene-status").textContent="Tone selected for the next prepared draft.";});
+  list.append(b);
+ }
+}
+function renderSceneActions(){
+ const enabled=installed&&Object.hasOwn(SCENE_PROFILES,sceneId),editable=enabled&&!$("chat-input").disabled;
+ $("chat-scene-prepare").disabled=!editable;
+ $("chat-scene-recap").disabled=!editable;
+ $("chat-scene-note").disabled=!enabled;
+ const note=$("chat-scene-note").value;
+ $("chat-scene-save").disabled=!enabled||!note.trim()||note.length>MAX_SCENE_NOTE;
+ $("chat-scene-clear").disabled=!enabled||(!note&&!readSceneNotes()[sceneId]);
+}
+$("chat-scene").disabled=!installed;
+$("chat-scene").addEventListener("change",()=>{
+ const next=$("chat-scene").value;
+ sceneId=Object.hasOwn(SCENE_PROFILES,next)?next:"standard";
+ const profile=Object.hasOwn(SCENE_PROFILES,sceneId)?SCENE_PROFILES[sceneId]:null;
+ $("chat-scene-panel").hidden=!profile;
+ $("chat-scene-settings").open=false;
+ $("chat-scene-status").textContent="";
+ $("chat-scene-summary").textContent=sceneId==="family"?"Fictional family · spontaneous cast dialogue":"Fictional roleplay · one-on-one";
+ $("chat-scene-note").value=profile?(sceneScratch[sceneId]??readSceneNotes()[sceneId]??""):"";
+ renderSceneRatings();renderSceneActions();
+});
+$("chat-scene-note").addEventListener("input",()=>{sceneScratch[sceneId]=$("chat-scene-note").value;$("chat-scene-status").textContent="Unsaved note";renderSceneActions();});
+$("chat-scene-save").addEventListener("click",()=>{
+ if($("chat-scene-save").disabled)return;
+ const value=$("chat-scene-note").value.trim();
+ if(writeSceneNote(sceneId,value)){delete sceneScratch[sceneId];$("chat-scene-note").value=value;$("chat-scene-status").textContent="Continuation saved on this browser.";}
+ else $("chat-scene-status").textContent="Could not save the continuation.";
+ renderSceneActions();
+});
+$("chat-scene-clear").addEventListener("click",()=>{
+ if($("chat-scene-clear").disabled)return;
+ if(writeSceneNote(sceneId,"")){delete sceneScratch[sceneId];$("chat-scene-note").value="";$("chat-scene-status").textContent="Continuation deleted.";}
+ else $("chat-scene-status").textContent="Could not delete the continuation.";
+ renderSceneActions();
+});
+function prepareSceneDraft(prompt){
+ const input=$("chat-input"),next=insertSceneDraft(prompt,input.value);
+ if(next===null){$("chat-scene-status").textContent="Draft already contains a prepared scene or would exceed 4,000 characters. Review or clear it first.";return;}
+ input.value=next;$("chat-scene-status").textContent="Prepared for review. Nothing sent.";renderDraftActions();input.focus();
+}
+$("chat-scene-prepare").addEventListener("click",()=>{
+ if($("chat-scene-prepare").disabled)return;
+ prepareSceneDraft(buildScenePrompt(sceneId,sceneRatings[sceneId],$("chat-scene-note").value));
+});
+$("chat-scene-recap").addEventListener("click",()=>{
+ if($("chat-scene-recap").disabled)return;
+ prepareSceneDraft(buildRecapPrompt(sceneId));
+});
+window.addEventListener("storage",event=>{
+ if(event.key!==SCENE_MEMORY_KEY&&event.key!==null)return;
+ if(Object.hasOwn(SCENE_PROFILES,sceneId)){
+  if(!Object.hasOwn(sceneScratch,sceneId))$("chat-scene-note").value=readSceneNotes()[sceneId]??"";
+  $("chat-scene-status").textContent=Object.hasOwn(sceneScratch,sceneId)?"Saved note changed in another tab. Your unsaved changes were preserved.":"Saved note refreshed.";
+ }
+ renderSceneActions();
+});
+renderSceneActions();
 const speech=installed&&globalThis.speechSynthesis&&globalThis.SpeechSynthesisUtterance?globalThis.speechSynthesis:null;
 let localVoices=[],activeSpeech=null,latestReply="";
 function renderVoiceActions(){
@@ -315,6 +398,7 @@ function renderDraftActions(){
  $("chat-profile-insert").disabled=!editable||!instructions||instructions.length>MAX_INSTRUCTIONS;
  $("chat-profile-save").disabled=!installed||!instructions||instructions.length>MAX_INSTRUCTIONS;
  $("chat-profile-load").disabled=!installed||$("chat-profile-preset").value==="custom";
+ renderSceneActions();
  resizeDraft();
 }
 function renderChat(){
