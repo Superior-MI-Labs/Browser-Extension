@@ -1,10 +1,10 @@
 // Thin toolbar presentation. Existing worker services own all operations.
-import {APPLICATIONS,workspaceView} from "./core.js";
+import {workspaceView} from "./core.js";
 import {connectionOverview} from "./atlas-view.js";
 import {chatServiceForTab,chatSetupPath} from "./handoff.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
-import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountStateLabel,accountExpiryLabel} from "./account-status.js";
+import {ACCOUNT_CHECK_KEY,readAccountSummary,readAccountState,accountPhase,accountStateLabel,accountExpiryLabel} from "./account-status.js";
 const $=id=>document.getElementById(id);
 const version=chrome.runtime.getManifest().version;
 $("mode").textContent="v"+version;
@@ -40,22 +40,23 @@ $("chat-local-test").addEventListener("click",safe(()=>openPage("gateway.html#co
 void discoverChat();
 async function refresh(){
  const seq=++refreshSeq;
- const results=await Promise.allSettled([call("state"),call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary(),readAccountState()]);
+ const results=await Promise.allSettled([call("shield.status"),call("lab.status"),call("updates.status"),readAccountSummary(),readAccountState()]);
  if(seq!==refreshSeq)return;
  const value=i=>results[i].status==="fulfilled"?results[i].value:null;
- const state=value(0)?.state,lab=value(2)?.lab,update=value(3)?.update;
- shield=value(1)?.shield??null;
+ const lab=value(1)?.lab,update=value(2)?.update;
+ shield=value(0)?.shield??null;
  $("relay-summary").textContent=connectionOverview(lab).summary;
  $("shield-status").textContent=shield?(shield.active?"Protection active":shield.enabled?"Protection not active":"Protection off"):"Shield unavailable";
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";
  $("shield-toggle").disabled=!shield||shieldBusy;
- $("account-receipt").textContent=value(4)??"Account check status unavailable.";
- const account=value(5),now=Date.now();
+ $("account-receipt").textContent=value(3)??"Account check status unavailable.";
+ const account=value(4),now=Date.now();
  $("account-session-state").textContent=account?accountStateLabel(account,now):"Account status unavailable.";
  $("account-expiry").textContent=account?accountExpiryLabel(account,now):"Session lifetime unavailable.";
+ const needsSignIn=accountPhase(account,now)==="signed-out";
+ $("account").textContent=needsSignIn?"Sign in":"Account";
+ $("account").setAttribute("aria-label",needsSignIn?"Open account sign-in":"Open extension account");
  $("update-result").textContent=update?.available?"Update available · v"+update.release.version:update?.lastSuccess?"No newer release found":"Release not checked";
- $("launcher").replaceChildren();
- if(state?.enabled?.launcher)for(const {name,url} of APPLICATIONS){const a=document.createElement("a");a.textContent=name;a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("launcher").append(a);}
 }
 $("shield-toggle").addEventListener("click",safe(async()=>{
  if(!shield||shieldBusy)return;

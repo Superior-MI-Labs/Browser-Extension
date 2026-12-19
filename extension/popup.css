@@ -21,8 +21,10 @@ h2 { font-size: 13px; font-weight: 650; margin: 0; letter-spacing: -.015em; }
 p { margin: 4px 0 5px; font-size: 12px; overflow-wrap: anywhere; }
 #account-session-state { color: var(--text); font-weight: 600; }
 #account-expiry { font-size: 12px; line-height: 1.5; }
-.account-receipt { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 9px; font-size: 11px; }
-#account { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
+.account-receipt { margin: 5px 0 0; font-size: 11px; }
+.account-check-detail { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
+.account-check-detail summary { min-height: 24px; font-size: 11px; color: var(--muted); }
+#account { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
 .quick-row { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
 .quick-row>div { min-width: 0; }
 .quick-row button { flex-shrink: 0; }
@@ -34,10 +36,12 @@ button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
 summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 24px; }
 summary::marker { color: var(--muted); }
 .tool-disclosure[open] summary { margin-bottom: 7px; }
-#browser-clear { margin-top: 3px; }
-.applications { padding: 0 2px; }
-#launcher { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 7px 0 9px; }
-#launcher a { padding: 7px; text-align: center; overflow-wrap: anywhere; font-size: 12px; }
+#browser-clear, #browser-copy { margin-top: 0; }
+.compose-shortcut { background: var(--surface-raised); border-color: var(--accent-border); }
+#compose-shortcut { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); min-height: 42px; }
+.advanced-shortcut { background: var(--surface); }
+.advanced-shortcut h2 { color: var(--muted); }
+.tool-disclosure .quick-grid button { min-height: 40px; }
 .scope-note { font-size: 11px; margin: 10px 2px 6px; }
 textarea { max-width: 100%; width: 100%; resize: vertical; }
 footer { font-size: 11px; }
@@ -54,3 +58,7 @@ footer button { flex-shrink: 0; }
 #chat-plugin-help { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 7px; }
 #chat-plugin-help summary { font-size: 12px; }
 #chat-local-test { margin-top: 7px; width: 100%; text-align: left; }
+
+/* Keep only one visually primary action when contextual setup is available. */
+#chat-setup:not([hidden]) + .compose-shortcut { border-color: var(--line); background: var(--surface); }
+#chat-setup:not([hidden]) + .compose-shortcut #compose-shortcut { background: var(--surface-raised); border-color: var(--border-strong); color: var(--text); }
