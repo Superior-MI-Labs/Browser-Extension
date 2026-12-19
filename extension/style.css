@@ -33,20 +33,20 @@
 
 .atlas-status-panel{border-left:3px solid var(--accent)}.atlas-status-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.atlas-status-heading strong{min-width:0;overflow-wrap:anywhere}.atlas-status-heading button{flex-shrink:0}.atlas-status-panel p{margin:8px 0 3px}.atlas-status-panel small{color:var(--muted)}
 
-/* Product presentation — shared palette and accessible, restrained interactions. */
+/* Product presentation. Shared with the Hub base palette in Superior-MI-Web hub/app/style.css; the extension retains compact spacing. */
 :root {
-  --canvas: #0d131d;
-  --surface: #151f2d;
-  --surface-raised: #192737;
-  --line: #2b394b;
-  --border-strong: #42586f;
-  --text: #edf3fa;
-  --muted: #a7b6c9;
-  --accent: #a5c9ff;
-  --accent-text: #e2edff;
-  --accent-surface: #274a77;
-  --accent-border: #5278a7;
-  --focus: #b5d5ff;
+  --canvas: #101923;
+  --surface: #172531;
+  --surface-raised: #1c2e3b;
+  --line: #354b5c;
+  --border-strong: #587386;
+  --text: #edf4f8;
+  --muted: #b8c9d5;
+  --accent: #a9daf4;
+  --accent-text: #edf4f8;
+  --accent-surface: #255d7c;
+  --accent-border: #6296af;
+  --focus: #f1cf87;
   color: var(--text);
   background: var(--canvas);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -63,8 +63,9 @@ header { border-bottom-color: var(--line); }
   width: 40px;
   height: 40px;
   padding: 0;
-  background: linear-gradient(145deg,#376fbd,#254c84);
-  border: 1px solid #709bd2;
+  background: #203d50;
+  color: #c4e9fc;
+  border: 1px solid #547a92;
   border-radius: 11px;
   font-weight: 800;
   font-size: 14px;
@@ -77,12 +78,12 @@ button {
   max-width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: #203045;
+  background: #203443;
   color: var(--text);
   font-weight: 600;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-button:not(:disabled):hover { background: #2b405a; border-color: #6585a9; }
+button:not(:disabled):hover { background: #294456; border-color: var(--accent-border); }
 button:disabled { opacity: .55; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
@@ -109,7 +110,7 @@ select { padding: 8px 10px; }
 label { font-weight: 500; }
 pre { background: var(--canvas); border-radius: 7px; padding: 10px; }
 pre:empty { display: none; }
-.graph { background: radial-gradient(#29394c 1px,transparent 1px) 0 0/20px 20px,var(--canvas); border-radius: 13px; }
+.graph { background: radial-gradient(var(--line) 1px,transparent 1px) 0 0/20px 20px,var(--canvas); border-radius: 13px; }
 #launcher a { background: var(--surface); color: var(--accent); font-weight: 600; }
 #launcher a:hover { background: var(--surface-raised); border-color: var(--accent-border); }
 .section-label { color: var(--text); margin: 25px 0 10px; }
@@ -132,10 +133,11 @@ html[data-surface=workspace] nav {
   padding: 22px 12px;
   border: 0;
   border-right: 1px solid var(--line);
-  background: #111a26;
+  background: #14212c;
 }
 html[data-surface=workspace] nav button {
   text-align: left;
+  font-size: 13px;
   min-height: 42px;
   background: transparent;
   border-color: transparent;
@@ -178,20 +180,38 @@ html[data-surface=workspace] main>section>p:first-of-type { max-width: 75ch; }
 .module-overview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .module-overview .connection-summary { margin: 0; }
 .module-overview .connection-summary>span:first-child { flex: 1; }
-.atlas-status-panel { border-left: 3px solid #7da9e7; }
+.atlas-status-panel { border-left: 3px solid var(--accent-border); }
 .atlas-filters { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
 #endpoint-count { margin-bottom: 0; }
 html[data-surface=account] main { max-width: 850px; padding: 30px 24px 48px; }
+html[data-surface=account] main p { font-size: 14px; }
+html[data-surface=account] #build-version { font-size: 12px; }
+html[data-surface=account] .account-primary h2 { font-size: 18px; }
+html[data-surface=account] .account-guidance { max-width: 68ch; }
+html[data-surface=account] .account-hub {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 14px 0; border-block: 1px solid var(--line); margin: 17px 0 12px;
+}
+html[data-surface=account] .account-hub strong { font-size: 14px; }
+html[data-surface=account] .account-hub p { margin: 3px 0 0; max-width: 55ch; }
+html[data-surface=account] .account-hub a { font-size: 13px; font-weight: 650; }
+html[data-surface=account] .account-permissions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+html[data-surface=account] .account-permissions details { flex: 1 1 260px; }
+html[data-surface=account] .account-permissions details p { margin-bottom: 0; }
+html[data-surface=account] .account-permissions summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 5px 0; }
+html[data-surface=account] .account-permissions button { background: transparent; }
+
 html[data-surface=account] .account-primary { border-color: var(--border-strong); background: var(--surface-raised); }
 html[data-surface=account] #account-session-state { color: var(--text); font-weight: 650; font-size: 16px; }
 html[data-surface=account] .account-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0; }
 html[data-surface=account] #account-check { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
-html[data-surface=account] #account-receipt { border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; }
+html[data-surface=account] #account-receipt { margin: 10px 0 4px; font-size: 12px; }
 @media (max-width: 760px) {
   html[data-surface=workspace] body { display: block; }
   html[data-surface=workspace] header, html[data-surface=workspace] footer { padding-inline: 15px; }
-  html[data-surface=workspace] nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); padding: 9px 12px; }
-  html[data-surface=workspace] nav button { min-height: 36px; padding-inline: 10px; }
+  html[data-surface=workspace] nav { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); border-right: 0; border-bottom: 1px solid var(--line); padding: 9px 12px; }
+  html[data-surface=workspace] nav button { min-height: 40px; grid-column: span 2; text-align: center; padding-inline: 4px; }
+  html[data-surface=workspace] nav button:nth-last-child(-n+2) { grid-column: span 3; }
   html[data-surface=workspace] main { padding: 24px 14px; }
   .module-overview { grid-template-columns: minmax(0,1fr); }
 }
