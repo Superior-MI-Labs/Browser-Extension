@@ -13,13 +13,13 @@
     <section class="panel chat-setup-panel" id="chat-setup" hidden aria-labelledby="chat-setup-heading">
       <div class="quick-row">
         <div><h2 id="chat-setup-heading">Chat setup</h2><p id="chat-setup-status" role="status"></p></div>
-        <button id="chat-setup-open">Set up chat</button>
+        <button id="chat-setup-open">Prepare message</button>
       </div>
-      <p>Choose a reviewed handoff. No chat content or conversation link is read or sent.</p>
+      <p>Open a draft workspace for this AI service. Copy and paste your own message; no chat connection is required.</p><p id="chat-handoff-status" role="status">Checking local handoff…</p>
       <details id="chat-plugin-help" hidden>
         <summary>Plugin and connection check</summary>
         <p>In ChatGPT, choose Superior MI Hosted if the private integration is available to your account. Ask it to run its diagnostic. Public installation is coming soon; this extension cannot detect whether the plugin is installed in your chat.</p>
-        <p>A successful plugin diagnostic is not a live browser connection. Check the reported browser bridge status separately.</p>
+        <p>A successful plugin diagnostic is not a live browser connection. Check the reported browser bridge status separately.</p><button id="chat-diagnostic-copy" type="button">Copy diagnostic request</button><p id="chat-diagnostic-feedback" role="status"></p><textarea id="chat-diagnostic-preview" rows="4" readonly hidden aria-label="Diagnostic request for manual copy"></textarea>
         <a href="https://superior-mi-labs.github.io/OpenAI-Plugin/" target="_blank" rel="noopener noreferrer">Plugin information ↗</a>
         <button id="chat-local-test" type="button">Open local echo test</button>
       </details>
@@ -61,7 +61,7 @@
         <button data-view="connections">Manage</button>
       </div>
     </section>
-    <p class="scope-note">Local tools only · Remote access is not enabled.</p>
+    <section class="panel" aria-labelledby="local-tools-heading"><div class="quick-row"><div><h2 id="local-tools-heading">Local computer tools</h2><p>Optional local companion · read-only diagnostics</p></div><button id="local-tools-open" data-view="local">Open</button></div></section><p class="scope-note">Local tools only · Remote access is not enabled.</p>
     <p id="error" role="alert"></p>
   </main>
   <footer><span id="update-result">Loading release status…</span><button id="check">Check updates</button></footer>

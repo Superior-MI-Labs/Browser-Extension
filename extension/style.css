@@ -233,7 +233,7 @@ html[data-surface=account] #account-receipt { margin: 10px 0 4px; font-size: 12p
 .compose-panel #chat-messages { max-height: min(40vh,420px); overflow-y: auto; overscroll-behavior: auto; }
 .compose-panel #chat-messages:not(:empty) { margin: 8px 0 12px; }
 .compose-panel .chat-actions { align-items: center; }
-.compose-panel #chat-send:not(:disabled) { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
+.compose-panel #chat-send:not(:disabled),.compose-panel #chat-copy-primary:not(:disabled) { background: var(--accent-surface); border-color: var(--accent-border); color: var(--accent-text); }
 .compose-panel #chat-draft-feedback:empty { display: none; }
 .compose-panel small { display: block; color: var(--muted); margin-top: 10px; }
 

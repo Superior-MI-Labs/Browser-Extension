@@ -39,3 +39,17 @@ export function reviewedReply(value){
  if(typeof value!=="string"||!value.trim()||value.length>8000)throw Error("Enter a reviewed reply of 1–8000 characters");
  return value;
 }
+
+
+// Local status only: a detected provider is not a connected chat or plugin.
+// The existing handoff registry exposes metadata; never inspect a chat's contents.
+export function contextualHandoffStatus(service,lab){
+ if(!CHAT_SERVICES.some(s=>s.id===service?.id))return null;
+ if(!lab||!Array.isArray(lab.endpoints))return "Local handoff status unavailable. Manual draft copy still works.";
+ if(lab.enabled!==true)return "Local relay off. Manual draft copy still works.";
+ const endpoint=lab.endpoints.find(e=>e.id===HANDOFF_ENDPOINT&&e.mode==="handoff"&&e.status==="connected");
+ if(!endpoint)return "No reviewed local handoff active. No connection is needed to copy a draft.";
+ const other=CHAT_SERVICES.find(s=>endpoint.name===s.name+" · handoff");
+ return other?.id===service.id?"Reviewed local handoff active for "+service.name+". This does not connect to the chat website.":other?"Reviewed local handoff active for "+other.name+". Keep it or disconnect it in the workspace.":"Reviewed local handoff active. Manage it in the workspace.";
+}
+export const HOSTED_DIAGNOSTIC_REQUEST="Please run the Superior MI Hosted diagnostic if that integration is available in this conversation. Report only the integration status and whether the browser bridge is connected. Do not request credentials, device access, or personal data.";
