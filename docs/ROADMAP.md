@@ -112,3 +112,6 @@ All installed account surfaces now observe the same read-only worker projection,
 
 ### 0.4.34 — intentional local input preparation
 Active-page context copy, reviewed text-file import, bounded PNG preview and explicit clipboard transfer, and optional on-device single-phrase dictation. No new manifest permissions, remote command or capture path, account lifetime change, or background collection. Installed-browser checks and protected publication remain separate from source and fixture qualification.
+
+### 0.4.35 — final guided setup refinement
+Provider-aware draft-first delivery, immediate explicit clipboard action, clearer reviewed-handoff status, a copyable hosted diagnostic request, and navigation to the existing local diagnostics. Native test feedback reflects the last explicit check, not inferred host availability. No new permissions, automatic grants, remote device control, or account/session-policy changes. Installed-browser qualification and protected publication remain required.

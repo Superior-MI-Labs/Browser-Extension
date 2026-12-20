@@ -2,7 +2,7 @@
 import {reviewedPageContext} from "./assistant-inputs.js";
 import {workspaceView} from "./core.js";
 import {connectionOverview} from "./atlas-view.js";
-import {chatServiceForTab,chatSetupPath} from "./handoff.js";
+import {chatServiceForTab,chatSetupPath,contextualHandoffStatus,HOSTED_DIAGNOSTIC_REQUEST} from "./handoff.js";
 import {SHIELD_KEY} from "./shield.js";
 import {UPDATE_KEY,UPDATE_ORIGIN} from "./updates.js";
 import {ACCOUNT_CHECK_KEY,readAccountSummary,watchAccountStatus,accountPhase,accountStateLabel,accountExpiryLabel} from "./account-status.js";
@@ -21,7 +21,7 @@ for(const el of document.querySelectorAll("[data-view]"))el.addEventListener("cl
 $("settings").addEventListener("click",safe(()=>chrome.runtime.openOptionsPage()));
 $("account").addEventListener("click",safe(()=>openPage("gateway.html")));
 // Read only one active tab at popup invocation; use a validated provider ID.
-let identifiedChat=null;
+let identifiedChat=null,localLab=null,chatSetupBusy=false;
 async function activeChatService(){
  try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chatServiceForTab(tab);}
  catch{return null;}
@@ -30,13 +30,27 @@ async function discoverChat(){
  identifiedChat=await activeChatService();
  $("chat-setup").hidden=!identifiedChat;
  $("chat-plugin-help").hidden=identifiedChat?.id!=="chatgpt";
- $("chat-setup-status").textContent=identifiedChat?identifiedChat.name+" detected · setup available":"";
+ $("chat-setup-status").textContent=identifiedChat?identifiedChat.name+" detected · manual draft ready":"";
+ renderChatSetupStatus();
+}
+function renderChatSetupStatus(){
+ $("chat-handoff-status").textContent=contextualHandoffStatus(identifiedChat,localLab)??"";
 }
 $("chat-setup-open").addEventListener("click",safe(async()=>{
- const current=await activeChatService();
- if(!current||current.id!==identifiedChat?.id){await discoverChat();return;}
- await openPage(chatSetupPath(current.id));
+ if(chatSetupBusy)return;chatSetupBusy=true;$("chat-setup-open").disabled=true;
+ try{
+  const current=await activeChatService();
+  if(!current||current.id!==identifiedChat?.id){await discoverChat();return;}
+  await openPage(chatSetupPath(current.id));
+ }finally{chatSetupBusy=false;$("chat-setup-open").disabled=false;}
 }));
+$("chat-diagnostic-copy").addEventListener("click",async()=>{
+ if(identifiedChat?.id!=="chatgpt")return;
+ const preview=$("chat-diagnostic-preview");
+ preview.value="";preview.hidden=true;
+ try{await navigator.clipboard.writeText(HOSTED_DIAGNOSTIC_REQUEST);$("chat-diagnostic-feedback").textContent="Copied. Paste into ChatGPT after choosing Superior MI Hosted, if available.";}
+ catch{preview.value=HOSTED_DIAGNOSTIC_REQUEST;preview.hidden=false;preview.focus();preview.select();$("chat-diagnostic-feedback").textContent="Clipboard unavailable. Select and copy this request manually.";}
+});
 $("chat-local-test").addEventListener("click",safe(()=>openPage("gateway.html#connect")));
 void discoverChat();
 async function refresh(){
@@ -45,7 +59,7 @@ async function refresh(){
  if(seq!==refreshSeq)return;
  const value=i=>results[i].status==="fulfilled"?results[i].value:null;
  const lab=value(1)?.lab,update=value(2)?.update;
- shield=value(0)?.shield??null;
+ shield=value(0)?.shield??null;localLab=lab?{enabled:lab.enabled,endpoints:Array.isArray(lab.endpoints)?lab.endpoints.filter(e=>e.id==="provider-handoff").map(({id,name,mode,status})=>({id,name,mode,status})):[]}:null;renderChatSetupStatus();
  $("relay-summary").textContent=connectionOverview(lab).summary;
  $("shield-status").textContent=shield?(shield.active?"Protection active":shield.enabled?"Protection not active":"Protection off"):"Shield unavailable";
  $("shield-toggle").textContent=shield?.enabled?"Turn off":"Turn on";

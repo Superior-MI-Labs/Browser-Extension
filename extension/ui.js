@@ -87,29 +87,34 @@ $("workspace-form").addEventListener("submit",async e=>{
  catch(error){$("workspace-editor-status").textContent=error.message;}
  finally{workspaceBusy=false;$("workspace-save").disabled=false;$("workspace-cancel").disabled=false;renderWorkspaces();}
 });
-let nativeGranted=false,nativeBusy=false,nativeEpoch=0,nativeProjects=[];
+let nativeGranted=false,nativeBusy=false,nativeEpoch=0,nativeProjects=[],nativeReceipt=null;
 const nativePermission={permissions:["nativeMessaging"]};
 function renderNative(){
- $("native-extension-id").value=installed?chrome.runtime.id:"";
- $("local-summary").textContent=nativeGranted?"Permission granted · test companion":"Optional native companion";
- $("native-status").textContent=!installed?"Requires installed extension.":nativeGranted?"Permission granted. Test companion to verify installation.":"No permission granted.";
+ $("native-extension-id").value=installed?chrome.runtime.id:"";$("native-copy-id").disabled=!installed;
+ $("local-summary").textContent=nativeGranted?(nativeReceipt==="passed"?"Last local test passed":nativeReceipt==="failed"?"Last local test failed":"Permission granted · test companion"):"Optional native companion";
+ $("native-status").textContent=!installed?"Requires installed extension.":nativeGranted?(nativeReceipt==="passed"?"Last local diagnostic passed in this workspace. Test again to verify now.":nativeReceipt==="failed"?"Last local diagnostic failed. Check installation and test again.":"Permission granted. Test companion to verify installation."):"No permission granted.";
  $("native-enable").disabled=!installed||nativeGranted||nativeBusy;$("native-disable").disabled=!installed||!nativeGranted;
  $("native-diagnostic").disabled=!installed||!nativeGranted||nativeBusy;$("native-echo").disabled=!installed||!nativeGranted||nativeBusy;
  $("native-project-refresh").disabled=!installed||!nativeGranted||nativeBusy;$("native-project").disabled=!nativeGranted||nativeBusy||!nativeProjects.length;$("native-file").disabled=!nativeGranted||nativeBusy||!$("native-file").value;$("native-read").disabled=!nativeGranted||nativeBusy||!$("native-file").value;
 }
-async function nativeStatus(){if(installed){const out=await chrome.runtime.sendMessage({type:"local.status"});if(out.error)throw Error(out.error);nativeGranted=out.granted===true;if(!nativeGranted)setNativeProjects([]);}renderNative();render();}
+async function nativeStatus(){if(installed){const out=await chrome.runtime.sendMessage({type:"local.status"});if(out.error)throw Error(out.error);nativeGranted=out.granted===true;if(!nativeGranted){nativeReceipt=null;setNativeProjects([]);}}renderNative();render();}
 async function nativeCall(type){
  if(nativeBusy||!nativeGranted)return;
  const epoch=++nativeEpoch;nativeBusy=true;renderNative();$("native-result").textContent="Testing…";
- try{const out=await chrome.runtime.sendMessage({type,text:$("native-text").value});if(epoch!==nativeEpoch)return;if(out.error)throw Error(out.error);$("native-result").textContent=JSON.stringify(out.output,null,2);}
- catch(e){if(epoch===nativeEpoch)$("native-result").textContent=e.message;}
+ try{const out=await chrome.runtime.sendMessage({type,text:$("native-text").value});if(epoch!==nativeEpoch)return;if(out.error)throw Error(out.error);if(type==="local.diagnostic")nativeReceipt="passed";$("native-result").textContent=JSON.stringify(out.output,null,2);}
+ catch(e){if(epoch===nativeEpoch){if(type==="local.diagnostic")nativeReceipt="failed";$("native-result").textContent=e.message;}}
  finally{nativeBusy=false;renderNative();}
 }
+$("native-copy-id").addEventListener("click",async()=>{
+ if(!installed||$("native-copy-id").disabled)return;
+ try{await navigator.clipboard.writeText($("native-extension-id").value);$("native-id-feedback").textContent="Extension ID copied.";}
+ catch{$("native-extension-id").focus();$("native-extension-id").select();$("native-id-feedback").textContent="Clipboard unavailable. Copy the selected ID manually.";}
+});
 $("native-enable").addEventListener("click",()=>safe(async()=>{await chrome.permissions.request(nativePermission);await nativeStatus();}));
-$("native-disable").addEventListener("click",()=>safe(async()=>{nativeEpoch++;$("native-result").textContent="";setNativeProjects([]);await chrome.permissions.remove(nativePermission);await nativeStatus();}));
+$("native-disable").addEventListener("click",()=>safe(async()=>{nativeEpoch++;nativeReceipt=null;$("native-result").textContent="";setNativeProjects([]);await chrome.permissions.remove(nativePermission);await nativeStatus();}));
 $("native-diagnostic").addEventListener("click",()=>nativeCall("local.diagnostic"));
 $("native-echo").addEventListener("click",()=>nativeCall("local.echo"));
-$("native-clear").addEventListener("click",()=>{nativeEpoch++;$("native-result").textContent="";});
+$("native-clear").addEventListener("click",()=>{nativeEpoch++;nativeReceipt=null;$("native-result").textContent="";renderNative();});
 function clearNativeFile(){nativeEpoch++;$("native-file-text").value="";$("native-file-status").textContent="File content cleared.";}
 function renderNativeFiles(){
  const selected=$("native-project").value,before=$("native-file").value,project=nativeProjects.find(p=>p.id===selected);
@@ -142,7 +147,7 @@ $("native-project").addEventListener("change",renderNativeFiles);
 $("native-file").addEventListener("change",clearNativeFile);
 $("native-file-clear").addEventListener("click",clearNativeFile);
 renderNative();
-if(installed){safe(nativeStatus);chrome.permissions.onRemoved.addListener(p=>{if(p.permissions?.includes("nativeMessaging")){nativeEpoch++;$("native-result").textContent="";setNativeProjects([]);safe(nativeStatus);}});chrome.permissions.onAdded.addListener(p=>{if(p.permissions?.includes("nativeMessaging"))safe(nativeStatus);});}
+if(installed){safe(nativeStatus);chrome.permissions.onRemoved.addListener(p=>{if(p.permissions?.includes("nativeMessaging")){nativeEpoch++;nativeReceipt=null;$("native-result").textContent="";setNativeProjects([]);safe(nativeStatus);}});chrome.permissions.onAdded.addListener(p=>{if(p.permissions?.includes("nativeMessaging"))safe(nativeStatus);});}
 let commandBusy=false,commandEpoch=0;
 function echoRequest(text){return request({type:"call",envelope:{version:1,id:crypto.randomUUID(),target:"local.echo",capability:"echo",input:{text}}});}
 function renderDeveloper(){
@@ -189,6 +194,8 @@ for(const service of CHAT_SERVICES){const option=el("option",service.name);optio
 // A toolbar hint can preselect only the service, never create a connection.
 const setupProvider=installed&&location.hash==="#chat"?chatSetupProvider(location.search):null;
 if(setupProvider)$("handoff-service").value=setupProvider.id;
+const manualDelivery=()=>$("chat-delivery").value==="manual";
+if(setupProvider){$("chat-delivery").value="manual";$("chat-delivery").querySelector('[value="manual"]').textContent="Copy to "+setupProvider.name;}
 
 function renderHandoff(){
  const active=!!handoff,pending=handoff?.pending,route=pending?.route??null;
@@ -370,7 +377,7 @@ function renderVoiceActions(){
  const hasVoice=!!localVoices[Number($("chat-voice").value)]&&$("chat-voice").value!=="";
  $("chat-voice").disabled=!hasVoice;
  $("chat-voice-preview").disabled=!hasVoice||!!activeSpeech;
- $("chat-voice-read").disabled=!hasVoice||!latestReply||!!activeSpeech;
+ $("chat-voice-read").disabled=manualDelivery()||!hasVoice||!latestReply||!!activeSpeech;
  $("chat-voice-stop").disabled=!activeSpeech;
 }
 function refreshLocalVoices(){
@@ -380,7 +387,7 @@ function refreshLocalVoices(){
  for(const [index,voice] of localVoices.entries()){const option=el("option",voice.name+" · "+voice.lang);option.value=String(index);select.append(option);}
  if(!localVoices.length){const option=el("option","No local device voice");option.value="";select.append(option);}
  else{const index=localVoices.findIndex(v=>v.voiceURI===previous);select.value=String(Math.max(0,index));}
- if(!activeSpeech)$("chat-voice-status").textContent=localVoices.length?"Choose a local voice, then preview or read a reply.":"No local speech voices available on this device.";
+ if(!activeSpeech)$("chat-voice-status").textContent=localVoices.length?"Choose a local voice. Preview or read a completed local-model reply.":"No local speech voices available on this device.";
  renderVoiceActions();
 }
 function stopLocalSpeech(){
@@ -400,7 +407,7 @@ function speakLocal(text){
 }
 $("chat-voice").addEventListener("change",renderVoiceActions);
 $("chat-voice-preview").addEventListener("click",()=>speakLocal("Hello. This is a Superior MI voice preview."));
-$("chat-voice-read").addEventListener("click",()=>speakLocal(latestReply));
+$("chat-voice-read").addEventListener("click",()=>{if(!manualDelivery()&&!$("chat-voice-read").disabled)speakLocal(latestReply);});
 $("chat-voice-stop").addEventListener("click",stopLocalSpeech);
 speech?.addEventListener("voiceschanged",refreshLocalVoices);
 window.addEventListener("pagehide",stopLocalSpeech);
@@ -496,7 +503,17 @@ $("chat-image-copy").addEventListener("click",async()=>{
 });
 function renderDraftActions(){
  const input=$("chat-input"),editable=installed&&!input.disabled,instructions=$("chat-profile-instructions").value.trim();
- $("chat-draft-copy").disabled=!editable||!input.value.trim();
+ const manual=manualDelivery(),copyAvailable=editable&&!!input.value.trim();
+ $("chat-delivery").disabled=!editable;
+ $("chat-delivery-status").textContent=!installed?"Install the extension to prepare a draft.":manual?"Copy your reviewed message and paste it into "+(setupProvider?("your "+setupProvider.name+" tab"):"your chosen chat")+". Nothing is sent automatically.":"Send only to your explicitly selected local model.";
+ $("chat-draft-copy").disabled=!copyAvailable;
+ $("chat-draft-copy").hidden=manual;
+ $("chat-copy-primary").hidden=!manual;
+ $("chat-copy-primary").disabled=!manual||!copyAvailable;
+ $("chat-send").hidden=manual;
+ $("chat-send").disabled=manual||!installed||!chat?.granted||!chat?.model||!!chat?.pending;
+ $("chat-messages").hidden=manual;
+ $("chat-clear").hidden=manual;
  $("chat-draft-clear").disabled=!editable||!input.value;
  $("chat-profile-insert").disabled=!editable||!instructions||instructions.length>MAX_INSTRUCTIONS;
  $("chat-profile-save").disabled=!installed||!instructions||instructions.length>MAX_INSTRUCTIONS;
@@ -507,7 +524,7 @@ function renderDraftActions(){
 }
 function renderChat(){
  const c=chat??normalizeChat(null),ready=installed&&!!chat,allowed=ready&&chat.granted,busy=!!c.pending;
- $("chat-summary").textContent=handoff?handoff.service.name+(handoff.pending?" · request waiting":" · handoff"):allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect your preferred AI":"Requires installed extension";
+ $("chat-summary").textContent=installed&&manualDelivery()?(setupProvider?setupProvider.name+" · manual draft":"Manual draft"):handoff?handoff.service.name+(handoff.pending?" · request waiting":" · handoff"):allowed&&c.model?c.model+(busy?" · generating":""):installed?"Connect your preferred AI":"Requires installed extension";
  renderHandoff();
  $("chat-status").textContent=!installed?"Preview only":!allowed?"Not connected":busy?"Generating…":c.model?"Model selected":"Discover and select a model";
  $("chat-connect").textContent=allowed?"Refresh models":"Connect";
@@ -521,7 +538,6 @@ function renderChat(){
  select.value=c.model??"";select.disabled=!allowed||busy||!c.models.length;
  $("chat-input").disabled=!installed||busy;
  renderDraftActions();
- $("chat-send").disabled=!allowed||!c.model||busy;
  $("chat-cancel").disabled=!allowed||!busy;
  $("chat-cancel").hidden=!busy;
  latestReply=c.messages.findLast(m=>m.role==="assistant")?.content??"";renderVoiceActions();
@@ -544,17 +560,20 @@ $("chat-connect").addEventListener("click",()=>safe(async()=>{
 $("chat-disconnect").addEventListener("click",()=>safe(()=>chatCommand("chat.disconnect")));
 $("chat-model").addEventListener("change",()=>safe(async()=>{try{await chatCommand("chat.select",{model:$("chat-model").value});}finally{renderChat();}}));
 $("chat-input").addEventListener("input",()=>{$("chat-draft-feedback").textContent="";renderDraftActions();});
-$("chat-draft-copy").addEventListener("click",async()=>{
- if($("chat-draft-copy").disabled)return;
+$("chat-delivery").addEventListener("change",()=>{$("chat-draft-feedback").textContent="";if(manualDelivery())stopLocalSpeech();renderChat();});
+async function copyDraft(){
+ if($("chat-input").disabled||!$("chat-input").value.trim())return;
  const value=$("chat-input").value;
  try{await navigator.clipboard.writeText(value);$("chat-draft-feedback").textContent="Draft copied. Paste it into the chat you choose.";}
  catch{$("chat-input").focus();$("chat-input").select();$("chat-draft-feedback").textContent="Clipboard unavailable. Use your device’s copy command.";}
-});
+}
+$("chat-draft-copy").addEventListener("click",()=>{if(!$("chat-draft-copy").disabled&&!manualDelivery())void copyDraft();});
+$("chat-copy-primary").addEventListener("click",()=>{if(!$("chat-copy-primary").disabled&&manualDelivery())void copyDraft();});
 $("chat-draft-clear").addEventListener("click",()=>{
  if($("chat-draft-clear").disabled)return;
  $("chat-input").value="";$("chat-draft-feedback").textContent="Draft cleared.";renderDraftActions();$("chat-input").focus();
 });
-$("chat-form").addEventListener("submit",e=>{e.preventDefault();if($("chat-send").disabled)return;safe(async()=>{await chatCommand("chat.send",{text:$("chat-input").value});$("chat-input").value="";$("chat-draft-feedback").textContent="";renderDraftActions();});});
+$("chat-form").addEventListener("submit",e=>{e.preventDefault();if(manualDelivery()||$("chat-send").disabled)return;safe(async()=>{await chatCommand("chat.send",{text:$("chat-input").value});$("chat-input").value="";$("chat-draft-feedback").textContent="";renderDraftActions();});});
 $("chat-cancel").addEventListener("click",()=>safe(()=>chatCommand("chat.cancel")));
 $("chat-clear").addEventListener("click",()=>safe(()=>chatCommand("chat.clear")));
 if(installed){
@@ -816,7 +835,7 @@ if(installed){
  chrome.permissions.onAdded.addListener(()=>safe(()=>updateCommand("updates.status")));
 }
 show(workspaceView(location.hash));safe(()=>request({type:"state"}));
-if(setupProvider)requestAnimationFrame(()=>$("handoff-panel").scrollIntoView({block:"start"}));
+
 
 if(installed)chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes["smi.state.v1"])safe(()=>request({type:"state"}));});
 window.addEventListener("hashchange",()=>show(workspaceView(location.hash)));
