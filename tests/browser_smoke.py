@@ -1,7 +1,7 @@
 """Real Chromium qualification against built artifacts; public URLs served from the local build."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import hashlib, json, zipfile, os, subprocess, re
+import hashlib, json, zipfile, os, subprocess, re, base64
 from queue import Queue
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -155,6 +155,32 @@ def qualify_presentation(toolbar, workspace, account):
     workspace.locator("#chat-draft-clear").click()
     expect(workspace.locator("#chat-input")).to_have_value("")
     expect(workspace.locator("#chat-draft-copy")).to_be_disabled()
+    # Import reviewed inputs locally; neither file selection nor insertion sends.
+    workspace.locator("#chat-reviewed-inputs summary").click()
+    workspace.locator("#chat-review-file").set_input_files({"name":"fixture.txt","mimeType":"text/plain","buffer":b"Synthetic file context"})
+    expect(workspace.locator("#chat-review-text")).to_have_value("Synthetic file context")
+    expect(workspace.locator("#chat-input")).to_have_value("")
+    expect(workspace.locator("#chat-send")).to_be_disabled()
+    workspace.locator("#chat-review-insert").click()
+    expect(workspace.locator("#chat-input")).to_have_value("Synthetic file context")
+    expect(workspace.locator("#chat-review-text")).to_have_value("")
+    expect(workspace.locator("#chat-send")).to_be_disabled()
+    workspace.locator("#chat-draft-clear").click()
+    workspace.locator("#chat-review-file").set_input_files({"name":"too-long.txt","mimeType":"text/plain","buffer":b"x"*4001})
+    expect(workspace.locator("#chat-review-status")).to_contain_text("exceeds 4000")
+    expect(workspace.locator("#chat-review-text")).to_have_value("")
+    png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC")
+    workspace.locator("#chat-image-file").set_input_files({"name":"fixture.png","mimeType":"image/png","buffer":png})
+    expect(workspace.locator("#chat-image-preview")).to_be_visible()
+    expect(workspace.locator("#chat-image-status")).to_contain_text("PNG ready for review")
+    expect(workspace.locator("#chat-image-clear")).to_be_enabled()
+    workspace.locator("#chat-image-clear").click()
+    expect(workspace.locator("#chat-image-preview")).to_be_hidden()
+    assert workspace.locator("#chat-image-preview").get_attribute("src") is None
+    expect(workspace.locator("#chat-dictation-start")).to_be_disabled()
+    workspace.locator("#chat-review-text").fill("Discard on close")
+    workspace.locator("#chat-reviewed-inputs summary").click()
+    expect(workspace.locator("#chat-review-text")).to_have_value("")
     workspace.locator("#chat-settings-toggle").click()
     workspace.locator("#chat-personality-toggle").click()
     expect(workspace.locator("#chat-personality-toggle")).to_have_attribute("aria-expanded","true")
@@ -923,6 +949,10 @@ def qualify_chat():
             toolbar.locator("#browser-copy").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("Copied selected text to clipboard.")
             assert toolbar.evaluate("()=>window.__fixtureCopy")=="Selected sample"
+            expect(toolbar.locator("#browser-context-copy")).to_be_enabled()
+            toolbar.locator("#browser-context-copy").evaluate("el=>el.click()")
+            expect(toolbar.locator("#browser-status")).to_contain_text("Page context copied")
+            assert toolbar.evaluate("()=>window.__fixtureCopy")=="Page title: Inspection fixture\nSite origin: http://127.0.0.1:11434\nReviewed selected text:\nSelected sample"
             page.evaluate("()=>{const el=document.querySelector('[contenteditable]');el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range)}")
             toolbar.locator("#browser-selection").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-status")).to_have_text("No non-editable selection found.")
@@ -935,6 +965,7 @@ def qualify_chat():
             toolbar.locator("#browser-clear").evaluate("el=>el.click()")
             expect(toolbar.locator("#browser-result")).to_be_hidden()
             expect(toolbar.locator("#browser-copy")).to_be_disabled()
+            expect(toolbar.locator("#browser-context-copy")).to_be_disabled()
             page.close()
             pg.bring_to_front()
             pg.get_by_role("button",name="Home",exact=True).click()

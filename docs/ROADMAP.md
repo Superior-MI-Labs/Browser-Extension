@@ -109,3 +109,6 @@ This is a presentation and product-scope refinement. No runtime authorization, a
 ## v0.4.33 — account lifecycle status correctness
 
 All installed account surfaces now observe the same read-only worker projection, reconcile a known expiry locally even if a worker alarm/message is delayed, and re-read on focus or visible resume. Status failure is displayed as unavailable rather than retaining a previously signed-in display. The status observer does not sign in, refresh, fetch network credentials, keep the worker alive on a polling interval, expand permissions, or change the issuer's expiry policy. Sign-in, verification, replacement, revocation and storage remain owned by the existing worker. A short synthetic credential fixture and deterministic deadline/resume tests qualify status behavior across the account page, popup and AI workspace; actual WorkOS/Hub persistent identity remains a separate requirement.
+
+### 0.4.34 — intentional local input preparation
+Active-page context copy, reviewed text-file import, bounded PNG preview and explicit clipboard transfer, and optional on-device single-phrase dictation. No new manifest permissions, remote command or capture path, account lifetime change, or background collection. Installed-browser checks and protected publication remain separate from source and fixture qualification.
