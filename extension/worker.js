@@ -1,6 +1,6 @@
 import {createInstallationService} from "./installation-service.js";
 import {createAccountService} from "./account-service.js";
-import {createLocalService} from "./local-service.js";
+import {createLocalService,LOCAL_MESSAGE_TYPES} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
 import {handleShield} from "./shield-service.js";
@@ -28,7 +28,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   accountService.handle(message).then(reply,()=>reply({error:"Account service unavailable"}));return true;
  }
  if(!local||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)){reply({error:"Unauthorized sender"});return false;}
- if(["local.status","local.diagnostic","local.echo","local.projects.list","local.projects.read"].includes(message?.type)){localService.handle(message).then(reply,e=>reply({error:e.message}));return true;}
+ if(LOCAL_MESSAGE_TYPES.includes(message?.type)){
+  if(sender.tab?.incognito===true||!(sender.frameId===0||(sender.frameId===undefined&&sender.tab===undefined))){reply({error:"Unauthorized sender"});return false;}
+  localService.handle(message).then(reply,e=>reply({error:e.message}));return true;
+ }
  if(message?.type==="browser.inspect"){
   if(sender.url?.split(/[?#]/,1)[0]!==chrome.runtime.getURL("popup.html")){reply({error:"Open the toolbar on the page to inspect it."});return false;}
   inspectActivePage(chrome,message.mode).then(page=>reply({page}),e=>reply({error:e.message}));return true;

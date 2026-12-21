@@ -27,7 +27,7 @@ class NativeTests(unittest.TestCase):
             p=invoke(q);self.assertEqual(p.returncode,0,p.stderr)
             result=host.read_frame(io.BytesIO(p.stdout));self.assertEqual(result["id"],"one")
             if op=="echo":self.assertEqual(result["output"],extra)
-            else:self.assertEqual(result["output"]["capabilities"],["diagnostic","echo","projects.list","projects.read"])
+            else:self.assertEqual(result["output"]["capabilities"],host.CAPABILITIES)
     def test_reject(self):
         for q in [{"version":True,"id":"one","operation":"diagnostic"},{"version":1,"id":"one","operation":"shell.exec"},{"version":1,"id":"one","operation":"diagnostic","path":"/etc/passwd"},{"version":1,"id":"one","operation":"echo","text":"é"*501}]:
             p=invoke(q);self.assertNotEqual(p.returncode,0);self.assertEqual(p.stdout,b"")
@@ -60,6 +60,64 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(host.read_scopes(scope),{"demo":project})
             scope.chmod(0o644)
             with self.assertRaises(ValueError):host.read_scopes(scope)
+    def test_inspect_and_search_grants(self):
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t)
+            (root/"notes.txt").write_text("hello\nworld\n"+"hello\n"*22,encoding="utf-8")
+            (root/"secret.txt").write_text("hello PRIVATE",encoding="utf-8")
+            (root/"gone.txt").write_text("hello",encoding="utf-8")
+            info=root.stat()
+            project={"root":t,"dev":info.st_dev,"ino":info.st_ino,"files":["notes.txt","gone.txt"]}
+            (root/"gone.txt").unlink()
+            self.assertEqual(host.inspect_project_file(project,"notes.txt")["lines"],24)
+            with self.assertRaises(ValueError):host.inspect_project_file(project,"secret.txt")
+            result=host.search_project(project,"hello")
+            self.assertEqual(result["matches"],[{"file":"notes.txt","lines":[1]+list(range(3,22)),"truncated":True}])
+            self.assertEqual(result["unavailable"],["gone.txt"])
+            for query in ["","\n","é"*65,123]:
+                with self.assertRaises(ValueError):host.search_project(project,query)
+            (root/"notes.txt").unlink()
+            (root/"notes.txt").symlink_to(root/"secret.txt")
+            self.assertEqual(host.search_project(project,"hello")["matches"],[])
+            self.assertEqual(host.search_project(project,"hello")["unavailable"],["notes.txt","gone.txt"])
+    def test_directory_listing_is_separate_bounded_grant(self):
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t)
+            (root/"src").mkdir()
+            (root/"src"/"file.txt").write_text("secret",encoding="utf-8")
+            (root/".hidden").write_text("hidden",encoding="utf-8")
+            (root/"notes.txt").write_text("allowed",encoding="utf-8")
+            (root/"link").symlink_to(root/"src",target_is_directory=True)
+            os.mkfifo(root/"pipe")
+            i=root.stat()
+            project={"root":t,"dev":i.st_dev,"ino":i.st_ino,"files":["notes.txt"]}
+            with self.assertRaises(ValueError):host.list_project_entries(project,"")
+            project["listDirectory"]=True
+            self.assertEqual(host.list_project_entries(project,""),{"entries":[{"name":"src","kind":"directory"},{"name":"notes.txt","kind":"file"}],"truncated":False})
+            self.assertEqual(host.list_project_entries(project,"src")["entries"],[{"name":"file.txt","kind":"file"}])
+            with self.assertRaises(ValueError):host.read_project_file(project,"src/file.txt")
+            for directory in ["../","/etc",".hidden","src/../"]:
+                with self.assertRaises(ValueError):host.list_project_entries(project,directory)
+            with self.assertRaises(OSError):host.list_project_entries(project,"link")
+            for n in range(60):(root/f"entry-{n}").touch()
+            out=host.list_project_entries(project,"")
+            self.assertEqual(len(out["entries"]),48)
+            self.assertTrue(out["truncated"])
+            scope=root/"projects.json"
+            host.save_scopes({"demo":project},scope)
+            self.assertEqual(host.read_scopes(scope),{"demo":project})
+            project["listDirectory"]=False
+            host.save_scopes({"demo":project},scope)
+            with self.assertRaises(ValueError):host.read_scopes(scope)
+    def test_system_summary_and_strict_envelope(self):
+        q={"version":1,"id":"one","operation":"system.summary"}
+        p=invoke(q);self.assertEqual(p.returncode,0,p.stderr)
+        out=host.read_frame(io.BytesIO(p.stdout))["output"]
+        self.assertEqual(set(out),{"os","architecture","logicalCpus"})
+        self.assertGreaterEqual(out["logicalCpus"],1)
+        self.assertNotEqual(invoke({**q,"path":"/"}).returncode,0)
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as t:
             path,m=install.registration(t,"a"*32,ROOT/"native/host.py")
