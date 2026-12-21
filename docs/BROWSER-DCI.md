@@ -159,8 +159,7 @@ Fixture-only manifest pre-grants do not prove real browser permission prompts
 or a user's installed browser behavior. Exact-head independent browser CI,
 paired Hub qualification and the existing release-owner gates remain required.
 
-The first native expansion is separately tracked in PR #65 with the original
-121-family qualification ledger. These browser DCI modules extend partial
+The first native expansion was independently qualified in PR #65 and is integrated into this combined candidate. See the [121-family qualification ledger](DCI-QUALIFICATION.md) for the current complete scope and partial coverage. These browser DCI modules extend partial
 `browser.siteSettings`, `browser.permissions`, `browser.tabs`,
 `browser.tabGroups`, `browser.windows`, `browser.navigation`,
 `web.storage`, `debug.session`, `debug.page` and `debug.performance`

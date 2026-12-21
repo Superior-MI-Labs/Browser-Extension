@@ -82,3 +82,5 @@ network transfer is implemented. Device choosers do not open handles or issue
 hardware commands. File and clipboard reads/writes are bounded, explicit and
 local; no browsing or user data is stored or routed. Synthetic device fixtures
 do not establish actual hardware/permission acceptance.
+
+The combined DCI candidate integrates the separately qualified native project explorer. Native directory-name listing requires a distinct local CLI grant, remains bounded, rejects hidden entries/symlinks and does not permit reading any additional file. Exact-file grants, system metadata, and one-shot messaging remain local; no shell or remote access.

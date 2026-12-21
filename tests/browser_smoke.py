@@ -436,7 +436,7 @@ def run():
             # Web-device UI uses synthetic APIs only: no real user camera,
             # microphone, clipboard, files, coordinates or hardware.
             devices=page()
-            devices.add_init_script("""() => {
+            devices.add_init_script("""(() => {
                 if(location.protocol!=='https:')return;
                 window.showOpenFilePicker=async()=>[{getFile:async()=>new File(['Synthetic notes'],'fixture.txt',{type:'text/plain'})}];
                 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=>'Synthetic clipboard',writeText:async value=>window.__fixtureClipboard=value}});
@@ -445,8 +445,10 @@ def run():
                     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
                     const stream=canvas.captureStream(1);window.__fixtureStream=stream;return stream;
                 }});
-            }""")
+                window.__smiWebFixture=true;
+            })();""")
             devices.goto(SITE+"workspace/web-capabilities.html");devices.bring_to_front()
+            assert devices.evaluate("()=>window.__smiWebFixture===true")
             assert devices.locator(".permission-card").count()==15
             file_card=devices.locator(".permission-card").filter(has=devices.get_by_role("heading",name="Open text file",exact=True))
             file_card.get_by_role("button",name="Run",exact=True).evaluate("el=>el.click()")
@@ -1085,6 +1087,38 @@ def qualify_chat():
             expect(pg.locator("#native-file-text")).to_have_value("Granted local notes")
             denied=pg.evaluate("()=>chrome.runtime.sendMessage({type:'local.projects.read',project:'fixture',file:'private.txt'})")
             assert "error" in denied,denied
+            # New candidate controls need a fresh successful capability test.
+            expect(pg.locator("#native-search")).to_be_disabled()
+            pg.locator("#native-diagnostic").click()
+            expect(pg.locator("#native-result")).to_contain_text("projects.entries")
+            pg.locator("#native-system").click()
+            expect(pg.locator("#native-result")).to_contain_text("logicalCpus")
+            summary=json.loads(pg.locator("#native-result").inner_text())
+            assert set(summary)=={"os","architecture","logicalCpus"},summary
+            pg.locator("#native-inspect").click()
+            expect(pg.locator("#native-file-status")).to_have_text("Local file metadata.")
+            metadata=json.loads(pg.locator("#native-file-text").input_value())
+            assert metadata=={"project":"fixture","file":"notes.txt","bytes":19,"lines":1},metadata
+            pg.locator("#native-query").fill("Granted")
+            pg.locator("#native-search").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Local matches")
+            search=json.loads(pg.locator("#native-file-text").input_value())
+            assert search=={"project":"fixture","matches":[{"file":"notes.txt","lines":[1],"truncated":False}],"unavailable":[]},search
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Native host unavailable")
+            grant=json.loads(scope.read_text());grant["fixture"]["listDirectory"]=True
+            scope.write_text(json.dumps(grant))
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Directory listing")
+            listing=json.loads(pg.locator("#native-file-text").input_value())
+            assert listing=={"project":"fixture","directory":"","entries":[{"name":"notes.txt","kind":"file"},{"name":"private.txt","kind":"file"}],"truncated":False},listing
+            denied=pg.evaluate("()=>chrome.runtime.sendMessage({type:'local.projects.read',project:'fixture',file:'private.txt'})")
+            assert "error" in denied,denied
+            pg.locator("#native-directory").fill("../")
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("invalid input")
+            assert pg.locator("#native-file-text").input_value()==""
+            print("Actual Chromium native file inspection, search, separate directory grant and system summary PASS",flush=True)
             scope.unlink()
             pg.locator("#native-read").click()
             expect(pg.locator("#native-file-status")).to_contain_text("Native host unavailable")

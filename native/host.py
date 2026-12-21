@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import stat
+import platform
 import tempfile
 import json
 import re
@@ -20,6 +21,11 @@ PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 HOST = "com.superior_mi.local_bridge"
 VERSION = 1
+CAPABILITIES = ["diagnostic", "echo", "projects.list", "projects.read", "projects.inspect", "projects.search", "system.summary", "projects.entries"]
+MAX_QUERY = 128
+MAX_MATCHES = 20
+MAX_DIRECTORY_ENTRIES = 48
+MAX_DIRECTORY_SCAN = 256
 
 def read_exact(stream, size):
     parts = bytearray()
@@ -125,7 +131,7 @@ def read_scopes(path=SCOPE_FILE):
     if not isinstance(scopes, dict) or len(scopes) > MAX_PROJECTS:
         raise ValueError("scope format")
     for key, project in scopes.items():
-        if not PROJECT_ID.fullmatch(key) or not isinstance(project, dict) or set(project) != {"root","dev","ino","files"}:
+        if not PROJECT_ID.fullmatch(key) or not isinstance(project, dict) or set(project) not in ({"root","dev","ino","files"}, {"root","dev","ino","files","listDirectory"}) or ("listDirectory" in project and project["listDirectory"] is not True):
             raise ValueError("scope format")
         if not isinstance(project["root"], str) or not project["root"].startswith("/") or type(project["dev"]) is not int or type(project["ino"]) is not int:
             raise ValueError("scope format")
@@ -151,7 +157,7 @@ def save_scopes(scopes, path=SCOPE_FILE):
         if os.path.exists(temporary):
             os.unlink(temporary)
 
-def make_project(root, files):
+def make_project(root, files, list_directory=False):
     root = str(Path(root).expanduser().resolve(strict=True))
     # Reject broad home and system roots; grant individual files in a project.
     home = Path.home().resolve()
@@ -163,6 +169,8 @@ def make_project(root, files):
     try:
         info = os.fstat(fd)
         project = {"root":root, "dev":info.st_dev, "ino":info.st_ino, "files":files}
+        if list_directory:
+            project["listDirectory"] = True
     finally:
         os.close(fd)
     for relative in files:
@@ -176,6 +184,7 @@ def project_cli(args):
     grant.add_argument("id")
     grant.add_argument("root")
     grant.add_argument("files", nargs="+")
+    grant.add_argument("--list-directory", action="store_true", help="Also allow bounded visible directory-name listing under this project root; does not grant additional file reads.")
     revoke = commands.add_parser("revoke")
     revoke.add_argument("id")
     commands.add_parser("list")
@@ -185,14 +194,14 @@ def project_cli(args):
     try:
         scopes = read_scopes()
         if parsed.action == "list":
-            print(json.dumps({k:{"files":v["files"]} for k,v in scopes.items()}, indent=2))
+            print(json.dumps({k:{"files":v["files"],"listDirectory":v.get("listDirectory",False)} for k,v in scopes.items()}, indent=2))
             return 0
         if not PROJECT_ID.fullmatch(parsed.id):
             raise ValueError("invalid project ID")
         if parsed.action == "grant":
             if parsed.id in scopes or len(scopes) >= MAX_PROJECTS:
                 raise ValueError("revoke existing grant first or reduce project count")
-            scopes[parsed.id] = make_project(parsed.root, parsed.files)
+            scopes[parsed.id] = make_project(parsed.root, parsed.files, parsed.list_directory)
         else:
             if parsed.id not in scopes:
                 raise ValueError("unknown project")
@@ -203,6 +212,83 @@ def project_cli(args):
     except (ValueError, OSError, UnicodeError) as error:
         parser.error(str(error))
 
+def lookup_project(key):
+    scopes = read_scopes()
+    if not isinstance(key, str) or key not in scopes:
+        raise ValueError("unknown project")
+    return scopes[key]
+
+def inspect_project_file(project, relative):
+    # Use the same grant and descriptor checks as read. Never expose absolute
+    # paths or a separate stat operation that could bypass the read policy.
+    text = read_project_file(project, relative)
+    return {"bytes": len(text.encode("utf-8")), "lines": len(text.splitlines())}
+
+def search_project(project, query):
+    if not isinstance(query, str) or not 1 <= len(query.encode("utf-8")) <= MAX_QUERY or any(ord(c) < 32 or ord(c) == 127 for c in query):
+        raise ValueError("invalid literal query")
+    matches, unavailable = [], []
+    for relative in project["files"]:
+        try:
+            lines = read_project_file(project, relative).splitlines()
+        except (OSError, ValueError, UnicodeError):
+            unavailable.append(relative)
+            continue
+        # Only line numbers are returned; read remains a separate explicit action.
+        found = [i for i, line in enumerate(lines, 1) if query in line]
+        if found:
+            matches.append({"file": relative, "lines": found[:MAX_MATCHES], "truncated": len(found) > MAX_MATCHES})
+    return {"matches": matches, "unavailable": unavailable}
+
+def list_project_entries(project, relative):
+    if project.get("listDirectory") is not True:
+        raise ValueError("directory listing not granted")
+    parts = [] if relative == "" else valid_relative(relative)
+    fd = root_fd(project["root"])
+    try:
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) != (project["dev"], project["ino"]):
+            raise ValueError("root changed; grant again")
+        for part in parts:
+            child = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            if os.fstat(fd).st_dev != project["dev"]:
+                raise ValueError("outside project filesystem")
+        entries, truncated = [], False
+        with os.scandir(fd) as scan:
+            for index, entry in enumerate(scan):
+                if index >= MAX_DIRECTORY_SCAN or len(entries) >= MAX_DIRECTORY_ENTRIES:
+                    truncated = True
+                    break
+                name = entry.name
+                try:
+                    if len(valid_relative(name)) != 1:
+                        continue
+                    full = f"{relative}/{name}" if relative else name
+                    valid_relative(full)
+                    info = entry.stat(follow_symlinks=False)
+                except (ValueError, OSError, UnicodeError):
+                    continue
+                if info.st_dev != project["dev"]:
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    kind = "directory"
+                elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                    kind = "file"
+                else:
+                    continue
+                entries.append({"name": name, "kind": kind})
+        entries.sort(key=lambda e: (e["kind"] != "directory", e["name"]))
+        return {"entries": entries, "truncated": truncated}
+    finally:
+        os.close(fd)
+
+def system_summary():
+    # Deliberately omit hostname, network addresses, username and other identifiers.
+    return {"os": platform.system(), "architecture": platform.machine(),
+            "logicalCpus": os.cpu_count() or 1}
+
 def dispatch(msg):
     if not isinstance(msg, dict) or type(msg.get("version")) is not int or msg["version"] != VERSION:
         raise ValueError("protocol")
@@ -211,7 +297,7 @@ def dispatch(msg):
         raise ValueError("id")
     op = msg.get("operation")
     if op == "diagnostic" and set(msg) == {"version", "id", "operation"}:
-        output = {"host": HOST, "protocol": VERSION, "capabilities": ["diagnostic", "echo", "projects.list", "projects.read"]}
+        output = {"host": HOST, "protocol": VERSION, "capabilities": CAPABILITIES}
     elif op == "echo" and set(msg) == {"version", "id", "operation", "text"}:
         text = msg["text"]
         if not isinstance(text, str) or len(text.encode("utf-8")) > 1000:
@@ -220,11 +306,19 @@ def dispatch(msg):
     elif op == "projects.list" and set(msg) == {"version", "id", "operation"}:
         output = {"projects": [{"id":key,"files":project["files"]} for key,project in read_scopes().items()]}
     elif op == "projects.read" and set(msg) == {"version", "id", "operation", "project", "file"}:
-        scopes = read_scopes()
         key = msg["project"]
-        if not isinstance(key, str) or key not in scopes:
-            raise ValueError("unknown project")
-        output = {"project":key,"file":msg["file"],"text":read_project_file(scopes[key],msg["file"])}
+        output = {"project":key,"file":msg["file"],"text":read_project_file(lookup_project(key),msg["file"])}
+    elif op == "projects.inspect" and set(msg) == {"version", "id", "operation", "project", "file"}:
+        key = msg["project"]
+        output = {"project":key, "file":msg["file"], **inspect_project_file(lookup_project(key),msg["file"])}
+    elif op == "projects.search" and set(msg) == {"version", "id", "operation", "project", "query"}:
+        key = msg["project"]
+        output = {"project":key, **search_project(lookup_project(key),msg["query"])}
+    elif op == "projects.entries" and set(msg) == {"version", "id", "operation", "project", "directory"}:
+        key = msg["project"]
+        output = {"project":key, "directory":msg["directory"], **list_project_entries(lookup_project(key),msg["directory"])}
+    elif op == "system.summary" and set(msg) == {"version", "id", "operation"}:
+        output = system_summary()
     else:
         raise ValueError("operation")
     return {"version": VERSION, "id": request_id, "output": output}
