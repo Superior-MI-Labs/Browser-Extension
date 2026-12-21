@@ -433,6 +433,43 @@ def run():
             expect(permissions_preview.locator("#storage-status")).not_to_have_text("Not checked. Other origins’ site data is not accessible here.")
             permissions_preview.close()
             print("Website-only permission catalog and current-context observation PASS",flush=True)
+            # Web-device UI uses synthetic APIs only: no real user camera,
+            # microphone, clipboard, files, coordinates or hardware.
+            devices=page()
+            devices.add_init_script("""() => {
+                if(location.protocol!=='https:')return;
+                window.showOpenFilePicker=async()=>[{getFile:async()=>new File(['Synthetic notes'],'fixture.txt',{type:'text/plain'})}];
+                Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=>'Synthetic clipboard',writeText:async value=>window.__fixtureClipboard=value}});
+                Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async constraints=>{
+                    window.__fixtureConstraints=constraints;
+                    const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
+                    const stream=canvas.captureStream(1);window.__fixtureStream=stream;return stream;
+                }});
+            }""")
+            devices.goto(SITE+"workspace/web-capabilities.html");devices.bring_to_front()
+            assert devices.locator(".permission-card").count()==15
+            file_card=devices.locator(".permission-card").filter(has=devices.get_by_role("heading",name="Open text file",exact=True))
+            file_card.get_by_role("button",name="Run",exact=True).evaluate("el=>el.click()")
+            expect(devices.locator("#result")).to_have_text("")
+            file_card.get_by_role("button",name="Run",exact=True).click()
+            expect(devices.locator("#result")).to_contain_text("Synthetic notes")
+            expect(devices.locator("#result")).to_contain_text("fixture.txt")
+            devices.locator("#clear").click()
+            expect(devices.locator("#result")).to_have_text("")
+            devices.locator("#text").fill("Synthetic write")
+            clipboard_card=devices.locator(".permission-card").filter(has=devices.get_by_role("heading",name="Write clipboard",exact=True))
+            clipboard_card.get_by_role("button",name="Run",exact=True).click()
+            expect(devices.locator("#operation-status")).to_have_text("Local operation completed.")
+            assert devices.evaluate("()=>window.__fixtureClipboard")=="Synthetic write"
+            devices.locator("#camera").click()
+            expect(devices.locator("#media-status")).to_have_text("Camera preview active.")
+            expect(devices.locator("#camera-preview")).to_be_visible()
+            assert devices.evaluate("()=>window.__fixtureConstraints")=={"video":True,"audio":False}
+            devices.locator("#stop-media").click()
+            expect(devices.locator("#media-status")).to_have_text("Preview stopped.")
+            assert devices.evaluate("()=>window.__fixtureStream.getTracks().every(t=>t.readyState==='ended')")
+            devices.close()
+            print("Website-only device workbench, trusted click, synthetic file/clipboard and media stop PASS (synthetic device APIs)",flush=True)
             settings=page();settings.goto("chrome-extension://"+bridge+"/site-permissions.html")
             expect(settings.locator("#access-status")).to_contain_text("not granted")
             expect(settings.locator("#inspect")).to_be_disabled()

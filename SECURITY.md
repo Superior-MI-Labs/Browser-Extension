@@ -74,3 +74,11 @@ use one bounded attachment with navigation, revocation, cancellation and
 detach cleanup. Unconfirmed detach is a fault. No generic CDP execution.
 See [Browser DCI candidate](docs/BROWSER-DCI.md); do not publish from unit
 test evidence alone.
+
+The website/extension-page web device workbench uses only browser-mediated web
+APIs from a trusted visible click. No manifest or worker privileges are added.
+Media previews expire and stop on cancellation/hide; no capture recording or
+network transfer is implemented. Device choosers do not open handles or issue
+hardware commands. File and clipboard reads/writes are bounded, explicit and
+local; no browsing or user data is stored or routed. Synthetic device fixtures
+do not establish actual hardware/permission acceptance.

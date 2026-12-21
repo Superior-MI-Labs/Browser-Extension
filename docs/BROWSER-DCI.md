@@ -21,11 +21,11 @@ the provided Chromium settings list:
 
 | Browser UI category | Supported interface in this candidate |
 |---|---|
-| Location | Effective content setting, Block/Ask; own-context permission query; actual location access not implemented. |
-| Camera | Effective content setting, Block/Ask; own-context permission query; media capture not implemented. |
-| Microphone | Effective content setting, Block/Ask; own-context permission query; audio capture not implemented. |
-| Motion sensors | Own-context accelerometer permission query where supported; sensor readings not implemented. |
-| Notifications | Effective content setting, Block/Ask; own-context permission query; notification provider not implemented. |
+| Location | Effective content setting, Block/Ask; own-context permission query; one-time local position after explicit browser permission. |
+| Camera | Effective content setting, Block/Ask; own-context permission query; visible 20-second local camera preview; no recording/transfer. |
+| Microphone | Effective content setting, Block/Ask; own-context permission query; 20-second local microphone test; no recording/playback/transfer. |
+| Motion sensors | Own-context permission query and one bounded motion sample where supported. |
+| Notifications | Effective content setting, Block/Ask; own-context permission query; fixed local test notification after browser consent. |
 | JavaScript | Effective content setting, Allow/Block. |
 | Images | Effective content setting, Allow/Block. |
 | Pop-ups and redirects | Effective pop-up setting, Allow/Block; not arbitrary redirection policy. |
@@ -33,22 +33,22 @@ the provided Chromium settings list:
 | Background sync | Own-context permission query where supported; sync job API not implemented. |
 | Sound | Per-tab mute/unmute in workbench; site-wide sound policy not exposed. |
 | Automatic downloads | Effective content setting, Block/Ask; actual download management not implemented. |
-| MIDI device control & reprogram | Own-context MIDI sysex permission query where supported; browser/device consent required. |
-| USB devices | Browser WebUSB chooser and approved devices; no generic device-setting API. |
-| Serial ports | Browser Web Serial chooser; not implemented. |
-| File editing | File System Access handles/chooser; not implemented. |
-| HID devices | Browser WebHID chooser; not implemented. |
+| MIDI device control & reprogram | Own-context MIDI sysex permission query and basic MIDI input/output counts; sysex not requested or sent. |
+| USB devices | Browser WebUSB chooser; no opening/sending device data. |
+| Serial ports | Browser Web Serial chooser; no port opening or transfer. |
+| File editing | File System Access chooser, bounded local text read and reviewed save destination. |
+| HID devices | Browser WebHID chooser; no opening or reports. |
 | Protected content IDs | Browser DRM/EME policy; no generic per-site extension setter. |
-| Clipboard | Effective content setting on Chrome 121+, Block/Ask; own-context clipboard-read query; no background read. |
+| Clipboard | Effective content setting on Chrome 121+, Block/Ask; own-context clipboard-read query and explicit bounded local text read/write; no background read. |
 | Payment handlers | Own-context permission query where supported; payment handler flows not implemented. |
 | Insecure content | Browser security policy; no generic extension setter; no weakening of mixed-content security. |
 | JavaScript optimization & security | Browser-managed runtime/security policy. |
 | Third-party sign-in | Federated Credential Management and browser/account consent; not an auth bypass. |
-| Augmented reality | WebXR session plus device consent; not implemented. |
-| Virtual reality | WebXR session plus device consent; not implemented. |
+| Augmented reality | WebXR session-support query; immersive session not started. |
+| Virtual reality | WebXR session-support query; immersive session not started. |
 | Your device use | Browser-managed device activity; own-context Idle Detection permission query where supported. |
-| Window management | Own-context permission query where supported; extension workbench separately controls ordinary browser windows. |
-| Fonts | Own-context Local Font Access permission query where supported; font enumeration not implemented. |
+| Window management | Own-context screen dimensions after browser consent; extension workbench separately controls ordinary browser windows. |
+| Fonts | Own-context Local Font Access permission query and bounded family names after browser consent. |
 | Automatic picture-in-picture | Browser/media-specific feature and policy; no generic per-site extension setter. |
 | Scrolling and zooming shared tabs | Capture controller support and selected shared tab consent; not implemented. |
 | Web app installations | Browser-mediated application install prompt; no generic silent install. |
@@ -128,6 +128,25 @@ detached before a new inspection can begin; an unconfirmed detach is a fault,
 not success. User-visible Chrome warning/stop controls must remain intact.
 All other debugger families remain unimplemented. The development build is not
 a recommendation to grant debugger permission to all end users.
+
+## Website and extension page device workbench
+
+The shared nonprivileged web provider invokes browser-mediated APIs directly from
+a trusted user click in the visible page. No extension manifest permission is
+added, no worker dispatch or native companion is needed, and corresponding site
+permission states still apply. Supported features are detected rather than
+assumed. A single camera or microphone preview expires after 20 seconds, stops
+when hidden/closed or cancelled, and discards a stream returned after
+cancellation; there is no recording, audio playback or transfer. The user can
+choose a text file up to 64 KiB, save entered text through the browser's file
+picker, read or write up to 4 KiB of clipboard text, request one location or
+motion sample, or choose USB/HID/serial/Bluetooth resources without opening or
+sending device commands. Basic MIDI access returns counts without sysex.
+Local fonts, authorized screen dimensions, WebXR support and a fixed local
+notification are conditional on browser and device support. Outputs stay in the
+page, are cleared when hidden or requested and are never routed to an AI.
+Real hardware/permission UI qualification is required on the host; chooser
+selection is not a qualified protocol-specific I/O adapter.
 
 ## Qualification and remaining architecture
 
