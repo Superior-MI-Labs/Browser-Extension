@@ -3,6 +3,7 @@
 The worker owns state, the local registry, approvals/routing and local utilities; UI is a projection. The static Pages demo is isolated and has no installed-extension authority. Start with live revision, relevant source/tests and overlapping PRs.
 
 ## Load only relevant sections
+- Hub companion/mini viewport: [companion boundary](docs/HUB-COMPANION.md); existing local worker and security/release contracts remain authoritative. Anonymous feasibility first; no account/permission change from planning.
 - UI/local module: README local setup, relevant [architecture](docs/ARCHITECTURE.md) owner/contract.
 - Permissions, identity, provider, bridge or external access: [security](SECURITY.md) and affected architecture/owner contracts.
 - Feature sequencing: relevant [roadmap](docs/ROADMAP.md) checkpoint.
