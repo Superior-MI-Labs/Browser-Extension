@@ -4,6 +4,7 @@ import {createLocalService} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
 import {handleShield} from "./shield-service.js";
+import {COMPANION_SHIELD_TYPES,companionShield} from "./companion-shield.js";
 import {labCommand,setLabEnabled} from "./bridge-service.js";
 import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
@@ -14,6 +15,9 @@ const installationService=createInstallationService();
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
+ if(COMPANION_SHIELD_TYPES.includes(message?.type)){
+  companionShield(message,sender,chrome.runtime,handleShield).then(reply,()=>reply({error:"Shield unavailable"}));return true;
+ }
  if(["installation.status","installation.prepare"].includes(message?.type)){
   if(!local||page!==chrome.runtime.getURL("gateway.html")||sender.frameId!==0||sender.tab?.incognito===true){reply({error:"Unauthorized sender"});return false;}
   installationService.handle(message).then(reply,()=>reply({error:"Installation service unavailable"}));return true;
