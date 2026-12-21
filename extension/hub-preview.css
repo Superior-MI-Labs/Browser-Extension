@@ -11,3 +11,14 @@ main{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);padding:.5r
 iframe{width:100%;height:100%;display:block;border:1px solid #395c71;background:#102031}
 iframe[hidden]{display:none}
 @media(max-width:420px){header,footer{flex-wrap:wrap;padding:.4rem}button{padding:.35rem .4rem}}
+
+.shield-controls,.dialog-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+#shield-connect[aria-pressed=true]{border-color:#85e6bd;color:#d2ffeb}
+#shield-review:not([hidden]){border-color:#f3d097;color:#fff0d8}
+#shield-dialog{width:min(420px,calc(100% - 20px));max-height:calc(100% - 20px);padding:16px;border:1px solid #89bdda;border-radius:8px;background:#102031;color:#edf4f8;overflow:auto}
+#shield-dialog::backdrop{background:#000a}
+#shield-dialog h2{font-size:1.05rem;margin:0 0 10px}
+#shield-dialog p{margin:.5rem 0}
+.dialog-actions{justify-content:flex-end;margin-top:16px}
+#shield-approve{background:#245747;border-color:#86d6b9}
+[hidden]{display:none!important}

@@ -53,3 +53,7 @@ Optional identity permission in the main extension verifies the current installa
 Integrated gateway target selection fails closed on link loss; select a different target explicitly. Route eligibility requires both exact current registry peer instances. Cross-repository browser tests use synthetic authentication and do not establish live OAuth or account isolation.
 
 Local workspace launch sets reference fixed catalog IDs only, are modified by the existing authenticated internal UI, and cannot grant app access or trigger automatic navigation. Stale edits are rejected; no new permissions, cloud sync, payload capture or remote tool exposure.
+
+### Unreleased Hub companion Shield candidate (milestone 5)
+
+The isolated anonymous Hub frame is still an untrusted web document. Only the installed, bundled wrapper can connect Shield for a frame lifetime; the frame can request a minimal status projection or an enable/disable review, not perform the change itself. A trusted local review and confirmation are required for each change. No list data, credentials, browser contents, arbitrary operations or extra permission; exact sender, origin/frame, bounded IDs and rate/expiry/replay/revoke checks. Existing worker service and standalone controls remain authoritative. The manifest default popup and distribution policy are unchanged. See [Hub companion](docs/HUB-COMPANION.md#milestone-5--local-shield-candidate) for exact scope.
