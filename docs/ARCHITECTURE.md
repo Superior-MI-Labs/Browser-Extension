@@ -1,5 +1,7 @@
 # Architecture decision 001
 
+The existing implemented architecture below remains binding. For the approved future unified Hub desktop/extension companion boundary and gated migration, see [Hub companion](HUB-COMPANION.md). This is not a new external grant or implemented embed.
+
 - The Chrome Manifest V3 extension is the user control surface. Its service worker owns persistent local state.
 - Bridge Core owns message validation, routing, capability discovery and bounded activity metadata. Applications own their own data. Nexus and Atlas are independent endpoints, not extension modules.
 - Module families are bundled and configurable. Adapters connect particular providers. Catalog links do not establish connections.
