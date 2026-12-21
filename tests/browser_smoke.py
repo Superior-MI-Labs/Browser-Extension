@@ -423,6 +423,34 @@ def run():
                 expect(landing.locator(".landing-advanced")).not_to_have_attribute("open","")
                 assert landing.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
             landing.close()
+            permissions_preview=page();permissions_preview.goto(SITE+"workspace/site-permissions.html")
+            expect(permissions_preview.locator("#access-status")).to_contain_text("Website mode")
+            expect(permissions_preview.locator("#grant")).to_be_disabled()
+            assert permissions_preview.locator(".permission-card").count()==33
+            permissions_preview.locator("#check-context").click()
+            expect(permissions_preview.locator("#context-status")).to_contain_text("Current page context only")
+            permissions_preview.locator("#check-storage").click()
+            expect(permissions_preview.locator("#storage-status")).not_to_have_text("Not checked. Other origins’ site data is not accessible here.")
+            permissions_preview.close()
+            print("Website-only permission catalog and current-context observation PASS",flush=True)
+            settings=page();settings.goto("chrome-extension://"+bridge+"/site-permissions.html")
+            expect(settings.locator("#access-status")).to_contain_text("not granted")
+            expect(settings.locator("#inspect")).to_be_disabled()
+            denied=settings.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.inspect',origin:'https://example.com'})")
+            assert "Grant" in denied.get("error",""),denied
+            settings.close()
+            print("Ungranted site settings rejected PASS",flush=True)
+            workbench_preview=page();workbench_preview.goto(SITE+"workspace/browser-workbench.html")
+            expect(workbench_preview.locator("#status")).to_contain_text("Website mode")
+            expect(workbench_preview.locator("#refresh")).to_be_disabled()
+            workbench_preview.close()
+            workbench=page();workbench.goto("chrome-extension://"+bridge+"/browser-workbench.html")
+            expect(workbench.locator("#status")).to_contain_text("not granted")
+            expect(workbench.locator("#debug-status")).to_have_text("Debugger not enabled in this build.")
+            denied=workbench.evaluate("()=>chrome.runtime.sendMessage({type:'workbench.list'})")
+            assert "Grant" in denied.get("error",""),denied
+            workbench.close()
+            print("Website-only and ungranted browser workbench, default debugger disabled PASS",flush=True)
             print("Release landing page: accurate preview, narrow and wide layout, developer disclosure PASS",flush=True)
             toolbar=page();toolbar.goto("chrome-extension://"+bridge+"/popup.html")
             try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
@@ -897,6 +925,11 @@ def qualify_chat():
         manifest["host_permissions"]=[origin]
         manifest["optional_permissions"].remove("nativeMessaging")
         manifest["permissions"].append("nativeMessaging")
+        # Test-only site settings grant; real users request optional permission.
+        manifest["optional_permissions"].remove("contentSettings")
+        manifest["permissions"].append("contentSettings")
+        manifest["optional_permissions"].remove("tabs")
+        manifest["permissions"].append("tabs")
         path.write_text(json.dumps(manifest))
         adapter=tmp/"adapter";extract(DIST/"sdk/example-adapter-a.zip",adapter)
         paths=",".join((str(ext),str(adapter)))
@@ -913,6 +946,72 @@ def qualify_chat():
             eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
             pg.goto("chrome-extension://"+eid+"/index.html")
+            wrong_surface=pg.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.status'})")
+            assert wrong_surface.get("error")=="Unauthorized sender",wrong_surface
+            settings=ctx.new_page();settings.on("pageerror",lambda e:errors.append(str(e)));settings.goto("chrome-extension://"+eid+"/site-permissions.html")
+            expect(settings.locator("#access-status")).to_contain_text("permission granted")
+            settings.locator("#origin").fill("http://127.0.0.1:11434")
+            settings.locator("#inspect").click()
+            images=settings.locator(".permission-card").filter(has=settings.get_by_role("heading",name="Images",exact=True))
+            expect(images.locator(".permission-state")).to_have_text("Selected site: allow")
+            images.get_by_role("button",name="Block",exact=True).evaluate("el=>el.click()")
+            expect(settings.locator("#review")).to_be_hidden()
+            images.get_by_role("button",name="Block",exact=True).click()
+            expect(settings.locator("#review")).to_be_visible()
+            expect(settings.locator("#review-text")).to_contain_text("http://127.0.0.1:11434")
+            settings.locator("#confirm").click()
+            expect(images.locator(".permission-state")).to_have_text("Selected site: block")
+            assert settings.evaluate("async()=> (await chrome.contentSettings.images.get({primaryUrl:'http://127.0.0.1:11435/'})).setting")=="allow"
+            denied=settings.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.change',origin:'http://127.0.0.1:11434',id:'camera',setting:'allow'})")
+            assert "not supported" in denied.get("error",""),denied
+            images.get_by_role("button",name="Clear our rules for this setting").click()
+            expect(settings.locator("#review-text")).to_contain_text("Clear ALL rules")
+            settings.locator("#confirm").click()
+            expect(images.locator(".permission-state")).to_have_text("Selected site: allow")
+            settings.close()
+            print("Actual Chromium site settings read, reviewed per-port rule, sensitive allow denial, clear and wrong-surface rejection PASS (test-only permission grant)",flush=True)
+            # Ordinary tab controls against a synthetic local test page.
+            workbench=ctx.new_page();workbench.on("pageerror",lambda e:errors.append(str(e)));workbench.goto("chrome-extension://"+eid+"/browser-workbench.html")
+            expect(workbench.locator("#status")).to_contain_text("Access granted")
+            workbench.locator("#url").fill("http://127.0.0.1:11434/inspection?private=dci")
+            with ctx.expect_page() as opening:workbench.locator("#new-tab").click()
+            fixture_tab=opening.value
+            fixture_tab.wait_for_load_state("domcontentloaded")
+            workbench.locator("#refresh").click()
+            expect(workbench.locator("#tab")).to_contain_text("Inspection fixture")
+            tab_id=workbench.evaluate("async()=> (await chrome.tabs.query({})).find(t=>t.url&&t.url.includes('private=dci')).id")
+            workbench.locator("#tab").select_option(str(tab_id))
+            assert "private=dci" not in workbench.locator("#tab").inner_text()
+            workbench.get_by_role("button",name="Pin",exact=True).click()
+            expect(workbench.locator("#review")).to_be_visible()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Pinned")
+            assert workbench.evaluate("async id=>(await chrome.tabs.get(id)).pinned",tab_id)
+            workbench.get_by_role("button",name="Mute",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Muted")
+            assert workbench.evaluate("async id=>(await chrome.tabs.get(id)).mutedInfo.muted",tab_id)
+            workbench.locator("#zoom").fill("120")
+            workbench.locator("#set-zoom").click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#status")).to_contain_text("accepted")
+            assert abs(workbench.evaluate("id=>chrome.tabs.getZoom(id)",tab_id)-1.2)<0.01
+            # A pinned tab cannot join a group; review an unpin first.
+            workbench.get_by_role("button",name="Unpin",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Unpinned")
+            workbench.get_by_role("button",name="New group",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Group")
+            workbench.get_by_role("button",name="Ungroup",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).not_to_contain_text("Group")
+            workbench.get_by_role("button",name="Close tab",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab")).not_to_contain_text("Inspection fixture")
+            assert fixture_tab.is_closed()
+            workbench.close()
+            print("Actual Chromium locally reviewed tab creation, listing redaction, pin/mute/zoom/group/close PASS (test-only permission grant)",flush=True)
             # Actual native host registered in the isolated Chromium user-data dir.
             extract(DIST/"sdk/local-bridge-linux.zip",tmp)
             native=tmp/"local-bridge-linux"/"host.py";native.chmod(0o700)
@@ -1264,9 +1363,47 @@ def qualify_main_identity():
             print("Main extension worker account session, cross-surface sign-out, cancellation and callback PASS (synthetic provider; no live login)",flush=True)
         finally:ctx.close()
 
+def qualify_debugger_candidate():
+    subprocess.run(["python3",str(ROOT/"scripts/build_debugger_candidate.py")],check=True)
+    archive=ROOT/"dist-debugger"/"superior-mi-debugger-development.zip"
+    with TemporaryDirectory() as temp,sync_playwright() as pw,ThreadingHTTPServer(("127.0.0.1",0),FixtureHandler) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        root=Path(temp);extract(archive,root)
+        ext=root/"extension";path=ext/"manifest.json";manifest=json.loads(path.read_text())
+        assert "debugger" in manifest["permissions"] and "debugger" not in manifest["optional_permissions"]
+        # Test-only tabs grant; debugger is a deliberate required permission
+        # of the separate candidate build, not the normal package.
+        manifest["optional_permissions"].remove("tabs");manifest["permissions"].append("tabs");path.write_text(json.dumps(manifest))
+        ctx=pw.chromium.launch_persistent_context(str(root/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
+        try:
+            ctx.set_default_timeout(12000)
+            worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+            eid=worker.url.split("/")[2]
+            fixture=ctx.new_page();fixture.goto("http://127.0.0.1:"+str(server.server_port)+"/")
+            workbench=ctx.new_page();workbench.goto("chrome-extension://"+eid+"/browser-workbench.html")
+            expect(workbench.locator("#debug-status")).to_contain_text("Debugger permission available")
+            workbench.locator("#refresh").click()
+            expect(workbench.locator("#tab")).to_contain_text("Shield fixture")
+            tab_id=workbench.evaluate("async()=> (await chrome.tabs.query({})).find(t=>t.title==='Shield fixture').id")
+            workbench.locator("#tab").select_option(str(tab_id))
+            workbench.on("dialog",lambda d:d.accept())
+            workbench.locator("#debug-run").click()
+            expect(workbench.locator("#debug-result")).to_contain_text("dimensions",timeout=12000)
+            result=json.loads(workbench.locator("#debug-result").inner_text())
+            assert set(result)=={"origin","dimensions","metrics"},result
+            assert result["dimensions"].get("viewportWidth",0)>0,result
+            assert set(result["metrics"])<={"Documents","Frames","Nodes","LayoutCount","RecalcStyleCount","TaskDuration","JSHeapUsedSize","JSHeapTotalSize"}
+            # The worker must have detached; a CDP command from the extension
+            # without an attached session is rejected (no generic UI route).
+            detached=workbench.evaluate("async id=>{try{await chrome.debugger.sendCommand({tabId:id},'Page.getLayoutMetrics');return false;}catch{return true;}}",tab_id)
+            assert detached
+            print("Actual Chromium debugger candidate: bounded layout/performance diagnostics and detach PASS (synthetic fixture)",flush=True)
+        finally:ctx.close()
+
 if __name__=="__main__":
     run()
     qualify_chat()
     qualify_identity_api()
     qualify_main_identity()
+    qualify_debugger_candidate()
 

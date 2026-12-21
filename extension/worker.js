@@ -1,3 +1,6 @@
+import {createDebuggerInspection,DEBUG_INSPECTION_TYPES} from "./debugger-inspection.js";
+import {createBrowserWorkbench,WORKBENCH_TYPES,authorizedWorkbenchSender} from "./browser-workbench-service.js";
+import {createSiteSettingsService,SITE_SETTINGS_TYPES,authorizedSiteSettingsSender} from "./site-settings-service.js";
 import {createInstallationService} from "./installation-service.js";
 import {createAccountService} from "./account-service.js";
 import {createLocalService} from "./local-service.js";
@@ -10,11 +13,26 @@ import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
 const KEY="smi.state.v1";
 const localService=createLocalService(chrome);
+const siteSettings=createSiteSettingsService(chrome);
+const workbench=createBrowserWorkbench(chrome);
+const debugInspection=createDebuggerInspection(chrome);
 const accountService=createAccountService(chrome);
 const installationService=createInstallationService();
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
+ if(DEBUG_INSPECTION_TYPES.includes(message?.type)){
+  if(!authorizedWorkbenchSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  debugInspection.handle(message,sender.tab.id).then(reply,e=>reply({error:e.message}));return true;
+ }
+ if(WORKBENCH_TYPES.includes(message?.type)){
+  if(!authorizedWorkbenchSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  workbench.handle(message,sender.tab.windowId).then(reply,e=>reply({error:e.message}));return true;
+ }
+ if(SITE_SETTINGS_TYPES.includes(message?.type)){
+  if(!authorizedSiteSettingsSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  siteSettings.handle(message).then(reply,e=>reply({error:e.message}));return true;
+ }
  if(COMPANION_SHIELD_TYPES.includes(message?.type)){
   companionShield(message,sender,chrome.runtime,handleShield).then(reply,()=>reply({error:"Shield unavailable"}));return true;
  }

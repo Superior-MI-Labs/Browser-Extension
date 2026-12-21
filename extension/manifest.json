@@ -36,6 +36,8 @@
   },
   "optional_permissions": [
     "nativeMessaging",
-    "identity"
+    "identity",
+    "contentSettings",
+    "tabs"
   ]
 }

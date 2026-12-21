@@ -61,3 +61,9 @@ Local Bridge Linux diagnostic pilot: optional native messaging permission, separ
 Local Bridge supports user-created exact-file grants (small UTF-8 text only), no directory scanning or remote access. See [guide](docs/LOCAL-BRIDGE.md).
 
 Gateway companion development identity and optional OAuth callback verification prepared; no live companion authentication or remote transport.
+
+### Browser DCI development candidate
+
+See [Browser DCI](docs/BROWSER-DCI.md) for the new local site-permission
+catalog, optional tab/window workbench and separately built debugger diagnostics.
+These are candidate features, not a published release or remote AI device route.
