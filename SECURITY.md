@@ -84,3 +84,16 @@ local; no browsing or user data is stored or routed. Synthetic device fixtures
 do not establish actual hardware/permission acceptance.
 
 The combined DCI candidate integrates the separately qualified native project explorer. Native directory-name listing requires a distinct local CLI grant, remains bounded, rejects hidden entries/symlinks and does not permit reading any additional file. Exact-file grants, system metadata, and one-shot messaging remain local; no shell or remote access.
+
+
+### DCI local authority consistency
+
+The existing installed workspace/toolbar sender check now applies to all of
+their worker messages, including state, relay, Shield, chat, updates and the
+optional native service. The common predicate requires the installed
+extension's own expected document, a top-level frame (or a standalone extension
+document with no tab/frame metadata), and no incognito tab. The account-status
+workspace exception reuses that predicate; dedicated worker surfaces retain
+their narrower existing checks. No new permissions, routing capabilities or
+external authority. This is a worker-message boundary, not a sandbox for
+arbitrary code running inside an installed extension.

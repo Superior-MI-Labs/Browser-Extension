@@ -1,3 +1,4 @@
+import {trustedWorkspaceSender} from "./control-surface.js";
 import {createDebuggerInspection,DEBUG_INSPECTION_TYPES} from "./debugger-inspection.js";
 import {createBrowserWorkbench,WORKBENCH_TYPES,authorizedWorkbenchSender} from "./browser-workbench-service.js";
 import {createSiteSettingsService,SITE_SETTINGS_TYPES,authorizedSiteSettingsSender} from "./site-settings-service.js";
@@ -44,14 +45,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   const gateway=page===chrome.runtime.getURL("gateway.html")&&sender.frameId===0;
   // Only the top-level gateway tab may mutate account state. A toolbar
   // popup can lack tab/frame metadata; permit only its read-only status.
-  const statusSurface=message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)&&
-   (sender.frameId===0||(sender.frameId===undefined&&sender.tab===undefined));
+  const statusSurface=message.type==="account.status"&&trustedWorkspaceSender(sender,chrome.runtime);
   if(!local||sender.tab?.incognito===true||!(gateway||statusSurface)){reply({error:"Unauthorized sender"});return false;}
   accountService.handle(message).then(reply,()=>reply({error:"Account service unavailable"}));return true;
  }
- if(!local||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)){reply({error:"Unauthorized sender"});return false;}
+ if(!trustedWorkspaceSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
  if(LOCAL_MESSAGE_TYPES.includes(message?.type)){
-  if(sender.tab?.incognito===true||!(sender.frameId===0||(sender.frameId===undefined&&sender.tab===undefined))){reply({error:"Unauthorized sender"});return false;}
   localService.handle(message).then(reply,e=>reply({error:e.message}));return true;
  }
  if(message?.type==="browser.inspect"){

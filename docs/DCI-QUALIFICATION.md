@@ -2,7 +2,38 @@
 
 This is a qualification ledger, not a runtime registry, permission grant, or release promise. It reconciles the 96 browser/web/debugger/automation families from the DCI plan (browser-only, no native install requirement) and 25 separately installed native provider families from the Desktop Bridge plan. A family marked Partial does not imply every operation in the family exists. The operation targets remain visible to prevent silent scope reduction.
 
-The existing extension/gateway ownership model remains the authority. No new endpoint exposes native file names, contents, system metadata, or debugger/automation to external websites or AI clients. Gateway live device pairing, revocation and origin-bound authorization remain prerequisite release gates. This combined candidate does not satisfy the complete DCI milestone. 37 families have partial coverage; 84 are not implemented. No family is claimed complete. See [Browser DCI](BROWSER-DCI.md) and [Local Bridge](LOCAL-BRIDGE.md).
+## DCI 1.0 completion target
+
+The approved mission is the interface, not a checklist of every browser or OS API.
+This ledger is a reference inventory for independently reviewed provider work.
+Its family counts are **not** the DCI completion percentage or authorization
+to expand the core. Preserve the user's focus-lock: new provider families and
+material changes of direction need explicit agreement; do not turn discussion
+into a release commitment.
+
+Keep the existing worker-owned registry and versioned SDK as the single
+communication contract. Website-only, installed browser and optional native
+providers retain their existing separate authorities. A capability descriptor,
+browser permission or local grant alone does not authorize an external client.
+
+| DCI 1.0 gate | Acceptance evidence | State |
+|---|---|---|
+| Stable interface | Versioned contracts, bounded inputs/results and canonical descriptors; compatibility tests | Existing local v1 contract; ongoing exact-head qualification |
+| Discovery and approval | Pending, approved and revoked peer states; explicit current-instance links; discovery and dispatch agree | Existing local relay; current-instance fixtures pass |
+| Request lifecycle | Correlated result/error, cancellation, deadline, disconnect, no automatic replay; metadata-only activity | Existing bounded relay and SDK; synthetic/installed qualification |
+| Provider boundaries | Representative website, browser and native local operations, denied cross-surface requests | Candidate local providers; no general privileged external route |
+| Interoperability | Demonstrate representative bounded operations using supported surfaces; compile exact paired evidence without expanding privileges | Independent Chromium fixture evidence; real paired Hub and device qualification open |
+| SDK and documentation | A client uses the existing SDK with a bounded supported operation; document provider boundary, failure states, and disabled paths | Existing SDK and samples; qualification ongoing |
+| Release | Exact independent and private paired checks, user-operated permission and installed-device checks where needed, owner review | Draft; not released |
+
+The existing extension/gateway ownership model remains the authority. No new
+endpoint exposes native file names, contents, system metadata, or
+debugger/automation to external websites or AI clients. The existing echo-only
+request client remains bounded. Real Hub/device qualification and owner release
+gates are still open. 37 families have partial coverage; 84 are not implemented.
+No family is claimed complete. See [Browser DCI](BROWSER-DCI.md) and
+[Local Bridge](LOCAL-BRIDGE.md). The inventory below retains the original planned
+operation scopes for reference; it is not a mandate to implement them.
 
 | Family | Planned operation scope | State | Remaining boundary / evidence |
 |---|---|---|---|

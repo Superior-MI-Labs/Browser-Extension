@@ -494,6 +494,19 @@ def run():
             toolbar=page();toolbar.goto("chrome-extension://"+bridge+"/popup.html")
             try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
+            # Actual installed controls: a same-extension subframe must not
+            # access the worker's local registry or workspace authority.
+            assert toolbar.evaluate("async()=>!(await chrome.runtime.sendMessage({type:'lab.status'})).error")
+            toolbar.evaluate("""()=>{const f=document.createElement('iframe');f.name='dci-denied-frame';f.src=chrome.runtime.getURL('popup.html');f.hidden=true;document.body.append(f)}""")
+            toolbar.wait_for_function("()=>document.querySelector('iframe[name=dci-denied-frame]')?.contentDocument?.readyState==='complete'")
+            nested=toolbar.frame(name="dci-denied-frame")
+            assert nested is not None
+            for command in ["state","lab.status","local.status","shield.status","chat.status","updates.status"]:
+                reply=nested.evaluate("type=>chrome.runtime.sendMessage({type})",command)
+                assert reply.get("error")=="Unauthorized sender",(command,reply)
+            toolbar.evaluate("()=>document.querySelector('iframe[name=dci-denied-frame]').remove()")
+            assert toolbar.evaluate("async()=>!(await chrome.runtime.sendMessage({type:'state'})).error")
+            print("Installed DCI control boundary: same-extension subframe rejection and top-level readiness PASS",flush=True)
             qualify_scroll(toolbar)
             expect(toolbar.locator("#chat-setup")).to_be_hidden()
             qualify_chat_setup(ctx,page,bridge)
