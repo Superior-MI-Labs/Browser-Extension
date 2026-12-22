@@ -3,6 +3,7 @@ import {activeId,displayRect,transition} from "./window-state.js";
 import {applyTheme,normalizeTheme} from "./appearance.js";
 import {readTheme,saveTheme,welcomeSeen,saveWelcome,readLayout,saveLayout,THEME_KEY,WELCOME_KEY} from "./preferences.js";
 import {node,button,text} from "./dom.js";
+import {mountBrowser} from "./apps/browser.js";
 import {mountShield} from "./apps/shield.js";
 import {mountAppearance} from "./apps/appearance.js";
 import {mountAccount} from "./apps/account.js";
@@ -24,7 +25,7 @@ function notify(message){
 }
 function persist(){if(!saveLayout(storage,surface,layout))notify("Layout could not be saved in this browser.");}
 // Only fixed, packaged targets from the app registry or the named owner actions.
-const allowedPages=new Set([...APPS.filter(a=>a.kind==="page").map(a=>a.path),"desktop.html","index.html#shield","index.html#modules","gateway.html"]);
+const allowedPages=new Set([...APPS.filter(a=>a.kind==="page").map(a=>a.path),"desktop.html","index.html#shield","index.html#modules","gateway.html","browser-workbench.html"]);
 async function openPage(path){
  if(!allowedPages.has(path)){notify("This application destination is unavailable.");return;}
  try{await chrome.tabs.create({url:chrome.runtime.getURL(path)});}catch{notify("Could not open the application.");}
@@ -52,8 +53,8 @@ const storageChanged=e=>{if(e.key===THEME_KEY){theme=applyTheme(root,readTheme(s
 window.addEventListener("storage",storageChanged);
 void observer.refresh();
 
-const mounts=Object.freeze({shield:mountShield,appearance:mountAppearance,account:mountAccount});
-const context={openPage,appearance,account,resetLayout:()=>{dispatch("reset");notify("Desktop layout reset.");}};
+const mounts=Object.freeze({shield:mountShield,browser:mountBrowser,appearance:mountAppearance,account:mountAccount});
+const context={openPage,appearance,account,surface,resetLayout:()=>{dispatch("reset");notify("Desktop layout reset.");}};
 const bounds=()=>({width:stage.clientWidth,height:stage.clientHeight});
 function dispatch(type,id,rect,save=true){
  const next=transition(layout,{type,id,rect},bounds());

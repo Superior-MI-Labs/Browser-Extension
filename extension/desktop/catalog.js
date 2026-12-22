@@ -6,7 +6,7 @@ const pageApp=(id,title,icon,description,path,shortcut=false)=>Object.freeze({id
 export const APPS=Object.freeze([
  pageApp("ai","AI Workspace","✦","Compose, review and share with your chosen provider.","index.html#chat",true),
  windowApp("shield","Shield","⬟","Local domain blocking and exclusions.",[400,390],[290,220]),
- pageApp("browser","Browser","◫","Browser tab and window workbench.","browser-workbench.html",true),
+ windowApp("browser","Browser","◫","Manage tabs and review the active page.",[490,445],[320,240]),
  pageApp("connect","Connect","⌘","Connection Atlas and authorized adapters.","index.html#connections",true),
  pageApp("device","Device","▣","Optional local computer companion.","index.html#local",true),
  windowApp("appearance","Settings","⚙","Themes, layout and desktop preferences.",[470,450],[300,230]),

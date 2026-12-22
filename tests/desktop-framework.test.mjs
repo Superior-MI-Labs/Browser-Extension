@@ -5,7 +5,7 @@ import {APPS,windowApps,getApp,findApps} from "../extension/desktop/catalog.js";
 import {restoreState,transition,displayRect,activeId,constrain} from "../extension/desktop/window-state.js";
 import {THEMES,COLOR_KEYS,normalizeTheme,readable,contrast} from "../extension/desktop/appearance.js";
 import {readLayout,saveLayout,readTheme,saveTheme,welcomeSeen,saveWelcome} from "../extension/desktop/preferences.js";
-import {desktopSender,desktopRequest} from "../extension/desktop/surface.js";
+import {desktopSender,desktopRequest,desktopPopupSender,DESKTOP_TAB_OPERATIONS} from "../extension/desktop/surface.js";
 const bounds={width:780,height:490},act=(state,type,id,rect)=>transition(state,{type,id,rect},bounds);
 test("catalog IDs are unique, packaged, static; page launch never means service access",()=>{
  assert.equal(new Set(APPS.map(a=>a.id)).size,APPS.length);
@@ -13,7 +13,7 @@ test("catalog IDs are unique, packaged, static; page launch never means service 
   assert.doesNotMatch(app.path,/^(?:https?:|\/)|\.\./);
   assert.ok(existsSync(new URL("../extension/"+app.path.split("#")[0],import.meta.url)),app.path);
  }
- assert.deepEqual(windowApps.map(a=>a.id),["shield","appearance","account"]);
+ assert.deepEqual(windowApps.map(a=>a.id),["shield","browser","appearance","account"]);
  assert.equal(getApp("unreviewed"),undefined);
  assert.equal(findApps("shield")[0].id,"shield");
  assert.deepEqual(findApps("not a real app"),[]);
@@ -64,7 +64,7 @@ test("ten themes normalize malicious input, clamp scaling and maintain readable 
  assert.equal(bad.preset,"harbor");assert.equal(bad.surface,THEMES.harbor.surface);assert.equal(bad.text,90);
  for(const key of COLOR_KEYS)assert.match(bad[key],/^#[0-9a-f]{6}$/);
 });
-test("desktop is an exact local top-level surface with only typed Shield and read-only account access",()=>{
+test("desktop is an exact local top-level surface with only typed, enumerated application access",()=>{
  const id="a".repeat(32),runtime={id,getURL:path=>"chrome-extension://"+id+"/"+path};
  const sender={id,url:runtime.getURL("desktop.html?surface=popup"),origin:"chrome-extension://"+id};
  assert.equal(desktopSender(sender,runtime),true);
@@ -72,6 +72,20 @@ test("desktop is an exact local top-level surface with only typed Shield and rea
  for(const bad of [{...sender,frameId:1,tab:{id:1}},{...sender,origin:"null"},{...sender,id:"b".repeat(32)},{...sender,url:"https://example.test/desktop.html"},{...sender,tab:{incognito:true}},{...sender,url:runtime.getURL("desktop.html.evil")}])assert.equal(desktopSender(bad,runtime),false);
  for(const message of [{type:"account.status"},{type:"shield.status"},{type:"shield.configure",operation:{action:"enabled",value:true}},{type:"shield.configure",operation:{action:"importDomains",value:"example.com"}}])assert.equal(desktopRequest(message),true);
  for(const message of [{type:"account.signIn"},{type:"browser.inspect"},{type:"lab.status"},{type:"shield.status",extra:true},{type:"shield.configure",operation:{action:"enabled",value:1}},{type:"shield.configure",operation:{action:"unknown",value:"x"}},{type:"shield.configure",operation:{action:"importDomains",value:"x".repeat(65537)}}])assert.equal(desktopRequest(message),false);
+});
+test("desktop Browser only permits reviewed tab operations and genuine toolbar inspection",()=>{
+ const id="a".repeat(32),runtime={id,getURL:path=>"chrome-extension://"+id+"/"+path};
+ const sender={id,url:runtime.getURL("desktop.html?surface=popup"),origin:"chrome-extension://"+id};
+ assert.equal(desktopPopupSender(sender,runtime),true);
+ assert.equal(desktopPopupSender({...sender,frameId:0,tab:{id:1,incognito:false}},runtime),false);
+ assert.equal(desktopPopupSender({...sender,url:runtime.getURL("desktop.html")},runtime),false);
+ const target={tabId:2,windowId:3,origin:"https://example.test"};
+ for(const operation of DESKTOP_TAB_OPERATIONS)assert.equal(desktopRequest({type:"workbench.tab",target,operation,value:null}),true);
+ for(const message of [{type:"workbench.status"},{type:"workbench.list"},{type:"browser.inspect",mode:"selection"}])assert.equal(desktopRequest(message),true);
+ for(const message of [{type:"workbench.window",target,operation:"close",value:null},{type:"workbench.create",kind:"tab",url:"https://example.test"},
+ {type:"workbench.tab",target,operation:"navigate",value:"https://example.test"},{type:"workbench.tab",target,operation:"activate",value:1},
+ {type:"workbench.tab",target:{...target,extra:1},operation:"close",value:null},{type:"workbench.list",extra:true},
+ {type:"browser.inspect",mode:"selection",tabId:2},{type:"debugInspection.status"}])assert.equal(desktopRequest(message),false);
 });
 test("default toolbar and no hosted companion dependencies remain",()=>{
  const manifest=JSON.parse(readFileSync(new URL("../extension/manifest.json",import.meta.url),"utf8"));
