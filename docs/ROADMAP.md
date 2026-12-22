@@ -1,6 +1,6 @@
 # Release roadmap
 
-The next presentation milestone follows [Hub companion](HUB-COMPANION.md) and the linked ten-milestone desktop roadmap. Anonymous embed feasibility precedes refactor; retain current extension services, local fallback, security and release gates. These release series remain capability history/planning, not permission or product-release commitments.
+The next presentation milestone follows the [independent extension desktop boundary](DESKTOP.md). Remove the retired hosted desktop experiment first; then redesign the packaged UI without changing existing service, permission or release owners. These release series remain capability history/planning, not permission or product-release commitments.
 
 This is a dependency-ordered plan, not a calendar or a promise of feature completeness. Qualification is proportional to change risk: routine reversible updates may merge directly and use the main publication gate; authentication, permission, routing and substantial UI changes require focused negative tests and packaged browser regression. Independent modules can advance in parallel; no automatic privilege expansion.
 

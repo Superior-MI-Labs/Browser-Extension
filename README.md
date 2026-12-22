@@ -5,7 +5,7 @@
 Local-first modular browser utilities and an interoperability workspace for Chromium browsers. The current development series includes a communication lab, registered adapters, early Shield domain blocking and an Ollama chat provider. It is a development release.
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Approved Hub companion direction (planned)](docs/HUB-COMPANION.md) — same web desktop, local browser capabilities; existing UI remains until qualified.
+- [Independent extension desktop direction](docs/DESKTOP.md) — locally packaged UI and self-contained apps; existing controls remain until qualified.
 - [Security](SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Distribution](docs/DISTRIBUTION.md)
