@@ -8,7 +8,6 @@ import {createLocalService,LOCAL_MESSAGE_TYPES} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
 import {handleShield} from "./shield-service.js";
-import {COMPANION_SHIELD_TYPES,companionShield} from "./companion-shield.js";
 import {labCommand,setLabEnabled} from "./bridge-service.js";
 import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
@@ -33,9 +32,6 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(SITE_SETTINGS_TYPES.includes(message?.type)){
   if(!authorizedSiteSettingsSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
   siteSettings.handle(message).then(reply,e=>reply({error:e.message}));return true;
- }
- if(COMPANION_SHIELD_TYPES.includes(message?.type)){
-  companionShield(message,sender,chrome.runtime,handleShield).then(reply,()=>reply({error:"Shield unavailable"}));return true;
  }
  if(["installation.status","installation.prepare"].includes(message?.type)){
   if(!local||page!==chrome.runtime.getURL("gateway.html")||sender.frameId!==0||sender.tab?.incognito===true){reply({error:"Unauthorized sender"});return false;}

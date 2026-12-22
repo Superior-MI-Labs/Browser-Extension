@@ -54,9 +54,9 @@ Integrated gateway target selection fails closed on link loss; select a differen
 
 Local workspace launch sets reference fixed catalog IDs only, are modified by the existing authenticated internal UI, and cannot grant app access or trigger automatic navigation. Stale edits are rejected; no new permissions, cloud sync, payload capture or remote tool exposure.
 
-### Unreleased Hub companion Shield candidate (milestone 5)
+### Independent extension desktop
 
-The isolated anonymous Hub frame is still an untrusted web document. Only the installed, bundled wrapper can connect Shield for a frame lifetime; the frame can request a minimal status projection or an enable/disable review, not perform the change itself. A trusted local review and confirmation are required for each change. No list data, credentials, browser contents, arbitrary operations or extra permission; exact sender, origin/frame, bounded IDs and rate/expiry/replay/revoke checks. Existing worker service and standalone controls remain authoritative. The manifest default popup and distribution policy are unchanged. See [Hub companion](docs/HUB-COMPANION.md#milestone-5--local-shield-candidate) for exact scope.
+Shield status and configuration belong to the existing worker and trusted packaged UI. No hosted desktop frame, website-facing Shield operation, or remote approval adapter. The website is not an authority for extension settings or local capabilities. Existing explicitly scoped gateway and native-device boundaries remain unchanged.
 
 ## Browser DCI development candidate
 

@@ -22,7 +22,7 @@ browser permission or local grant alone does not authorize an external client.
 | Discovery and approval | Pending, approved and revoked peer states; explicit current-instance links; discovery and dispatch agree | Existing local relay; current-instance fixtures pass |
 | Request lifecycle | Correlated result/error, cancellation, deadline, disconnect, no automatic replay; metadata-only activity | Existing bounded relay and SDK; synthetic/installed qualification |
 | Provider boundaries | Representative website, browser and native local operations, denied cross-surface requests | Candidate local providers; no general privileged external route |
-| Interoperability | Demonstrate representative bounded operations using supported surfaces; compile exact paired evidence without expanding privileges | Independent Chromium fixture evidence; real paired Hub and device qualification open |
+| Interoperability | Demonstrate representative bounded operations using supported surfaces; compile exact paired evidence without expanding privileges | Independent Chromium fixture evidence; remaining device/provider qualification open. Hub desktop is not a required surface. |
 | SDK and documentation | A client uses the existing SDK with a bounded supported operation; document provider boundary, failure states, and disabled paths | Existing SDK and samples; qualification ongoing |
 | Release | Exact independent and private paired checks, user-operated permission and installed-device checks where needed, owner review | Draft; not released |
 

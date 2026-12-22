@@ -1,6 +1,6 @@
 # Architecture decision 001
 
-The existing implemented architecture below remains binding. For the approved future unified Hub desktop/extension companion boundary and gated migration, see [Hub companion](HUB-COMPANION.md). This is not a new external grant or implemented embed.
+The existing implemented architecture below remains binding. The extension owns its desktop presentation, application lifecycle and local services independently of the Superior MI website. See [desktop product boundary](DESKTOP.md).
 
 - The Chrome Manifest V3 extension is the user control surface. Its service worker owns persistent local state.
 - Bridge Core owns message validation, routing, capability discovery and bounded activity metadata. Applications own their own data. Nexus and Atlas are independent endpoints, not extension modules.
