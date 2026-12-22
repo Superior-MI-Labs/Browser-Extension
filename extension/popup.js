@@ -19,6 +19,11 @@ function safe(fn){return async()=>{try{$("error").textContent="";await fn()}catc
 function openPage(path){return chrome.tabs.create({url:chrome.runtime.getURL(path)});}
 for(const el of document.querySelectorAll("[data-view]"))el.addEventListener("click",safe(()=>openPage("index.html#"+workspaceView(el.dataset.view))));
 $("settings").addEventListener("click",safe(()=>chrome.runtime.openOptionsPage()));
+$("desktop-open").addEventListener("click",safe(()=>openPage("desktop.html")));
+$("desktop-try-toolbar").addEventListener("click",safe(async()=>{
+ await chrome.action.setPopup({popup:"desktop.html?surface=popup"});
+ $("desktop-feedback").textContent="Mini desktop selected. Close and reopen the extension toolbar; Classic toolbar restores this view.";
+}));
 $("account").addEventListener("click",safe(()=>openPage("gateway.html")));
 // Read only one active tab at popup invocation; use a validated provider ID.
 let identifiedChat=null,localLab=null,chatSetupBusy=false;

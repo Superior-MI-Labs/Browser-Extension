@@ -56,7 +56,7 @@ Local workspace launch sets reference fixed catalog IDs only, are modified by th
 
 ### Independent extension desktop
 
-Shield status and configuration belong to the existing worker and trusted packaged UI. No hosted desktop frame, website-facing Shield operation, or remote approval adapter. The website is not an authority for extension settings or local capabilities. Existing explicitly scoped gateway and native-device boundaries remain unchanged.
+Shield status and configuration belong to the existing worker and trusted packaged UI. No hosted desktop frame, website-facing Shield operation, or remote approval adapter. The opt-in packaged `desktop.html` has a separate exact top-level sender check and a strict message allowlist for Shield status/configuration and read-only account status only. It is not admitted to the general internal workspace allowlist. The welcome screen is presentation, not authentication or local protection control. The website is not an authority for extension settings or local capabilities. Existing explicitly scoped gateway and native-device boundaries remain unchanged.
 
 ## Browser DCI development candidate
 
