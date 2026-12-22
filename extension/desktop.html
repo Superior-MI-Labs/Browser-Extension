@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Superior MI Desktop</title>
+ <link rel="icon" href="desktop/assets/harbor-icon.png">
+ <link rel="stylesheet" href="desktop/desktop.css">
+</head>
+<body>
+ <main id="desktop" aria-label="Superior MI desktop">
+  <header class="brandbar">
+   <div class="brand"><img src="desktop/assets/harbor-icon.png" alt=""><strong>Superior MI</strong><span class="surface-name" id="surface-name">Desktop</span></div>
+   <div class="top-actions">
+    <button id="welcome-open" title="Open welcome screen">Welcome</button>
+    <button id="expand" aria-label="Open full desktop" title="Open full desktop">↗</button>
+    <button id="classic" title="Return to classic toolbar">Classic toolbar</button>
+   </div>
+  </header>
+  <div class="stage" id="stage">
+   <nav id="shortcuts" class="shortcuts" aria-label="Desktop shortcuts"></nav>
+   <div id="windows" class="windows" aria-label="Application windows"></div>
+   <section id="welcome" class="welcome" aria-labelledby="welcome-title" hidden>
+    <div class="welcome-card">
+     <img src="desktop/assets/harbor-icon.png" alt="" class="welcome-icon">
+     <h1 id="welcome-title">Welcome to Superior MI</h1>
+     <p>Make your browser your own.</p>
+     <p id="welcome-account" role="status">Checking account status…</p>
+     <button id="welcome-sign-in" class="primary">Sign in / manage account ↗</button>
+     <button id="welcome-continue">Continue locally</button>
+     <p class="small">Local apps work without signing in. Protection settings remain active independently of this screen.</p>
+    </div>
+   </section>
+   <section id="launcher" class="launcher" aria-label="Application menu" hidden>
+    <header><strong>Applications</strong><button id="launcher-close" aria-label="Close application menu">×</button></header>
+    <label for="app-search" class="visually-hidden">Find an application</label><input id="app-search" type="search" placeholder="Find an application…">
+    <div id="app-results"></div>
+    <footer><button id="show-desktop">Show desktop</button><button id="tile-windows">Tile windows</button><button id="reset-layout">Reset layout</button></footer>
+   </section>
+   <div id="notice" role="status" class="notice" hidden></div>
+  </div>
+  <footer class="taskbar">
+   <button id="start" aria-controls="launcher" aria-expanded="false"><span aria-hidden="true">▦</span> Menu</button>
+   <div id="tasks" aria-label="Open applications" class="tasks"></div>
+   <button id="task-account" title="Open account" aria-label="Open account">Account</button>
+   <time id="clock" aria-label="Local time"></time>
+  </footer>
+ </main>
+ <script type="module" src="desktop/shell.js"></script>
+</body>
+</html>

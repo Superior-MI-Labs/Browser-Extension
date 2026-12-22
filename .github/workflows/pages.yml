@@ -83,6 +83,8 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Qualify installation identity in isolated MV3 fixture
         run: python3 tests/installation_storage_browser.py
+      - name: Qualify standalone desktop candidate
+        run: python3 tests/desktop_browser.py
       - name: Qualify independent packaged browser behavior
         run: python3 tests/browser_smoke.py
       # Only clean-profile, pre-auth fixture screenshots; not part of the public Pages payload.
