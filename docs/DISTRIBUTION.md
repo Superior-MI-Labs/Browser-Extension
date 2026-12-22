@@ -10,6 +10,18 @@ The toolbar icon opens a compact popup. All current features are available in th
 
 The toolbar Updates view offers a direct ZIP download when a newer release is detected. After release-site permission is granted, six-hour automatic checks are enabled by default and may be disabled in Updates. The UP badge indicates a newer known release; the last successful check and any later error are shown separately. No background file download or installation occurs. The new alarms permission is used only for periodic checks.
 
+## Development build identity and future automatic updates
+
+Version 0.4.37 is the first versioned candidate containing the standalone desktop and native Browser application; the classic toolbar remains the default. A merged commit is not a published update. The manifest version identifies a candidate; the Git commit and build digest distinguish exact source and bytes. Do not reuse a public version for revised code.
+
+The build normalizes ZIP timestamps and file modes and produces stable ZIP bytes for equivalent source and tooling. Run `npm run build` and `python3 scripts/verify_release.py` to compare the exact extension ZIP, manifest version, metadata digest and bundled native companion/SDK against checked-out sources. Negative fixture tests reject changed code even with recalculated hashes, unexpected or duplicate entries, mismatched companion and metadata, and symlink source. This is consistency evidence, not publisher authentication.
+
+After all independent browser tests pass on a main push, Actions uploads `superior-mi-extension-independent-development-<commit>` containing the exact tested ZIP, release metadata and a commit-bound consistency receipt. This is a developer-only download, not a published or private-paired-qualified release. Earlier development ZIP artifacts may exist before browser testing; do not confuse them with the post-test bundle. Install in the same stable directory and profile after backup and operator review. No automatic file replacement.
+
+Target distribution design: browser-managed signed package updates, not extension-managed executable installation. Use the Chrome Web Store for public distribution when approved; evaluate self-hosted signed CRX for supported Linux/Chromium installations. Development, preview and stable are proposed release tracks, not current selectable update feeds. Do not introduce multiple package identities or change enrollment/redirect bindings without an explicit migration plan. A changed extension ID may require fresh OAuth registration, native host registration, device enrollment and local grants. Never transfer grants just because versions, emails or branding match.
+
+Before implementing unattended updates: qualify browser-native install/update with disposable local signing keys and non-privileged fixtures on the intended browser; prove same-key update, wrong-key rejection, downgrade behavior, storage retention, failure/restart behavior and compatibility with native companion. Keep keys outside source/artifacts and do not create production keys until custody/release controls are approved. Protect promotion of versioned packages and update manifests with existing exact independent/private qualification and designated owner review. Do not put platform account or remote execution authority in the update service. A source hash and TLS alone are not a code-signing system.
+
 ## Optional native companion download
 
 The packaged extension includes a static downloadable Linux companion ZIP
