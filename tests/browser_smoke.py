@@ -436,11 +436,15 @@ def run():
             companion_preview=page();companion_preview.goto(SITE+"workspace/index.html#local")
             expect(companion_preview.locator("#native-download")).to_be_visible()
             assert companion_preview.locator("#native-download").evaluate("a=>a.href")==SITE+"sdk/local-bridge-linux.zip"
-            with companion_preview.expect_download() as download_info:
-                companion_preview.locator("#native-download").click()
-            download=download_info.value
-            assert download.suggested_filename=="local-bridge-linux.zip"
-            assert Path(download.path()).read_bytes()==companion_bytes
+            # Chromium downloads can bypass Playwright's mocked HTTP routes.
+            # Check the preview link and its fixture-served bytes without a
+            # download navigation to the real published Pages site.
+            assert companion_preview.locator("#native-download").get_attribute("download")=="local-bridge-linux.zip"
+            digest=companion_preview.locator("#native-download").evaluate("""async a=>{
+                const r=await fetch(a.href);if(!r.ok)throw Error("Missing fixture ZIP");
+                return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await r.arrayBuffer())),n=>n.toString(16).padStart(2,"0")).join("");
+            }""")
+            assert digest==hashlib.sha256(companion_bytes).hexdigest()
             expect(companion_preview.locator("#native-enable")).to_be_disabled()
             companion_preview.close()
             local_download=page();local_download.goto("chrome-extension://"+bridge+"/index.html#local")
@@ -455,7 +459,7 @@ def run():
             assert not local_download.evaluate("()=>chrome.permissions.contains({permissions:['nativeMessaging']})")
             expect(local_download.locator("#native-diagnostic")).to_be_disabled()
             local_download.close()
-            print("Actual website and installed companion downloads byte-identical; no native permission grant PASS",flush=True)
+            print("Website fixture download target and actual installed companion download byte-identical; no native permission grant PASS",flush=True)
             permissions_preview=page();permissions_preview.goto(SITE+"workspace/site-permissions.html")
             expect(permissions_preview.locator("#access-status")).to_contain_text("Website mode")
             expect(permissions_preview.locator("#grant")).to_be_disabled()
