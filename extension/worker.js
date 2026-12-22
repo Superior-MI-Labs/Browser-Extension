@@ -1,5 +1,5 @@
 import {trustedWorkspaceSender} from "./control-surface.js";
-import {desktopSender,desktopRequest} from "./desktop/surface.js";
+import {desktopSender,desktopRequest,desktopPopupSender} from "./desktop/surface.js";
 import {createDebuggerInspection,DEBUG_INSPECTION_TYPES} from "./debugger-inspection.js";
 import {createBrowserWorkbench,WORKBENCH_TYPES,authorizedWorkbenchSender} from "./browser-workbench-service.js";
 import {createSiteSettingsService,SITE_SETTINGS_TYPES,authorizedSiteSettingsSender} from "./site-settings-service.js";
@@ -22,10 +22,15 @@ const installationService=createInstallationService();
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
- // Candidate desktop has only Shield and read-only account status.
+ // Candidate desktop has a separate typed route; never grant general workspace authority.
  if(page===chrome.runtime.getURL("desktop.html")){
   if(!desktopSender(sender,chrome.runtime)||!desktopRequest(message)){reply({error:"Unauthorized desktop request"});return false;}
-  const operation=message.type==="account.status"?accountService.handle(message):handleShield(message);
+  if(message.type==="browser.inspect"){
+   if(!desktopPopupSender(sender,chrome.runtime)){reply({error:"Open the mini-desktop toolbar on an ordinary web page to inspect it."});return false;}
+   inspectActivePage(chrome,message.mode).then(page=>reply({page}),e=>reply({error:e.message}));return true;
+  }
+  const operation=message.type==="account.status"?accountService.handle(message):
+   WORKBENCH_TYPES.includes(message.type)?workbench.handle(message):handleShield(message);
   operation.then(reply,e=>reply({error:e.message}));return true;
  }
  if(DEBUG_INSPECTION_TYPES.includes(message?.type)){

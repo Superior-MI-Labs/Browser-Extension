@@ -73,8 +73,19 @@ def qualify():
             expect(shield).to_have_count(0)
             assert worker.evaluate("chrome.declarativeNetRequest.getDynamicRules().then(r=>r.some(x=>x.id===10000))")
             # Narrow sender, no general commands or identity mutations.
-            for message in [{"type":"account.signOut"},{"type":"browser.inspect","mode":"details"},{"type":"lab.status"},{"type":"shield.status","extra":True}]:
+            for message in [{"type":"account.signOut"},{"type":"lab.status"},{"type":"shield.status","extra":True}]:
                 assert desktop.evaluate("message=>chrome.runtime.sendMessage(message)",message)["error"]=="Unauthorized desktop request"
+            spoof=desktop.evaluate("()=>chrome.runtime.sendMessage({type:'browser.inspect',mode:'details'})")
+            assert "Open the mini-desktop toolbar" in spoof["error"],spoof
+            desktop.get_by_role("button",name="Open Browser",exact=True).click()
+            browser=desktop.get_by_role("region",name="Browser",exact=True)
+            expect(browser.get_by_text("Optional browser tab access not granted.")).to_be_visible()
+            expect(browser.get_by_role("button",name="Refresh tabs")).to_be_disabled()
+            assert "Grant optional browser tab access" in desktop.evaluate("()=>chrome.runtime.sendMessage({type:'workbench.list'})")["error"]
+            browser.get_by_role("button",name="Page inspection").click()
+            browser.get_by_role("button",name="Page details").click()
+            expect(browser.get_by_text("Open the mini-desktop toolbar on an ordinary web page to inspect it.")).to_be_visible()
+            browser.get_by_role("button",name="Close Browser").click()
             desktop.get_by_role("button",name="Open Settings",exact=True).click()
             appearance=desktop.get_by_role("region",name="Settings",exact=True)
             expect(appearance).to_be_visible()

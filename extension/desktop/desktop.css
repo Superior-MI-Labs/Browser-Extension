@@ -109,3 +109,8 @@ summary{cursor:pointer;font-weight:600}
 @media(max-width:540px){.surface-name{display:none}.brand strong{font-size:.9em}.top-actions button{font-size:11px;padding:3px 5px}.shortcut{width:73px;min-height:52px}.taskbar #clock{display:none}.color-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:340px){.brand img{display:none}.brandbar{gap:2px}.top-actions{gap:2px}.top-actions button{padding:2px 4px}.taskbar #task-account{display:none}}
 @media(forced-colors:active){#desktop,.app-window,.welcome-card,.launcher{border-color:CanvasText;background:Canvas;color:CanvasText}.stage{background:Canvas!important}.shortcut,.window-title{color:ButtonText}.app-window[data-active=true]{border-color:Highlight}button:focus-visible{outline-color:Highlight}.task.active{forced-color-adjust:auto;color:HighlightText;background:Highlight}}
+.browser-nav{margin-bottom:10px;border-bottom:1px solid var(--edge);padding-bottom:7px}
+.browser-nav button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.browser-status,.browser-review{padding:8px;background:var(--back);color:var(--back-ink);border:1px solid var(--edge);overflow-wrap:anywhere}
+.browser-review{border-color:var(--accent)}
+.browser-review p{overflow-wrap:anywhere}
