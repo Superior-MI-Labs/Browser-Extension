@@ -1,6 +1,10 @@
+import {trustedWorkspaceSender} from "./control-surface.js";
+import {createDebuggerInspection,DEBUG_INSPECTION_TYPES} from "./debugger-inspection.js";
+import {createBrowserWorkbench,WORKBENCH_TYPES,authorizedWorkbenchSender} from "./browser-workbench-service.js";
+import {createSiteSettingsService,SITE_SETTINGS_TYPES,authorizedSiteSettingsSender} from "./site-settings-service.js";
 import {createInstallationService} from "./installation-service.js";
 import {createAccountService} from "./account-service.js";
-import {createLocalService} from "./local-service.js";
+import {createLocalService,LOCAL_MESSAGE_TYPES} from "./local-service.js";
 import {inspectActivePage} from "./browser-tools.js";
 import {handleChat} from "./chat-service.js";
 import {handleShield} from "./shield-service.js";
@@ -10,11 +14,26 @@ import {handleUpdate} from "./update-service.js";
 import {apply,initialState} from "./core.js";
 const KEY="smi.state.v1";
 const localService=createLocalService(chrome);
+const siteSettings=createSiteSettingsService(chrome);
+const workbench=createBrowserWorkbench(chrome);
+const debugInspection=createDebuggerInspection(chrome);
 const accountService=createAccountService(chrome);
 const installationService=createInstallationService();
 let queue=Promise.resolve();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  const page=sender.url?.split(/[?#]/,1)[0],local=sender.id===chrome.runtime.id;
+ if(DEBUG_INSPECTION_TYPES.includes(message?.type)){
+  if(!authorizedWorkbenchSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  debugInspection.handle(message,sender.tab.id).then(reply,e=>reply({error:e.message}));return true;
+ }
+ if(WORKBENCH_TYPES.includes(message?.type)){
+  if(!authorizedWorkbenchSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  workbench.handle(message,sender.tab.windowId).then(reply,e=>reply({error:e.message}));return true;
+ }
+ if(SITE_SETTINGS_TYPES.includes(message?.type)){
+  if(!authorizedSiteSettingsSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+  siteSettings.handle(message).then(reply,e=>reply({error:e.message}));return true;
+ }
  if(COMPANION_SHIELD_TYPES.includes(message?.type)){
   companionShield(message,sender,chrome.runtime,handleShield).then(reply,()=>reply({error:"Shield unavailable"}));return true;
  }
@@ -26,13 +45,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   const gateway=page===chrome.runtime.getURL("gateway.html")&&sender.frameId===0;
   // Only the top-level gateway tab may mutate account state. A toolbar
   // popup can lack tab/frame metadata; permit only its read-only status.
-  const statusSurface=message.type==="account.status"&&[chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)&&
-   (sender.frameId===0||(sender.frameId===undefined&&sender.tab===undefined));
+  const statusSurface=message.type==="account.status"&&trustedWorkspaceSender(sender,chrome.runtime);
   if(!local||sender.tab?.incognito===true||!(gateway||statusSurface)){reply({error:"Unauthorized sender"});return false;}
   accountService.handle(message).then(reply,()=>reply({error:"Account service unavailable"}));return true;
  }
- if(!local||![chrome.runtime.getURL("index.html"),chrome.runtime.getURL("popup.html")].includes(page)){reply({error:"Unauthorized sender"});return false;}
- if(["local.status","local.diagnostic","local.echo","local.projects.list","local.projects.read"].includes(message?.type)){localService.handle(message).then(reply,e=>reply({error:e.message}));return true;}
+ if(!trustedWorkspaceSender(sender,chrome.runtime)){reply({error:"Unauthorized sender"});return false;}
+ if(LOCAL_MESSAGE_TYPES.includes(message?.type)){
+  localService.handle(message).then(reply,e=>reply({error:e.message}));return true;
+ }
  if(message?.type==="browser.inspect"){
   if(sender.url?.split(/[?#]/,1)[0]!==chrome.runtime.getURL("popup.html")){reply({error:"Open the toolbar on the page to inspect it."});return false;}
   inspectActivePage(chrome,message.mode).then(page=>reply({page}),e=>reply({error:e.message}));return true;

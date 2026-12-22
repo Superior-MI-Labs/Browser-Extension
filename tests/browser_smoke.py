@@ -382,6 +382,14 @@ def run():
     release=json.loads((DIST/"release.json").read_text())
     archive=DIST/release["package"]
     assert hashlib.sha256(archive.read_bytes()).hexdigest()==release["sha256"]
+    companion_bytes=(DIST/"sdk/local-bridge-linux.zip").read_bytes()
+    with zipfile.ZipFile(archive) as packaged:
+        assert packaged.read("extension/downloads/local-bridge-linux.zip")==companion_bytes
+    with zipfile.ZipFile(DIST/"sdk/local-bridge-linux.zip") as companion:
+        assert set(companion.namelist())=={"local-bridge-linux/host.py","local-bridge-linux/install.py","local-bridge-linux/README.md"}
+        for name in ("host.py","install.py"):
+            assert companion.read("local-bridge-linux/"+name)==(ROOT/"native"/name).read_bytes()
+        assert companion.read("local-bridge-linux/README.md")== (ROOT/"docs/LOCAL-BRIDGE.md").read_bytes()
     with TemporaryDirectory() as work, sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1",0),FixtureHandler) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         work=Path(work)
@@ -423,10 +431,119 @@ def run():
                 expect(landing.locator(".landing-advanced")).not_to_have_attribute("open","")
                 assert landing.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
             landing.close()
+            # A download is an inert, matching package. It must not grant
+            # nativeMessaging or launch/register a host.
+            companion_preview=page();companion_preview.goto(SITE+"workspace/index.html#local")
+            expect(companion_preview.locator("#native-download")).to_be_visible()
+            assert companion_preview.locator("#native-download").evaluate("a=>a.href")==SITE+"sdk/local-bridge-linux.zip"
+            # Chromium downloads can bypass Playwright's mocked HTTP routes.
+            # Check the preview link and its fixture-served bytes without a
+            # download navigation to the real published Pages site.
+            assert companion_preview.locator("#native-download").get_attribute("download")=="local-bridge-linux.zip"
+            digest=companion_preview.locator("#native-download").evaluate("""async a=>{
+                const r=await fetch(a.href);if(!r.ok)throw Error("Missing fixture ZIP");
+                return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await r.arrayBuffer())),n=>n.toString(16).padStart(2,"0")).join("");
+            }""")
+            assert digest==hashlib.sha256(companion_bytes).hexdigest()
+            expect(companion_preview.locator("#native-enable")).to_be_disabled()
+            companion_preview.close()
+            local_download=page();local_download.goto("chrome-extension://"+bridge+"/index.html#local")
+            expect(local_download.locator("#native-download")).to_be_visible()
+            assert local_download.locator("#native-download").evaluate("a=>a.href")=="chrome-extension://"+bridge+"/downloads/local-bridge-linux.zip"
+            assert not local_download.evaluate("()=>chrome.permissions.contains({permissions:['nativeMessaging']})")
+            with local_download.expect_download() as download_info:
+                local_download.locator("#native-download").click()
+            download=download_info.value
+            assert download.suggested_filename=="local-bridge-linux.zip"
+            assert Path(download.path()).read_bytes()==companion_bytes
+            assert not local_download.evaluate("()=>chrome.permissions.contains({permissions:['nativeMessaging']})")
+            expect(local_download.locator("#native-diagnostic")).to_be_disabled()
+            local_download.close()
+            print("Website fixture download target and actual installed companion download byte-identical; no native permission grant PASS",flush=True)
+            permissions_preview=page();permissions_preview.goto(SITE+"workspace/site-permissions.html")
+            expect(permissions_preview.locator("#access-status")).to_contain_text("Website mode")
+            expect(permissions_preview.locator("#grant")).to_be_disabled()
+            assert permissions_preview.locator(".permission-card").count()==33
+            permissions_preview.locator("#check-context").click()
+            expect(permissions_preview.locator("#context-status")).to_contain_text("Current page context only")
+            permissions_preview.locator("#check-storage").click()
+            expect(permissions_preview.locator("#storage-status")).not_to_have_text("Not checked. Other origins’ site data is not accessible here.")
+            permissions_preview.close()
+            print("Website-only permission catalog and current-context observation PASS",flush=True)
+            # Web-device UI uses synthetic APIs only: no real user camera,
+            # microphone, clipboard, files, coordinates or hardware.
+            devices=page()
+            devices.add_init_script("""(() => {
+                if(location.protocol!=='https:')return;
+                window.showOpenFilePicker=async()=>[{getFile:async()=>new File(['Synthetic notes'],'fixture.txt',{type:'text/plain'})}];
+                Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=>'Synthetic clipboard',writeText:async value=>window.__fixtureClipboard=value}});
+                Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async constraints=>{
+                    window.__fixtureConstraints=constraints;
+                    const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
+                    const stream=canvas.captureStream(1);window.__fixtureStream=stream;return stream;
+                }});
+                window.__smiWebFixture=true;
+            })();""")
+            devices.goto(SITE+"workspace/web-capabilities.html");devices.bring_to_front()
+            assert devices.evaluate("()=>window.__smiWebFixture===true")
+            assert devices.locator(".permission-card").count()==15
+            file_card=devices.locator(".permission-card").filter(has=devices.get_by_role("heading",name="Open text file",exact=True))
+            file_card.get_by_role("button",name="Run",exact=True).evaluate("el=>el.click()")
+            expect(devices.locator("#result")).to_have_text("")
+            file_card.get_by_role("button",name="Run",exact=True).click()
+            expect(devices.locator("#result")).to_contain_text("Synthetic notes")
+            expect(devices.locator("#result")).to_contain_text("fixture.txt")
+            devices.locator("#clear").click()
+            expect(devices.locator("#result")).to_have_text("")
+            devices.locator("#text").fill("Synthetic write")
+            clipboard_card=devices.locator(".permission-card").filter(has=devices.get_by_role("heading",name="Write clipboard",exact=True))
+            clipboard_card.get_by_role("button",name="Run",exact=True).click()
+            expect(devices.locator("#operation-status")).to_have_text("Local operation completed.")
+            assert devices.evaluate("()=>window.__fixtureClipboard")=="Synthetic write"
+            devices.locator("#camera").click()
+            expect(devices.locator("#media-status")).to_have_text("Camera preview active.")
+            expect(devices.locator("#camera-preview")).to_be_visible()
+            assert devices.evaluate("()=>window.__fixtureConstraints")=={"video":True,"audio":False}
+            devices.locator("#stop-media").click()
+            expect(devices.locator("#media-status")).to_have_text("Preview stopped.")
+            assert devices.evaluate("()=>window.__fixtureStream.getTracks().every(t=>t.readyState==='ended')")
+            devices.close()
+            print("Website-only device workbench, trusted click, synthetic file/clipboard and media stop PASS (synthetic device APIs)",flush=True)
+            settings=page();settings.goto("chrome-extension://"+bridge+"/site-permissions.html")
+            expect(settings.locator("#access-status")).to_contain_text("not granted")
+            expect(settings.locator("#inspect")).to_be_disabled()
+            denied=settings.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.inspect',origin:'https://example.com'})")
+            assert "Grant" in denied.get("error",""),denied
+            settings.close()
+            print("Ungranted site settings rejected PASS",flush=True)
+            workbench_preview=page();workbench_preview.goto(SITE+"workspace/browser-workbench.html")
+            expect(workbench_preview.locator("#status")).to_contain_text("Website mode")
+            expect(workbench_preview.locator("#refresh")).to_be_disabled()
+            workbench_preview.close()
+            workbench=page();workbench.goto("chrome-extension://"+bridge+"/browser-workbench.html")
+            expect(workbench.locator("#status")).to_contain_text("not granted")
+            expect(workbench.locator("#debug-status")).to_have_text("Debugger not enabled in this build.")
+            denied=workbench.evaluate("()=>chrome.runtime.sendMessage({type:'workbench.list'})")
+            assert "Grant" in denied.get("error",""),denied
+            workbench.close()
+            print("Website-only and ungranted browser workbench, default debugger disabled PASS",flush=True)
             print("Release landing page: accurate preview, narrow and wide layout, developer disclosure PASS",flush=True)
             toolbar=page();toolbar.goto("chrome-extension://"+bridge+"/popup.html")
             try:expect(toolbar.locator("#mode")).to_have_text("v"+release["version"])
             except AssertionError as error:raise AssertionError(f"Toolbar startup failed; page errors: {errors}") from error
+            # Actual installed controls: a same-extension subframe must not
+            # access the worker's local registry or workspace authority.
+            assert toolbar.evaluate("async()=>!(await chrome.runtime.sendMessage({type:'lab.status'})).error")
+            toolbar.evaluate("""()=>{const f=document.createElement('iframe');f.name='dci-denied-frame';f.src=chrome.runtime.getURL('popup.html');f.hidden=true;document.body.append(f)}""")
+            toolbar.wait_for_function("()=>document.querySelector('iframe[name=dci-denied-frame]')?.contentDocument?.readyState==='complete'")
+            nested=toolbar.frame(name="dci-denied-frame")
+            assert nested is not None
+            for command in ["state","lab.status","local.status","shield.status","chat.status","updates.status"]:
+                reply=nested.evaluate("type=>chrome.runtime.sendMessage({type})",command)
+                assert reply.get("error")=="Unauthorized sender",(command,reply)
+            toolbar.evaluate("()=>document.querySelector('iframe[name=dci-denied-frame]').remove()")
+            assert toolbar.evaluate("async()=>!(await chrome.runtime.sendMessage({type:'state'})).error")
+            print("Installed DCI control boundary: same-extension subframe rejection and top-level readiness PASS",flush=True)
             qualify_scroll(toolbar)
             expect(toolbar.locator("#chat-setup")).to_be_hidden()
             qualify_chat_setup(ctx,page,bridge)
@@ -897,6 +1014,11 @@ def qualify_chat():
         manifest["host_permissions"]=[origin]
         manifest["optional_permissions"].remove("nativeMessaging")
         manifest["permissions"].append("nativeMessaging")
+        # Test-only site settings grant; real users request optional permission.
+        manifest["optional_permissions"].remove("contentSettings")
+        manifest["permissions"].append("contentSettings")
+        manifest["optional_permissions"].remove("tabs")
+        manifest["permissions"].append("tabs")
         path.write_text(json.dumps(manifest))
         adapter=tmp/"adapter";extract(DIST/"sdk/example-adapter-a.zip",adapter)
         paths=",".join((str(ext),str(adapter)))
@@ -913,6 +1035,72 @@ def qualify_chat():
             eid=workers["worker.js"];aid=workers["adapter-a-worker.js"]
             pg=ctx.new_page();errors=[];pg.on("pageerror",lambda e: errors.append(str(e)))
             pg.goto("chrome-extension://"+eid+"/index.html")
+            wrong_surface=pg.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.status'})")
+            assert wrong_surface.get("error")=="Unauthorized sender",wrong_surface
+            settings=ctx.new_page();settings.on("pageerror",lambda e:errors.append(str(e)));settings.goto("chrome-extension://"+eid+"/site-permissions.html")
+            expect(settings.locator("#access-status")).to_contain_text("permission granted")
+            settings.locator("#origin").fill("http://127.0.0.1:11434")
+            settings.locator("#inspect").click()
+            images=settings.locator(".permission-card").filter(has=settings.get_by_role("heading",name="Images",exact=True))
+            expect(images.locator(".permission-state")).to_have_text("Selected site: allow")
+            images.get_by_role("button",name="Block",exact=True).evaluate("el=>el.click()")
+            expect(settings.locator("#review")).to_be_hidden()
+            images.get_by_role("button",name="Block",exact=True).click()
+            expect(settings.locator("#review")).to_be_visible()
+            expect(settings.locator("#review-text")).to_contain_text("http://127.0.0.1:11434")
+            settings.locator("#confirm").click()
+            expect(images.locator(".permission-state")).to_have_text("Selected site: block")
+            assert settings.evaluate("async()=> (await chrome.contentSettings.images.get({primaryUrl:'http://127.0.0.1:11435/'})).setting")=="allow"
+            denied=settings.evaluate("()=>chrome.runtime.sendMessage({type:'siteSettings.change',origin:'http://127.0.0.1:11434',id:'camera',setting:'allow'})")
+            assert "not supported" in denied.get("error",""),denied
+            images.get_by_role("button",name="Clear our rules for this setting").click()
+            expect(settings.locator("#review-text")).to_contain_text("Clear ALL rules")
+            settings.locator("#confirm").click()
+            expect(images.locator(".permission-state")).to_have_text("Selected site: allow")
+            settings.close()
+            print("Actual Chromium site settings read, reviewed per-port rule, sensitive allow denial, clear and wrong-surface rejection PASS (test-only permission grant)",flush=True)
+            # Ordinary tab controls against a synthetic local test page.
+            workbench=ctx.new_page();workbench.on("pageerror",lambda e:errors.append(str(e)));workbench.goto("chrome-extension://"+eid+"/browser-workbench.html")
+            expect(workbench.locator("#status")).to_contain_text("Access granted")
+            workbench.locator("#url").fill("http://127.0.0.1:11434/inspection?private=dci")
+            with ctx.expect_page() as opening:workbench.locator("#new-tab").click()
+            fixture_tab=opening.value
+            fixture_tab.wait_for_load_state("domcontentloaded")
+            workbench.locator("#refresh").click()
+            expect(workbench.locator("#tab")).to_contain_text("Inspection fixture")
+            tab_id=workbench.evaluate("async()=> (await chrome.tabs.query({})).find(t=>t.url&&t.url.includes('private=dci')).id")
+            workbench.locator("#tab").select_option(str(tab_id))
+            assert "private=dci" not in workbench.locator("#tab").inner_text()
+            workbench.get_by_role("button",name="Pin",exact=True).click()
+            expect(workbench.locator("#review")).to_be_visible()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Pinned")
+            assert workbench.evaluate("async id=>(await chrome.tabs.get(id)).pinned",tab_id)
+            workbench.get_by_role("button",name="Mute",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Muted")
+            assert workbench.evaluate("async id=>(await chrome.tabs.get(id)).mutedInfo.muted",tab_id)
+            workbench.locator("#zoom").fill("120")
+            workbench.locator("#set-zoom").click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#status")).to_contain_text("accepted")
+            assert abs(workbench.evaluate("id=>chrome.tabs.getZoom(id)",tab_id)-1.2)<0.01
+            # A pinned tab cannot join a group; review an unpin first.
+            workbench.get_by_role("button",name="Unpin",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Unpinned")
+            workbench.get_by_role("button",name="New group",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).to_contain_text("Group")
+            workbench.get_by_role("button",name="Ungroup",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab-detail")).not_to_contain_text("Group")
+            workbench.get_by_role("button",name="Close tab",exact=True).click()
+            workbench.locator("#confirm").click()
+            expect(workbench.locator("#tab")).not_to_contain_text("Inspection fixture")
+            assert fixture_tab.is_closed()
+            workbench.close()
+            print("Actual Chromium locally reviewed tab creation, listing redaction, pin/mute/zoom/group/close PASS (test-only permission grant)",flush=True)
             # Actual native host registered in the isolated Chromium user-data dir.
             extract(DIST/"sdk/local-bridge-linux.zip",tmp)
             native=tmp/"local-bridge-linux"/"host.py";native.chmod(0o700)
@@ -949,6 +1137,38 @@ def qualify_chat():
             expect(pg.locator("#native-file-text")).to_have_value("Granted local notes")
             denied=pg.evaluate("()=>chrome.runtime.sendMessage({type:'local.projects.read',project:'fixture',file:'private.txt'})")
             assert "error" in denied,denied
+            # New candidate controls need a fresh successful capability test.
+            expect(pg.locator("#native-search")).to_be_disabled()
+            pg.locator("#native-diagnostic").click()
+            expect(pg.locator("#native-result")).to_contain_text("projects.entries")
+            pg.locator("#native-system").click()
+            expect(pg.locator("#native-result")).to_contain_text("logicalCpus")
+            summary=json.loads(pg.locator("#native-result").inner_text())
+            assert set(summary)=={"os","architecture","logicalCpus"},summary
+            pg.locator("#native-inspect").click()
+            expect(pg.locator("#native-file-status")).to_have_text("Local file metadata.")
+            metadata=json.loads(pg.locator("#native-file-text").input_value())
+            assert metadata=={"project":"fixture","file":"notes.txt","bytes":19,"lines":1},metadata
+            pg.locator("#native-query").fill("Granted")
+            pg.locator("#native-search").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Local matches")
+            search=json.loads(pg.locator("#native-file-text").input_value())
+            assert search=={"project":"fixture","matches":[{"file":"notes.txt","lines":[1],"truncated":False}],"unavailable":[]},search
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Native host unavailable")
+            grant=json.loads(scope.read_text());grant["fixture"]["listDirectory"]=True
+            scope.write_text(json.dumps(grant))
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("Directory listing")
+            listing=json.loads(pg.locator("#native-file-text").input_value())
+            assert listing=={"project":"fixture","directory":"","entries":[{"name":"notes.txt","kind":"file"},{"name":"private.txt","kind":"file"}],"truncated":False},listing
+            denied=pg.evaluate("()=>chrome.runtime.sendMessage({type:'local.projects.read',project:'fixture',file:'private.txt'})")
+            assert "error" in denied,denied
+            pg.locator("#native-directory").fill("../")
+            pg.locator("#native-entries").click()
+            expect(pg.locator("#native-file-status")).to_contain_text("invalid input")
+            assert pg.locator("#native-file-text").input_value()==""
+            print("Actual Chromium native file inspection, search, separate directory grant and system summary PASS",flush=True)
             scope.unlink()
             pg.locator("#native-read").click()
             expect(pg.locator("#native-file-status")).to_contain_text("Native host unavailable")
@@ -1264,9 +1484,47 @@ def qualify_main_identity():
             print("Main extension worker account session, cross-surface sign-out, cancellation and callback PASS (synthetic provider; no live login)",flush=True)
         finally:ctx.close()
 
+def qualify_debugger_candidate():
+    subprocess.run(["python3",str(ROOT/"scripts/build_debugger_candidate.py")],check=True)
+    archive=ROOT/"dist-debugger"/"superior-mi-debugger-development.zip"
+    with TemporaryDirectory() as temp,sync_playwright() as pw,ThreadingHTTPServer(("127.0.0.1",0),FixtureHandler) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        root=Path(temp);extract(archive,root)
+        ext=root/"extension";path=ext/"manifest.json";manifest=json.loads(path.read_text())
+        assert "debugger" in manifest["permissions"] and "debugger" not in manifest["optional_permissions"]
+        # Test-only tabs grant; debugger is a deliberate required permission
+        # of the separate candidate build, not the normal package.
+        manifest["optional_permissions"].remove("tabs");manifest["permissions"].append("tabs");path.write_text(json.dumps(manifest))
+        ctx=pw.chromium.launch_persistent_context(str(root/"profile"),channel="chromium",headless=True,args=["--disable-extensions-except="+str(ext),"--load-extension="+str(ext),"--no-proxy-server"])
+        try:
+            ctx.set_default_timeout(12000)
+            worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+            eid=worker.url.split("/")[2]
+            fixture=ctx.new_page();fixture.goto("http://127.0.0.1:"+str(server.server_port)+"/")
+            workbench=ctx.new_page();workbench.goto("chrome-extension://"+eid+"/browser-workbench.html")
+            expect(workbench.locator("#debug-status")).to_contain_text("Debugger permission available")
+            workbench.locator("#refresh").click()
+            expect(workbench.locator("#tab")).to_contain_text("Shield fixture")
+            tab_id=workbench.evaluate("async()=> (await chrome.tabs.query({})).find(t=>t.title==='Shield fixture').id")
+            workbench.locator("#tab").select_option(str(tab_id))
+            workbench.on("dialog",lambda d:d.accept())
+            workbench.locator("#debug-run").click()
+            expect(workbench.locator("#debug-result")).to_contain_text("dimensions",timeout=12000)
+            result=json.loads(workbench.locator("#debug-result").inner_text())
+            assert set(result)=={"origin","dimensions","metrics"},result
+            assert result["dimensions"].get("viewportWidth",0)>0,result
+            assert set(result["metrics"])<={"Documents","Frames","Nodes","LayoutCount","RecalcStyleCount","TaskDuration","JSHeapUsedSize","JSHeapTotalSize"}
+            # The worker must have detached; a CDP command from the extension
+            # without an attached session is rejected (no generic UI route).
+            detached=workbench.evaluate("async id=>{try{await chrome.debugger.sendCommand({tabId:id},'Page.getLayoutMetrics');return false;}catch{return true;}}",tab_id)
+            assert detached
+            print("Actual Chromium debugger candidate: bounded layout/performance diagnostics and detach PASS (synthetic fixture)",flush=True)
+        finally:ctx.close()
+
 if __name__=="__main__":
     run()
     qualify_chat()
     qualify_identity_api()
     qualify_main_identity()
+    qualify_debugger_candidate()
 

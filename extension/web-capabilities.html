@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Superior MI · Web capabilities</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="site-permissions.css"></head>
+<body><header><div class="brand"><span class="mark">MI</span><div><strong>Superior MI</strong><small>Web capabilities</small></div></div><a href="site-permissions.html">Permission catalog</a></header>
+<main class="permission-console"><h1>Web device workbench</h1><p>These operations run in this page’s own browser context, with native browser permission prompts or device pickers. Nothing is routed to another device or an AI.</p>
+<section class="panel"><h2>Camera and microphone</h2><p>One visible 20-second preview at a time. No recording, playback of microphone audio or transfer. Stop at any time.</p><div class="permission-controls"><button id="camera" disabled>Preview camera</button><button id="microphone" disabled>Test microphone</button><button id="stop-media" disabled>Stop preview</button></div><p id="media-status" role="status">Not started.</p><video id="camera-preview" autoplay muted playsinline hidden style="max-width:100%;max-height:320px"></video></section>
+<section class="panel"><h2>Text input</h2><label for="text">Text for clipboard or saving a file</label><textarea id="text" rows="5" maxlength="65536" placeholder="Enter non-sensitive text"></textarea><button id="clear-text">Clear text</button></section>
+<section class="panel"><h2>Web operations</h2><p>Choose an available operation; unsupported features are shown without inventing support.</p><div id="operations"></div></section>
+<section class="panel"><h2>Local result</h2><p id="operation-status" role="status">No operation started.</p><button id="clear">Clear result</button><pre id="result" aria-live="polite"></pre></section>
+</main><script type="module" src="web-capability-ui.js"></script></body></html>

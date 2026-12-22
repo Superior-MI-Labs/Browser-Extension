@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superior MI · Site permissions</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="site-permissions.css"></head>
+<body><header><div class="brand"><span class="mark">MI</span><div><strong>Superior MI</strong><small>Browser tools</small></div></div><a href="index.html#browser">Workspace</a></header>
+<main class="permission-console">
+ <h1>Site permissions</h1><p><a href="web-capabilities.html">Open the web device workbench</a> for browser-mediated device and file operations.</p><p>Review browser permission capabilities. With the extension installed, inspect effective settings for one web origin and confirm each supported change locally.</p>
+ <section class="panel"><h2>Browser settings access</h2><p>Optional browser permission. No browsing history, site content or device data is read.</p>
+ <div class="permission-controls"><button id="grant" type="button" disabled>Grant access</button><button id="revoke" type="button" disabled>Clear rules &amp; revoke access</button></div>
+ <p id="access-status" role="status">Checking…</p>
+ <form id="inspect-form"><label for="origin">Site origin (scheme, host and optional port)</label><input id="origin" type="url" placeholder="https://example.com" required maxlength="300"><button id="inspect" disabled>Inspect settings</button></form>
+ <p id="site-status" role="status">Choose a site origin. Inspection does not visit the site.</p>
+ </section>
+ <section class="panel"><h2>Permission catalog</h2><label for="filter">Filter settings</label><input id="filter" placeholder="Search permissions" type="search" maxlength="100"><button id="check-context" type="button">Check this page's web permission states</button><p id="context-status" role="status">Not checked. These states are not the selected website's permissions.</p><button id="check-storage" type="button">Estimate this page’s storage usage</button><p id="storage-status" role="status">Not checked. Other origins’ site data is not accessible here.</p><div id="catalog"></div></section>
+ <dialog id="review" aria-labelledby="review-title"><h2 id="review-title">Review setting change</h2><p id="review-text"></p><div class="permission-controls"><button id="cancel" type="button">Cancel</button><button id="confirm" type="button">Confirm</button></div></dialog>
+</main><script type="module" src="site-permissions-ui.js"></script></body></html>

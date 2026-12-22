@@ -57,3 +57,43 @@ Local workspace launch sets reference fixed catalog IDs only, are modified by th
 ### Unreleased Hub companion Shield candidate (milestone 5)
 
 The isolated anonymous Hub frame is still an untrusted web document. Only the installed, bundled wrapper can connect Shield for a frame lifetime; the frame can request a minimal status projection or an enable/disable review, not perform the change itself. A trusted local review and confirmation are required for each change. No list data, credentials, browser contents, arbitrary operations or extra permission; exact sender, origin/frame, bounded IDs and rate/expiry/replay/revoke checks. Existing worker service and standalone controls remain authoritative. The manifest default popup and distribution policy are unchanged. See [Hub companion](docs/HUB-COMPANION.md#milestone-5--local-shield-candidate) for exact scope.
+
+## Browser DCI development candidate
+
+The optional contentSettings and tabs permissions are disabled until the user
+requests them from dedicated local extension pages. Worker requests are typed
+and limited to the exact top-level regular extension surface; no external,
+AI, iframe or Hub route exists. Site settings are exact scheme/hostname/port
+rules with browser readback, explicit local review, restricted sensitive
+permission changes and an extension-owned clear action. Tab/window operations
+are fixed, locally reviewed and reject internal, private and stale targets.
+Website preview is inert regarding other origins and extension privileges.
+The separate opt-in debugger development package declares the required
+debugger permission; the normal package does not. Numeric-only diagnostics
+use one bounded attachment with navigation, revocation, cancellation and
+detach cleanup. Unconfirmed detach is a fault. No generic CDP execution.
+See [Browser DCI candidate](docs/BROWSER-DCI.md); do not publish from unit
+test evidence alone.
+
+The website/extension-page web device workbench uses only browser-mediated web
+APIs from a trusted visible click. No manifest or worker privileges are added.
+Media previews expire and stop on cancellation/hide; no capture recording or
+network transfer is implemented. Device choosers do not open handles or issue
+hardware commands. File and clipboard reads/writes are bounded, explicit and
+local; no browsing or user data is stored or routed. Synthetic device fixtures
+do not establish actual hardware/permission acceptance.
+
+The combined DCI candidate integrates the separately qualified native project explorer. Native directory-name listing requires a distinct local CLI grant, remains bounded, rejects hidden entries/symlinks and does not permit reading any additional file. Exact-file grants, system metadata, and one-shot messaging remain local; no shell or remote access.
+
+
+### DCI local authority consistency
+
+The existing installed workspace/toolbar sender check now applies to all of
+their worker messages, including state, relay, Shield, chat, updates and the
+optional native service. The common predicate requires the installed
+extension's own expected document, a top-level frame (or a standalone extension
+document with no tab/frame metadata), and no incognito tab. The account-status
+workspace exception reuses that predicate; dedicated worker surfaces retain
+their narrower existing checks. No new permissions, routing capabilities or
+external authority. This is a worker-message boundary, not a sandbox for
+arbitrary code running inside an installed extension.
