@@ -9,8 +9,15 @@ shutil.copytree(root/'website',dist)
 preview=dist/'workspace'
 preview.mkdir()
 for name in ('index.html','style.css','ui.js','core.js','layout.js','updates.js','shield.js','chat.js','handoff.js','commands.js','atlas-view.js','account-status.js','composer-preferences.js','spirits.js','assistant-inputs.js','site-permissions.html','site-permissions.css','site-permissions-ui.js','site-permission-catalog.js','site-settings-contract.js','browser-workbench.html','browser-workbench-ui.js','browser-workbench-contract.js','web-capabilities.html','web-capability-ui.js','web-capability-provider.js'): shutil.copy2(ext/name,preview/name)
+# One manually installed companion artifact, byte-identical on both surfaces.
+# The nested ZIP is a static user-download resource; never executed by the extension.
+companion=dist/'sdk'/'local-bridge-linux.zip'
+with zipfile.ZipFile(companion,'w',zipfile.ZIP_DEFLATED) as z:
+    for name in ('host.py','install.py'): z.write(root/'native'/name,'local-bridge-linux/'+name)
+    z.write(root/'docs'/'LOCAL-BRIDGE.md','local-bridge-linux/README.md')
 archive=dist/'superior-mi-extension.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+    z.write(companion,'extension/downloads/local-bridge-linux.zip')
     z.write(root/'website'/'sdk'/'client.js','extension/sdk/client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','extension/sdk/companion-session.js')
     z.write(root/'website'/'sdk'/'oauth-preflight.js','extension/sdk/oauth-preflight.js')
@@ -36,9 +43,6 @@ with zipfile.ZipFile(dist/'sdk'/'gateway-companion.zip','w',zipfile.ZIP_DEFLATED
     z.write(root/'website'/'sdk'/'client.js','client.js')
     z.write(root/'website'/'sdk'/'companion-session.js','companion-session.js')
     z.write(ext/'style.css','style.css')
-with zipfile.ZipFile(dist/'sdk'/'local-bridge-linux.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for name in ('host.py','install.py'): z.write(root/'native'/name,'local-bridge-linux/'+name)
-    z.write(root/'docs'/'LOCAL-BRIDGE.md','local-bridge-linux/README.md')
 version=json.loads((ext/'manifest.json').read_text())['version']
 (dist/'release.json').write_text(json.dumps({'schema':1,'version':version,'package':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()},indent=2)+'\n')
 (dist/'.nojekyll').touch()

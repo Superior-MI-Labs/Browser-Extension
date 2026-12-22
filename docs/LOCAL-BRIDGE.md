@@ -3,7 +3,7 @@
 Status: optional native messaging host. The published pilot supports diagnostics, bounded echo and explicitly granted small text files. This development candidate adds local metadata inspection, literal search, separately granted directory listing and a minimal system summary. No unrestricted filesystem access, shell, remote automation, network or external AI routing. The host is launched per request by Chromium. No background daemon. Requires native Linux Chromium/Chrome/Vivaldi and /usr/bin/python3. Vivaldi Snap and Flatpak do not support native messaging (see Vivaldi help). Browser installation and native permission dialog need manual verification outside CI.
 
 1. Update Superior MI and open Local Bridge. Copy its actual extension ID. Do not copy IDs from documentation or another installation.
-2. Download the Linux companion ZIP from the SDK page, inspect/extract into a stable directory under your home directory (not a temporary download). Keep the host file there.
+2. Use **Download Linux companion** in the Local Bridge view. The installed development build contains an exact matching companion ZIP (also available on its matching SDK page); it is a download only, not an automatic installer. Inspect/extract it into a stable directory under your home directory (not a temporary download). Follow the included README and keep the host file there. Older installed versions may link to the published SDK instead.
 3. Identify the browser user-data directory. In Vivaldi, open vivaldi://about, find Profile Path, and use the parent of the profile folder (for example ~/.config/vivaldi, not ~/.config/vivaldi/Default). For Chrome use chrome://version and the same rule. Custom profile paths vary.
 4. In the extracted companion directory run:
 

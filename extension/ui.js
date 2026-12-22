@@ -13,6 +13,8 @@ import {MODULES,apply,initialState,compareVersions,validateRelease,RELEASE_URL,S
 document.body.insertAdjacentHTML("afterbegin",layout);
 const $=id=>document.getElementById(id);
 const installed=location.protocol==="chrome-extension:"&&!!globalThis.chrome?.runtime?.id;
+// The installed build includes the exact companion ZIP; preview uses its own build SDK.
+if(installed)$("native-download").href=chrome.runtime.getURL("downloads/local-bridge-linux.zip");
 let shield=null,shieldSeq=0,chat=null,chatSeq=0,handoff=null,handoffRoute=null,accountProjection=null;
 let state=initialState(),selected="bridge",currentView="home",lab=null,labSeq=0,labCheckedAt=null;
 const version=installed?chrome.runtime.getManifest().version:null;

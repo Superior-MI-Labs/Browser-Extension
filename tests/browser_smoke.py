@@ -382,6 +382,14 @@ def run():
     release=json.loads((DIST/"release.json").read_text())
     archive=DIST/release["package"]
     assert hashlib.sha256(archive.read_bytes()).hexdigest()==release["sha256"]
+    companion_bytes=(DIST/"sdk/local-bridge-linux.zip").read_bytes()
+    with zipfile.ZipFile(archive) as packaged:
+        assert packaged.read("extension/downloads/local-bridge-linux.zip")==companion_bytes
+    with zipfile.ZipFile(DIST/"sdk/local-bridge-linux.zip") as companion:
+        assert set(companion.namelist())=={"local-bridge-linux/host.py","local-bridge-linux/install.py","local-bridge-linux/README.md"}
+        for name in ("host.py","install.py"):
+            assert companion.read("local-bridge-linux/"+name)==(ROOT/"native"/name).read_bytes()
+        assert companion.read("local-bridge-linux/README.md")== (ROOT/"docs/LOCAL-BRIDGE.md").read_bytes()
     with TemporaryDirectory() as work, sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1",0),FixtureHandler) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         work=Path(work)
@@ -423,6 +431,31 @@ def run():
                 expect(landing.locator(".landing-advanced")).not_to_have_attribute("open","")
                 assert landing.evaluate("()=>document.scrollingElement.scrollWidth<=innerWidth+2")
             landing.close()
+            # A download is an inert, matching package. It must not grant
+            # nativeMessaging or launch/register a host.
+            companion_preview=page();companion_preview.goto(SITE+"workspace/index.html#local")
+            expect(companion_preview.locator("#native-download")).to_be_visible()
+            assert companion_preview.locator("#native-download").evaluate("a=>a.href")==SITE+"sdk/local-bridge-linux.zip"
+            with companion_preview.expect_download() as download_info:
+                companion_preview.locator("#native-download").click()
+            download=download_info.value
+            assert download.suggested_filename=="local-bridge-linux.zip"
+            assert Path(download.path()).read_bytes()==companion_bytes
+            expect(companion_preview.locator("#native-enable")).to_be_disabled()
+            companion_preview.close()
+            local_download=page();local_download.goto("chrome-extension://"+bridge+"/index.html#local")
+            expect(local_download.locator("#native-download")).to_be_visible()
+            assert local_download.locator("#native-download").evaluate("a=>a.href")=="chrome-extension://"+bridge+"/downloads/local-bridge-linux.zip"
+            assert not local_download.evaluate("()=>chrome.permissions.contains({permissions:['nativeMessaging']})")
+            with local_download.expect_download() as download_info:
+                local_download.locator("#native-download").click()
+            download=download_info.value
+            assert download.suggested_filename=="local-bridge-linux.zip"
+            assert Path(download.path()).read_bytes()==companion_bytes
+            assert not local_download.evaluate("()=>chrome.permissions.contains({permissions:['nativeMessaging']})")
+            expect(local_download.locator("#native-diagnostic")).to_be_disabled()
+            local_download.close()
+            print("Actual website and installed companion downloads byte-identical; no native permission grant PASS",flush=True)
             permissions_preview=page();permissions_preview.goto(SITE+"workspace/site-permissions.html")
             expect(permissions_preview.locator("#access-status")).to_contain_text("Website mode")
             expect(permissions_preview.locator("#grant")).to_be_disabled()
