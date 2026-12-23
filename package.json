@@ -1,10 +1,1 @@
-{
-  "name": "superior-mi-browser-extension",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test tests/*.test.mjs",
-    "build": "python3 scripts/build.py",
-    "build:debugger": "npm run build && python3 scripts/build_debugger_candidate.py"
-  }
-}
+{"name":"superior-mi-desktop-engine","version":"0.5.0","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.mjs","build":"python3 scripts/build.py"}}

@@ -1,0 +1,83 @@
+import {el,button} from './dom.js';
+import {icon} from './icons.js';
+import {applyTheme} from './theme.js';
+import {createWindowView} from './window-view.js';
+export function mountDesktop(mount,registry,store,surface){
+  const root=el('div',{id:'desktop-app','data-frame':'bevel'});
+  const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
+  const header=el('header',{class:'brandbar'},brand,el('div',{class:'grow'}));
+  const area=el('main',{class:'area','aria-label':'Desktop workspace','data-wall':'harbor'});
+  const wall=el('div',{class:'wall','aria-hidden':'true'}),shortcuts=el('nav',{class:'desktop-icons','aria-label':'Desktop shortcuts'}),layer=el('div',{class:'window-layer'});
+  area.append(wall,shortcuts,layer);
+  const tasks=el('div',{class:'tasks','aria-label':'Running applications'});
+  const tray=el('div',{class:'tray'});
+  const start=button('Start menu',()=>setMenu(menu.hidden),{glyph:'apps',className:'start-btn',text:'Start'});
+  start.setAttribute('aria-expanded','false');start.setAttribute('aria-controls','launcher');
+  const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',text:'Local',title:'Local framework build'});
+  const tile=button('Tile open windows',()=>dispatch({type:'tile'}),{className:'tray-button',text:'▦'});
+  const show=button('Show desktop or restore windows',()=>dispatch({type:'show'}),{className:'tray-button',text:'▱'});
+  tray.append(tile,show,status,clock);
+  const footer=el('footer',{class:'taskbar'},start,tasks,tray);
+  const menu=el('section',{class:'launcher',id:'launcher',hidden:true,'aria-label':'Start menu'},el('header',{},icon('harbor'),el('span',{text:'Superior MI'})));
+  const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
+  const list=el('div',{class:'launcher-list'});
+  menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
+  root.append(header,area,footer,menu);mount.append(root);
+  header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
+  if(surface==='popup'){
+    const expand=el('a',{class:'chrome-action expand','aria-label':'Expand to full desktop',title:'Open the same workspace in a full browser tab',href:'desktop.html',target:'_blank',rel:'noopener'},'↗',el('span',{text:'Expand'}));
+    header.append(expand);
+  }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
+  const views=new Map();
+  let previousTaskKey='',timer;
+  function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
+  function dispatch(a){return store.dispatch(a,bounds());}
+  function open(id){dispatch({type:'open',id});setMenu(false);}
+  function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
+  shortcuts.append(...registry.list().map(a=>appButton(a,'shortcut')));
+  function renderMenu(){
+    const q=search.value.toLowerCase().trim();
+    const matches=registry.list().filter(a=>(a.title+' '+a.description).toLowerCase().includes(q));
+    list.replaceChildren(...(matches.length?matches.map(a=>appButton(a,'launcher-app')):[el('p',{text:'No matching applications.'})]));
+  }
+  function setMenu(open,restore=false){menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';renderMenu();search.focus();}else if(restore)start.focus();}
+  search.addEventListener('input',renderMenu);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=list.querySelector('button');if(b)b.click();}});
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true);}});
+  root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target))setMenu(false);});
+  function render(state,persistent=store.isPersistent()){
+    const {workspace:s,theme}=state;applyTheme(root,area,theme);
+    status.textContent=persistent?'Local':'Not saved';
+    for(const [id,v] of views)if(!s.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
+    const contextFor=app=>{
+      const c={},caps=new Set(app.capabilities);
+      if(caps.has('catalog'))c.apps=()=>registry.list().map(({id,title,description,icon})=>({id,title,description,icon}));
+      if(caps.has('launch'))c.open=open;
+      if(caps.has('arrange'))c.arrange=type=>{if(['tile','cascade','show','reset'].includes(type))dispatch({type});};
+      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>store.theme(patch),getTheme:()=>({...store.get().theme}),onChange:fn=>store.subscribe(fn)});
+      return Object.freeze(c);
+    };
+    s.windows.forEach((w,i)=>{
+      if(!views.has(w.id)){
+        const app=registry.get(w.id);
+        views.set(w.id,createWindowView({app,layer,dispatch,bounds,context:contextFor(app),stateFor:()=>store.get().workspace}));
+      }
+      views.get(w.id).render(w,s.active===w.id,i+1);
+    });
+    const key=JSON.stringify(s.windows.map(w=>[w.id,w.min,s.active===w.id]));
+    if(key!==previousTaskKey){
+      const focused=document.activeElement?.dataset.task;previousTaskKey=key;
+      tasks.replaceChildren(...s.windows.map(w=>{
+        const a=registry.get(w.id),label=(w.min?'Restore ':s.active===w.id?'Minimize ':'Activate ')+a.title;
+        const b=button(label,()=>dispatch({type:'task',id:w.id}),{glyph:a.icon,text:a.title,className:'task',title:a.title});
+        b.dataset.task=w.id;b.dataset.state=w.min?'minimized':s.active===w.id?'active':'open';return b;
+      }));
+      if(focused)[...tasks.children].find(b=>b.dataset.task===focused)?.focus({preventScroll:true});
+    }
+  }
+  const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});clock.dateTime=date.toISOString();};
+  tick();timer=setInterval(tick,15000);
+  const off=store.subscribe(render), observer=new ResizeObserver(()=>render(store.get()));
+  observer.observe(area);render(store.get());
+  return ()=>{clearInterval(timer);observer.disconnect();off();for(const v of views.values())v.dispose();store.dispose();root.remove();};
+}

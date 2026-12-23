@@ -1,0 +1,51 @@
+import {normalized,validRect,tiles,fromPixels,fitRect} from './geometry.js';
+export const MAX_WINDOWS=12;
+const defaultRect=(i)=>({x:.16+(i%5)*.035,y:.055+(i%5)*.05,w:.48,h:.57});
+export const emptyWorkspace=()=>({windows:[],active:null,hidden:[]});
+export function decodeWorkspace(raw,registry){
+  if(!raw||!Array.isArray(raw.windows))return null;
+  const seen=new Set(), windows=[];
+  for(const item of raw.windows.slice(0,MAX_WINDOWS)){
+    if(!item||!registry.has(item.id)||seen.has(item.id)||!validRect(item.rect))continue;
+    seen.add(item.id);windows.push({id:item.id,rect:normalized(item.rect),min:item.min===true,max:item.max===true});
+  }
+  const active=windows.find(w=>w.id===raw.active&&!w.min)?.id??[...windows].reverse().find(w=>!w.min)?.id??null;
+  const hidden=Array.isArray(raw.hidden)?[...new Set(raw.hidden)].filter(id=>windows.some(w=>w.id===id&&w.min)):[];
+  return {windows,active,hidden};
+}
+export function initialWorkspace(registry){
+  return decodeWorkspace({windows:[
+    {id:'workspace',rect:{x:.39,y:.035,w:.59,h:.48}},
+    {id:'apps',rect:{x:.39,y:.53,w:.59,h:.43}}
+  ],active:'workspace'},registry)??emptyWorkspace();
+}
+function top(s){s.active=[...s.windows].reverse().find(w=>!w.min)?.id??null;}
+function focus(s,id){const i=s.windows.findIndex(w=>w.id===id);if(i<0)return;const [w]=s.windows.splice(i,1);w.min=false;s.windows.push(w);s.active=id;s.hidden=[];}
+export function transition(previous,action,registry,bounds){
+  const s=decodeWorkspace(previous,registry)??emptyWorkspace();
+  const id=action.id, w=s.windows.find(v=>v.id===id);
+  switch(action.type){
+    case 'open':
+      if(!registry.has(id))break;
+      if(!w&&s.windows.length<MAX_WINDOWS)s.windows.push({id,rect:defaultRect(s.windows.length),min:false,max:false});
+      focus(s,id);break;
+    case 'focus':if(w)focus(s,id);break;
+    case 'task':if(w){if(!w.min&&s.active===id){w.min=true;s.hidden=[];top(s);}else focus(s,id);}break;
+    case 'minimize':if(w){w.min=true;s.hidden=[];top(s);}break;
+    case 'maximize':if(w){w.max=!w.max;focus(s,id);}break;
+    case 'close':if(w){s.windows=s.windows.filter(v=>v.id!==id);s.hidden=s.hidden.filter(v=>v!==id);top(s);}break;
+    case 'rect':if(w&&!w.max&&validRect(action.rect)){w.rect=normalized(action.rect);focus(s,id);}break;
+    case 'show':
+      if(s.hidden.length){s.windows.forEach(v=>{if(s.hidden.includes(v.id))v.min=false;});s.hidden=[];top(s);}
+      else{s.hidden=s.windows.filter(v=>!v.min).map(v=>v.id);s.windows.forEach(v=>v.min=true);s.active=null;}
+      break;
+    case 'tile':case 'cascade':{
+      const visible=s.windows.filter(v=>!v.min);
+      const rects=action.type==='tile'?tiles(bounds,visible.map(v=>registry.get(v.id).min),bounds.w>=480?94:6):null;
+      visible.forEach((v,i)=>{v.max=false;v.rect=rects?.[i]??fromPixels(fitRect({x:Math.min(94,bounds.w*.15)+(i%6)*22,y:12+(i%6)*22,w:Math.min(bounds.w*.62,480),h:Math.min(bounds.h*.67,340)},bounds,registry.get(v.id).min),bounds);});
+      break;
+    }
+    case 'reset':return initialWorkspace(registry);
+  }
+  return s;
+}

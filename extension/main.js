@@ -1,0 +1,11 @@
+import {createRegistry} from './engine/registry.js';
+import {createStore} from './engine/store.js';
+import {mountDesktop} from './engine/shell.js';
+import {workspace} from './apps/workspace.js';
+import {apps} from './apps/apps.js';
+import {appearance} from './apps/appearance.js';
+import {lab} from './apps/lab.js';
+const registry=createRegistry([workspace,apps,appearance,lab]);
+const store=createStore(localStorage,registry,window);
+const dispose=mountDesktop(document.getElementById('mount'),registry,store,document.documentElement.dataset.mode);
+window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();},{once:true});
