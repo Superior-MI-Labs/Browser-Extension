@@ -27,7 +27,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert p.evaluate("chrome.runtime.id")==extid
         assert p.evaluate("chrome.runtime.getManifest().action.default_popup")=="popup.html"
         manifest=p.evaluate("chrome.runtime.getManifest()")
-        assert not any(k in manifest for k in ("permissions","host_permissions","background","externally_connectable"))
+        assert manifest["permissions"]==["storage"]
+        assert manifest["background"]=={"service_worker":"background.js","type":"module"}
+        assert not any(k in manifest for k in ("host_permissions","optional_permissions","optional_host_permissions","externally_connectable","content_scripts","update_url"))
+        assert ctx.service_workers, "background worker not active"
         assert p.evaluate("document.body.scrollWidth===780 && document.body.scrollHeight===570")
         out=ROOT/"visual-evidence";out.mkdir(exist_ok=True)
         p.screenshot(path=str(out/"mini-desktop.png"),animations="disabled")
@@ -50,10 +53,13 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         lab.get_by_role("button",name="Restore size of Window Lab").click()
         expect(lab).to_have_attribute("data-maximized","false")
         move=lab.get_by_role("button",name="Move Window Lab")
-        before=lab.bounding_box();move.press("ArrowRight");after=lab.bounding_box()
-        assert after["x"]>before["x"]
+        before=lab.bounding_box();move.press("ArrowRight")
+        p.wait_for_function("x=>document.querySelector('[data-window=lab]').getBoundingClientRect().x>x",arg=before["x"])
+        assert lab.bounding_box()["x"]>before["x"]
         grip=lab.get_by_role("button",name="Resize Window Lab")
-        before=lab.bounding_box();grip.press("ArrowDown");assert lab.bounding_box()["height"]>before["height"]
+        before=lab.bounding_box();grip.press("ArrowDown")
+        p.wait_for_function("h=>document.querySelector('[data-window=lab]').getBoundingClientRect().height>h",arg=before["height"])
+        assert lab.bounding_box()["height"]>before["height"]
         # Pointer drag, not just state transition.
         title=move.bounding_box();before=lab.bounding_box();p.mouse.move(title["x"]+20,title["y"]+8);p.mouse.down();p.mouse.move(title["x"]+42,title["y"]+23,steps=4);p.mouse.up()
         assert lab.bounding_box()["x"]>before["x"]
@@ -72,6 +78,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         settings.get_by_role("button",name="Neon Boardwalk").click()
         expect(settings.get_by_role("button",name="Neon Boardwalk")).to_have_attribute("aria-pressed","true")
         settings.get_by_role("button",name="Maximize Appearance").click()
+        expect(settings).to_have_attribute("data-maximized","true")
         p.screenshot(path=str(out/"appearance.png"),animations="disabled")
         # Real link opens full-page version of the installed extension, sharing workspace and theme.
         with ctx.expect_page() as opened:p.get_by_role("link",name="Expand to full desktop").click()
@@ -83,13 +90,15 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         fsettings.get_by_role("button",name="Forest Quest").click()
         expect(settings.get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
         fsettings.get_by_role("button",name="Restore size of Appearance").click()
+        expect(fsettings).to_have_attribute("data-maximized","false")
         full.get_by_role("button",name="Tile open windows").click()
+        full.wait_for_function("()=>[...document.querySelectorAll('.win')].every(w=>w.dataset.maximized==='false')")
         full.screenshot(path=str(out/"full-desktop.png"),animations="disabled")
         # Regression: activating a different window changes z-order, not button position.
         order=["workspace","apps","lab","appearance"]
         def assert_tasks(page):
             expect(page.locator(".tasks .task")).to_have_count(len(order))
-            assert page.locator(".tasks .task").evaluate_all("(bs)=>bs.map(b=>b.dataset.task)")==order
+            page.wait_for_function("order=>JSON.stringify([...document.querySelectorAll('.tasks .task')].map(b=>b.dataset.task))===JSON.stringify(order)",arg=order)
         assert_tasks(full);assert_tasks(p)
         apps=full.locator(".task[data-task='apps']")
         before=apps.bounding_box()
@@ -151,7 +160,63 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(flab.get_by_role("textbox",name="Persistent test value")).to_have_value("")
         full.locator(".task[data-task='apps']").click()
         full.screenshot(path=str(out/"app-center.png"),animations="disabled")
+        # System framework: command registry, saved layouts, notification lifecycle, real grants,
+        # background probe, cross-surface pause/resume and serialized concurrent writes.
+        full.get_by_role("button",name="Command palette").click()
+        full.get_by_role("searchbox",name="Search commands").fill("open workspace")
+        full.get_by_role("searchbox",name="Search commands").press("Enter")
+        ws=full.get_by_role("region",name="Workspace")
+        expect(full.locator(".task[data-task='workspace']")).to_have_attribute("data-state","active")
+        ws.get_by_role("button",name="Maximize Workspace").click()
+        expect(ws).to_have_attribute("data-maximized","true")
+        ws.get_by_role("textbox",name="Layout name").fill("Qualification layout")
+        ws.get_by_role("button",name="Save current layout").click()
+        expect(ws.get_by_role("button",name="Restore layout Qualification layout")).to_be_visible()
+        ws.get_by_role("button",name="Restore size of Workspace").click()
+        expect(ws).to_have_attribute("data-maximized","false")
+        ws.get_by_role("button",name="Restore layout Qualification layout").click()
+        expect(ws).to_have_attribute("data-maximized","true")
+        expect(p.get_by_role("region",name="Workspace")).to_have_attribute("data-maximized","true")
+        full.locator(".task[data-task='lab']").click()
+        expect(full.locator(".task[data-task='lab']")).to_have_attribute("data-state","active")
+        flab.get_by_role("button",name="Probe local service").click()
+        expect(flab.get_by_role("status")).to_have_text("Local background service responded.")
+        full.get_by_role("button",name="Open System center").click()
+        sys=full.get_by_role("region",name="System")
+        sys.get_by_role("button",name="Maximize System").click()
+        expect(sys).to_have_attribute("data-maximized","true")
+        expect(sys.get_by_text("Local service responded",exact=False)).to_be_visible()
+        sys.get_by_role("button",name="Mark all notifications read").click()
+        expect(full.get_by_role("button",name="Open System center")).to_have_text("System")
+        sys.get_by_role("button",name="Permissions",exact=True).click()
+        expect(sys.get_by_text("storage",exact=True)).to_be_visible()
+        expect(sys.get_by_text("No host grants.",exact=True)).to_be_visible()
+        sys.get_by_role("button",name="Services",exact=True).click()
+        expect(sys.get_by_text("Available",exact=True)).to_be_visible()
+        full.screenshot(path=str(out/"system-center.png"),animations="disabled")
+        sys.get_by_role("button",name="Session",exact=True).click()
+        sys.get_by_role("button",name="Pause workspace").click()
+        for page in (full,p):
+            expect(page.get_by_role("region",name="Paused workspace")).to_be_visible()
+            expect(page.locator(".win")).to_have_count(0)
+        full.reload()
+        expect(full.get_by_role("region",name="Paused workspace")).to_be_visible()
+        full.get_by_role("button",name="Resume workspace").click()
+        for page in (full,p):
+            expect(page.get_by_role("region",name="Paused workspace")).to_be_hidden()
+            expect(page.get_by_role("region",name="System")).to_have_count(1)
+        # A burst of two durable writes must both survive rather than clobber each other.
+        results=full.evaluate("""async()=>Promise.all([
+          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'frost'}}),
+          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'profile.save',name:'Concurrent'})
+        ])""")
+        assert all(r["ok"] for r in results)
+        assert abs(results[0]["state"]["revision"]-results[1]["state"]["revision"])==1
+        durable=full.evaluate("async()=>(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2']")
+        assert durable["theme"]["preset"]=="frost" and any(x["name"]=="Concurrent" for x in durable["profiles"])
+        denied=full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'execute',code:'test'})")
+        assert not denied["ok"]
         assert not errors,errors
         assert not network,network
-        print("PASS zero-permission MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, persistence and responsive bounds")
+        print("PASS storage-only MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
     finally:ctx.close()

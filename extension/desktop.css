@@ -152,3 +152,12 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .catalog-confirm p{color:var(--ink)}
 .catalog-status:empty{display:none}
 #lab-test-label{margin:4px 0}
+.system-tabs{flex-wrap:wrap}
+.system-tabs .btn{min-width:60px}
+.system-row{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;padding:7px;margin-top:6px;border:1px solid var(--edge);background:color-mix(in srgb,var(--surface) 85%,var(--title))}
+.system-content h2{margin-top:9px}
+.privacy-curtain{position:absolute;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:var(--back);color:var(--ink);text-align:center;padding:24px}
+.privacy-curtain .sprite{width:48px;height:48px}
+.privacy-curtain h2{margin:0}
+.privacy-curtain p{color:var(--muted)}
+.boot-error{padding:20px}

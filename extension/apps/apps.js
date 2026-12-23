@@ -19,8 +19,8 @@ export const apps = {
       const b=button(title,()=>{mode=id;pending=null;confirm.hidden=true;render(true);},{className:'btn'});
       filters.set(id,b);tabs.append(b);
     }
-    function apply(id,install,purge=false){
-      const result=ctx.installation(id,install,{erase:purge});
+    async function apply(id,install,purge=false){
+      const result=await ctx.installation(id,install,{erase:purge});
       pending=null;confirm.hidden=true;
       status.textContent=result.ok?(install?'Application installed.':'Application uninstalled.'):result.message;
       render(true);

@@ -1,0 +1,52 @@
+import {el,button} from '../engine/dom.js';
+export const system={
+  id:'system',title:'System',icon:'account',description:'Notifications, permissions, local session and services',min:[285,230],
+  version:'1.0.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
+  capabilities:['system-view'],
+  mount(body,ctx){
+    const tabs=el('div',{class:'catalog-tabs system-tabs'}),content=el('div',{class:'system-content'});
+    const buttons=new Map();let selected='notices',previous='';
+    const info=el('p',{role:'status',class:'fine'});
+    for(const [id,title] of [['notices','Notices'],['permissions','Permissions'],['services','Services'],['session','Session']]){
+      const b=button(title,()=>{selected=id;render(true);},{className:'btn'});
+      buttons.set(id,b);tabs.append(b);
+    }
+    async function operate(fn){const result=await fn();info.textContent=result.ok?'Updated.':result.message;}
+    function render(force=false){
+      const state=ctx.system.get(),stamp=JSON.stringify([selected,state]);
+      if(!force&&stamp===previous)return;previous=stamp;
+      for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(id===selected));
+      const children=[];
+      if(selected==='notices'){
+        children.push(el('div',{class:'toolbar wrap'},button('Mark all notifications read',()=>operate(()=>ctx.system.notices('readAll')),{text:'Mark all read'}),
+          button('Clear notifications',()=>operate(()=>ctx.system.notices('clear')),{text:'Clear all'})));
+        if(!state.notices.length)children.push(el('p',{text:'No notifications.'}));
+        for(const n of state.notices){
+          children.push(el('article',{class:'system-row','data-notice':n.id},
+            el('div',{class:'catalog-meta'},el('strong',{text:(n.read?'':'• ')+n.title}),el('p',{text:n.detail}),
+            el('small',{text:new Date(n.at).toLocaleString()})),
+            button('Dismiss notification '+n.id,()=>operate(()=>ctx.system.notices('dismiss',n.id)),{className:'btn',text:'Dismiss'})));
+        }
+      }
+      if(selected==='permissions'){
+        children.push(el('h2',{text:'Current browser grants'}),el('p',{text:state.diagnostics?.grants?.available?'Reported by the browser.':'Grant information unavailable.'}));
+        for(const permission of state.diagnostics?.grants?.permissions??[])children.push(el('article',{class:'system-row'},el('strong',{text:permission}),el('span',{class:'catalog-tag',text:permission==='storage'?'Required · framework':'Granted'})));
+        children.push(el('h2',{text:'Website access'}),el('p',{text:(state.diagnostics?.grants?.origins??[]).join(', ')||'No host grants.'}),
+          el('p',{text:'No optional browser permissions are declared in this build. Applications cannot request additional privileges.'}));
+      }
+      if(selected==='services'){
+        children.push(el('h2',{text:'Event-driven local services'}),el('p',{text:'The browser wakes our background worker for requests; no continuous process is claimed.'}));
+        for(const service of state.diagnostics?.services??[])children.push(el('article',{class:'system-row'},
+          el('div',{class:'catalog-meta'},el('strong',{text:service.title}),el('p',{text:service.mode})),
+          el('span',{class:'catalog-tag',text:service.available?'Available':'Inactive'})));
+      }
+      if(selected==='session'){
+        children.push(el('h2',{text:'Local workspace'}),el('p',{text:'No account is connected. Your saved state stays in this browser.'}),
+          el('p',{text:'Pause hides both desktop surfaces and blocks application requests until resumed. This is a privacy curtain, not authentication.'}),
+          button('Pause workspace',()=>operate(ctx.system.pause),{className:'btn',text:'Pause workspace'}));
+      }
+      content.replaceChildren(...children);
+    }
+    body.append(tabs,content,info);const off=ctx.onChange(()=>render());render(true);return off;
+  }
+};

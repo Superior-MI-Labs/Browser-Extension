@@ -1,83 +1,48 @@
-import {decodeWorkspace,initialWorkspace,transition} from './windows.js';
-import {decodeTheme,patchTheme} from './theme.js';
-import {decodeInstalled,installedRegistry,catalog,changeInstallation} from './applications.js';
-import {decodeAppData,encodeAppData} from './app-data.js';
-export const KEY='smi.desktop.engine.v1';
-/** Local framework state. No account, credentials, website or browser data. */
-export function createStore(storage,registry,eventTarget){
+import {catalog} from './applications.js';
+import {STATE_KEY,LEGACY_KEY} from './authority.js';
+export {LEGACY_KEY as KEY};
+/** Renderer proxy. Window and app data writes all go through one background owner. */
+export async function createStore(api,registry,legacyStorage){
+  let state,diagnostics,persistent=true,disposed=false;
   const listeners=new Set();
-  const available=installed=>installedRegistry(registry,installed);
-  const defaults=()=>{
-    const installed=decodeInstalled(undefined,registry);
-    return {schema:1,installed,appData:decodeAppData(null,registry),workspace:initialWorkspace(available(installed)),theme:decodeTheme(null)};
-  };
-  function decode(value){
-    try{
-      const raw=JSON.parse(value);if(raw?.schema!==1)return defaults();
-      const installed=decodeInstalled(raw.installed,registry,{legacy:!Object.hasOwn(raw,'installed')});
-      const active=available(installed);
-      return {schema:1,installed,appData:decodeAppData(raw.appData,registry),
-        workspace:decodeWorkspace(raw.workspace,active)??initialWorkspace(active),theme:decodeTheme(raw.theme)};
-    }catch{return defaults();}
-  }
-  let state=defaults(),persistent=true;
-  function read(){try{return decode(storage.getItem(KEY));}catch{persistent=false;return state;}}
-  state=read();
-  function notify(){for(const l of [...listeners])if(listeners.has(l))l(state,persistent);}
-  function mutate(fn){
-    let current;
-    try{current=decode(storage.getItem(KEY));}
-    catch{
-      // Continue only in memory when the durable installation record cannot be read.
-      persistent=false;state=fn(state);notify();return state;
+  const notify=()=>{for(const fn of [...listeners])if(listeners.has(fn))fn(state,persistent);};
+  async function send(request){
+    if(disposed)return {ok:false,message:'Desktop closed.'};
+    let result;
+    try{result=await api.runtime.sendMessage({channel:'smi.framework.v2',...request});}
+    catch{result={ok:false,message:'Background service unavailable.'};}
+    if(disposed)return {ok:false,message:'Desktop closed.'};
+    if(result?.state&&(!state||result.state.revision>=state.revision)){
+      state=result.state;diagnostics=result.diagnostics;
     }
-    // Recover unsaved presentation without overwriting newer installation or app data.
-    state=persistent?current:{...current,theme:state.theme,
-      workspace:decodeWorkspace(state.workspace,available(current.installed))??initialWorkspace(available(current.installed))};
-    state=fn(state);
-    try{storage.setItem(KEY,JSON.stringify(state));persistent=true;}catch{persistent=false;}
-    notify();return state;
+    persistent=Boolean(result?.state)&&!String(result?.message??'').startsWith('Could not save');
+    if(state)notify();
+    return result??{ok:false,message:'No framework response.'};
   }
-  // Installation and app-data changes are durable operations. Fail closed on
-  // storage errors rather than claiming that a transient installation succeeded.
-  function durable(fn){
-    let current;
-    try{current=decode(storage.getItem(KEY));}
-    catch{persistent=false;notify();return {ok:false,message:'Local storage is unavailable.'};}
-    const result=fn(current);
-    if(!result.ok){state=current;notify();return result;}
-    try{storage.setItem(KEY,JSON.stringify(result.state));}
-    catch{persistent=false;state=current;notify();return {ok:false,message:'Could not save the change. Try again.'};}
-    state=result.state;persistent=true;notify();return {ok:true};
-  }
-  const sync=e=>{
-    if(e.key===KEY&&(e.storageArea===storage||!e.storageArea)){
-      try{state=decode(storage.getItem(KEY));persistent=true;}catch{persistent=false;}notify();
-    }
-  };
-  eventTarget?.addEventListener('storage',sync);
+  let legacy=null;
+  try{legacy=legacyStorage?.getItem(LEGACY_KEY)??null;}catch{}
+  const boot=await send({type:'boot',legacy});if(!boot.ok||!state)throw new Error(boot.message??'Unable to initialize framework.');
+  // Keep the old record as a migration backup; the worker never imports it again once initialized.
+  const sync=(changes,area)=>{if(area==='local'&&Object.hasOwn(changes,STATE_KEY))void send({type:'read'});};
+  api.storage.onChanged.addListener(sync);
+  const permissionsChanged=()=>void send({type:'read'});
+  api.permissions?.onAdded?.addListener(permissionsChanged);api.permissions?.onRemoved?.addListener(permissionsChanged);
+  // Re-read after listener registration to cover a write during boot.
+  await send({type:'read'});
   return Object.freeze({
-    get:()=>state, isPersistent:()=>persistent,
+    get:()=>state,isPersistent:()=>persistent,diagnostics:()=>diagnostics,
     catalog:()=>catalog(registry,state.installed),
-    dispatch:(action,bounds)=>mutate(s=>({...s,workspace:transition(s.workspace,action,available(s.installed),bounds)})),
-    theme:patch=>mutate(s=>({...s,theme:patchTheme(s.theme,patch)})),
-    installation:(id,install,{erase=false}={})=>durable(s=>{
-      if(typeof install!=='boolean')return {ok:false,message:'Invalid installation request.'};
-      const result=changeInstallation(s.installed,registry,id,install);
-      if(!result.ok)return result;
-      const appData={...s.appData};
-      if(!install&&erase===true)delete appData[id];
-      const installed=result.installed;
-      return {ok:true,state:{...s,installed,appData,workspace:decodeWorkspace(s.workspace,available(installed))??initialWorkspace(available(installed))}};
-    }),
+    dispatch:(action,bounds)=>send({type:'window',action,bounds}),
+    theme:patch=>send({type:'theme',patch}),
+    installation:(id,install,{erase=false}={})=>send({type:'installation',id,install,erase}),
     appData:id=>state.installed.includes(id)&&Object.hasOwn(state.appData,id)?structuredClone(state.appData[id].value):null,
-    saveAppData:(id,value)=>durable(s=>{
-      if(!s.installed.includes(id))return {ok:false,message:'Application is not installed.'};
-      const data=encodeAppData(registry.get(id),value);
-      if(!data)return {ok:false,message:'Invalid application data.'};
-      return {ok:true,state:{...s,appData:{...s.appData,[id]:data}}};
-    }),
+    saveAppData:(id,value)=>send({type:'app.data',id,value}),
+    profile:(type,name,replace=false)=>send({type:'profile.'+type,name,replace}),
+    notices:(type,id)=>send({type:'notice.'+type,id}),
+    pause:()=>send({type:'session.pause'}),resume:()=>send({type:'session.resume'}),
+    probe:app=>send({type:'service.probe',app}),
+    refresh:()=>send({type:'read'}),
     subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
-    dispose:()=>{eventTarget?.removeEventListener('storage',sync);listeners.clear();}
+    dispose(){disposed=true;api.storage.onChanged.removeListener(sync);api.permissions?.onAdded?.removeListener(permissionsChanged);api.permissions?.onRemoved?.removeListener(permissionsChanged);listeners.clear();}
   });
 }

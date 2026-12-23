@@ -1,4 +1,4 @@
-import {normalized,validRect,tiles,fromPixels,fitRect} from './geometry.js';
+import {normalized,validRect,tiles,fromPixels,fitRect,toPixels} from './geometry.js';
 export const MAX_WINDOWS=12;
 const defaultRect=(i)=>({x:.16+(i%5)*.035,y:.055+(i%5)*.05,w:.48,h:.57});
 export const emptyWorkspace=()=>({windows:[],taskOrder:[],active:null,hidden:[]});
@@ -38,6 +38,12 @@ export function transition(previous,action,registry,bounds){
     case 'minimize':if(w){w.min=true;s.hidden=[];top(s);}break;
     case 'maximize':if(w){w.max=!w.max;focus(s,id);}break;
     case 'close':if(w){s.windows=s.windows.filter(v=>v.id!==id);s.taskOrder=s.taskOrder.filter(v=>v!==id);s.hidden=s.hidden.filter(v=>v!==id);top(s);}break;
+    case 'nudge':if(w&&!w.max&&[action.dx,action.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<=12)){
+      const b=bounds,min=registry.get(id).min,r=toPixels(w.rect,b,min);
+      const next=action.resize===true?{...r,w:Math.min(r.w+action.dx,b.w-r.x-2),h:Math.min(r.h+action.dy,b.h-r.y-2)}:
+        {...r,x:r.x+action.dx,y:r.y+action.dy};
+      w.rect=fromPixels(fitRect(next,b,min),b);focus(s,id);
+    }break;
     case 'rect':if(w&&!w.max&&validRect(action.rect)){w.rect=normalized(action.rect);focus(s,id);}break;
     case 'show':
       if(s.hidden.length){s.windows.forEach(v=>{if(s.hidden.includes(v.id))v.min=false;});s.hidden=[];top(s);}

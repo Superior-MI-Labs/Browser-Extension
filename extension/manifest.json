@@ -1,14 +1,31 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Desktop (Development)",
-  "version": "0.5.2",
-  "description": "Independent local desktop-engine development build. No browser or account authority.",
+  "version": "0.6.0",
+  "description": "Local Superior MI extension framework development build. No browser, device or account access.",
   "minimum_chrome_version": "116",
   "action": {
     "default_title": "Superior MI Desktop",
     "default_popup": "popup.html",
-    "default_icon": {"16": "assets/icon16.png", "32": "assets/icon32.png"}
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "32": "assets/icon32.png"
+    }
   },
-  "icons": {"16":"assets/icon16.png","32":"assets/icon32.png","48":"assets/icon48.png","128":"assets/icon128.png"},
-  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"}
+  "icons": {
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
 }

@@ -1,11 +1,12 @@
-import {createRegistry} from './engine/registry.js';
+import {registry} from './catalog.js';
 import {createStore} from './engine/store.js';
 import {mountDesktop} from './engine/shell.js';
-import {workspace} from './apps/workspace.js';
-import {apps} from './apps/apps.js';
-import {appearance} from './apps/appearance.js';
-import {lab} from './apps/lab.js';
-const registry=createRegistry([workspace,apps,appearance,lab]);
-const store=createStore(localStorage,registry,window);
-const dispose=mountDesktop(document.getElementById('mount'),registry,store,document.documentElement.dataset.mode);
-window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();},{once:true});
+import {el,button} from './engine/dom.js';
+const mount=document.getElementById('mount');
+try{
+  const store=await createStore(chrome,registry,localStorage);
+  const dispose=mountDesktop(mount,registry,store,document.documentElement.dataset.mode);
+  window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();},{once:true});
+}catch{
+  mount.append(el('section',{class:'boot-error'},el('h2',{text:'Desktop unavailable'}),el('p',{text:'The local framework could not initialize. Your existing data was not cleared.'}),button('Retry',()=>location.reload(),{className:'btn'})));
+}

@@ -4,12 +4,12 @@ import {createRegistry} from '../extension/engine/registry.js';
 import {fitRect,toPixels,fromPixels,tiles,validRect} from '../extension/engine/geometry.js';
 import {emptyWorkspace,initialWorkspace,transition,decodeWorkspace} from '../extension/engine/windows.js';
 import {decodeTheme,patchTheme,presets} from '../extension/engine/theme.js';
-import {createStore,KEY} from '../extension/engine/store.js';
+import {createAuthority,decodeState,trustedSender} from '../extension/engine/authority.js';
+import {createServiceManager} from '../extension/engine/services.js';
+import {commands} from '../extension/engine/commands.js';
+import {registry as productionRegistry} from '../extension/catalog.js';
 import {decodeInstalled,changeInstallation} from '../extension/engine/applications.js';
-import {lab} from '../extension/apps/lab.js';
-import {apps} from '../extension/apps/apps.js';
-import {workspace} from '../extension/apps/workspace.js';
-import {appearance} from '../extension/apps/appearance.js';
+
 const desc=id=>({id,title:id,description:id,icon:'apps',version:'1.0.0',category:'Test',system:false,defaultInstalled:true,legacyInstalled:true,requires:[],min:[225,140],mount(){},capabilities:[]});
 const registry=createRegistry(['workspace','apps','appearance','lab'].map(desc));
 const B={w:780,h:502};
@@ -90,124 +90,133 @@ test('all ten palettes valid; invalid theme fields cannot produce URLs or arbitr
   assert.equal(t.preset,'harbor');assert.equal(t.accent,presets.harbor.accent);assert.equal(t.filter,'none');assert.equal(t.wall,'harbor');assert.equal(t.opacity,75);assert.equal(t.text,125);
   assert.equal(patchTheme(t,{preset:'arcade'}).preset,'arcade');
 });
-test('shared local store persists layout/theme, takes latest snapshot and recovers invalid input',()=>{
-  const data=new Map();const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
-  const a=createStore(storage,registry),b=createStore(storage,registry);
-  a.dispatch({type:'open',id:'lab'},B);b.theme({preset:'forest'});
-  const c=createStore(storage,registry);
-  assert.equal(c.get().theme.preset,'forest');assert.ok(c.get().workspace.windows.some(w=>w.id==='lab'));
-  storage.setItem(KEY,'broken');assert.equal(createStore(storage,registry).get().theme.preset,'harbor');
-});
-test('task order persists, including first upgrade from a 0.5.0 snapshot and cross-surface writes',()=>{
-  const data=new Map();const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
-  const legacy=initialWorkspace(registry);delete legacy.taskOrder;
-  const theme=decodeTheme({preset:'azure'});
-  storage.setItem(KEY,JSON.stringify({schema:1,workspace:legacy,theme}));
-  const target=new EventTarget(),a=createStore(storage,registry,target),b=createStore(storage,registry);
-  a.dispatch({type:'open',id:'lab'},B);b.dispatch({type:'task',id:'workspace'},B);
-  const event=new Event('storage');Object.assign(event,{key:KEY,newValue:storage.getItem(KEY),storageArea:storage});
-  target.dispatchEvent(event);
-  for(const store of [a,b,createStore(storage,registry)]){
-    assert.deepEqual(store.get().workspace.taskOrder,['workspace','apps','lab']);
-    assert.equal(store.get().workspace.active,'workspace');
-    assert.equal(store.get().theme.preset,theme.preset);
-  }
-});
-test('storage write failure leaves functional in-memory state and signals not saved',()=>{
-  const s=createStore({getItem(){return null},setItem(){throw new Error('quota')}},registry);
-  s.dispatch({type:'open',id:'lab'},B);s.theme({preset:'frost'});
-  assert.equal(s.isPersistent(),false);assert.equal(s.get().theme.preset,'frost');assert.ok(s.get().workspace.windows.some(w=>w.id==='lab'));
-});
 
-const productionRegistry=createRegistry([workspace,apps,appearance,lab]);
-const memory=()=>{const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};};
-test('fresh installs expose only system apps, while old snapshots preserve Window Lab',()=>{
-  const storage=memory(),store=createStore(storage,productionRegistry);
-  assert.deepEqual(store.get().installed,['workspace','apps','appearance']);
-  assert.equal(store.catalog().find(a=>a.id==='lab').installed,false);
-  store.dispatch({type:'open',id:'lab'},B);
-  assert.equal(store.get().workspace.windows.some(w=>w.id==='lab'),false);
-  assert.equal(store.installation('shield',true).ok,false);
-  assert.equal(store.installation('apps',false).ok,false);
-  assert.equal(store.installation('lab','true').ok,false);
-  const legacy={schema:1,workspace:step(initialWorkspace(registry),'open','lab'),theme:decodeTheme({preset:'forest'})};
-  storage.setItem(KEY,JSON.stringify(legacy));
-  const upgraded=createStore(storage,productionRegistry);
-  assert.ok(upgraded.get().installed.includes('lab'));
-  assert.ok(upgraded.get().workspace.taskOrder.includes('lab'));
-  assert.equal(upgraded.get().theme.preset,'forest');
+function fixture({initial=null,services,readGrants=async()=>({permissions:['storage'],origins:[]})}={}){
+  let data=initial,blocked=false;
+  const repository={load:async()=>structuredClone(data),save:async next=>{if(blocked)throw Error('disk');data=structuredClone(next);}};
+  const authority=createAuthority({registry:productionRegistry,repository,readGrants,services,clock:()=>1700000000000});
+  return {authority,repository,block:value=>blocked=value,run:message=>authority.run(message),get:()=>data};
+}
+const w=(type,id,rect)=>({type:'window',action:{type,id,rect},bounds:B});
+const install=(id='lab',value=true,erase=false)=>({type:'installation',id,install:value,erase});
+const boot={type:'boot',legacy:null};
+test('worker boot is exclusive and migrates old snapshots exactly once',async()=>{
+  const old={schema:1,workspace:step(initialWorkspace(registry),'open','lab'),theme:decodeTheme({preset:'forest'})};
+  const f=fixture();
+  let r=await f.run({...boot,legacy:JSON.stringify(old)});
+  assert.ok(r.ok);assert.equal(r.state.schema,2);assert.ok(r.state.installed.includes('lab'));
+  assert.ok(r.state.workspace.taskOrder.includes('lab'));assert.equal(r.state.theme.preset,'forest');
+  await f.run({type:'theme',patch:{preset:'frost'}});
+  r=await f.run({...boot,legacy:JSON.stringify(old)});assert.equal(r.state.theme.preset,'frost');
+  const corrupt=fixture({initial:{schema:99}});assert.equal((await corrupt.run(boot)).ok,false);assert.equal(corrupt.get().schema,99);
 });
-test('activation and uninstall gate window restoration and preserve independent taskbar order',()=>{
-  const storage=memory(),target=new EventTarget(),a=createStore(storage,productionRegistry,target),b=createStore(storage,productionRegistry);
-  assert.ok(a.installation('lab',true).ok);
-  a.dispatch({type:'open',id:'lab'},B);a.dispatch({type:'open',id:'appearance'},B);
-  assert.deepEqual(a.get().workspace.taskOrder,['workspace','apps','lab','appearance']);
-  assert.ok(b.installation('lab',false).ok);
-  const event=new Event('storage');Object.assign(event,{key:KEY,newValue:storage.getItem(KEY),storageArea:storage});target.dispatchEvent(event);
-  assert.deepEqual(a.get().workspace.taskOrder,['workspace','apps','appearance']);
-  assert.ok(!a.get().workspace.windows.some(w=>w.id==='lab'));
-  a.dispatch({type:'open',id:'lab'},B);
-  assert.equal(a.get().workspace.windows.some(w=>w.id==='lab'),false);
-  assert.ok(a.installation('lab',true).ok);
-  assert.equal(a.get().workspace.windows.some(w=>w.id==='lab'),false);
-  a.dispatch({type:'open',id:'lab'},B);
-  assert.deepEqual(a.get().workspace.taskOrder,['workspace','apps','appearance','lab']);
+test('serialized concurrent mutations and worker restart preserve all durable changes',async()=>{
+  const f=fixture();await f.run(boot);
+  const results=await Promise.all([f.run(install()),f.run({type:'theme',patch:{preset:'forest'}}),f.run(w('open','lab'))]);
+  assert.deepEqual(results.map(r=>r.state.revision),[1,2,3]);
+  const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage'],origins:[]})});
+  const r=await restarted.run({type:'read'});
+  assert.equal(r.state.theme.preset,'forest');assert.ok(r.state.installed.includes('lab'));assert.ok(r.state.workspace.taskOrder.includes('lab'));
+});
+test('installation gates launch, protected apps, saved layouts and scoped data',async()=>{
+  const f=fixture();let r=await f.run(boot);
+  assert.deepEqual(r.state.installed,['workspace','apps','appearance','system']);
+  assert.equal((await f.run(w('open','lab'))).ok,false);
+  assert.equal((await f.run(install('shield'))).ok,false);
+  assert.equal((await f.run(install('apps',false))).ok,false);
+  assert.ok((await f.run(install())).ok);
+  await f.run(w('open','lab'));await f.run(w('open','appearance'));
+  r=await f.run({type:'profile.save',name:'Test'});assert.ok(r.ok);
+  assert.deepEqual(r.state.profiles[0].workspace.taskOrder,['workspace','apps','lab','appearance']);
+  assert.ok((await f.run({type:'app.data',id:'lab',value:{label:'retained',extra:'ignored'}})).ok);
+  r=await f.run(install('lab',false));assert.ok(r.ok);
+  assert.deepEqual(r.state.workspace.taskOrder,['workspace','apps','appearance']);
+  assert.deepEqual(r.state.profiles[0].workspace.taskOrder,['workspace','apps','appearance']);
+  assert.equal((await f.run({type:'app.data',id:'lab',value:{label:'stale'}})).ok,false);
+  await f.run(install());r=await f.run({type:'read'});
+  assert.deepEqual(r.state.appData.lab.value,{label:'retained'});
+  assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  await f.run(install('lab',false,true));r=await f.run(install());
+  assert.equal(Object.hasOwn(r.state.appData,'lab'),false);
 });
 test('optional dependencies must be installed first, required apps cannot be removed, cycles rejected',()=>{
-  const core={...desc('core'),system:true};
-  const base={...desc('base'),defaultInstalled:false};
-  const client={...desc('client'),defaultInstalled:false,requires:['base']};
-  const r=createRegistry([core,base,client]);
-  const s=decodeInstalled(undefined,r);
-  assert.deepEqual(s,['core']);
-  assert.equal(changeInstallation(s,r,'client',true).ok,false);
-  const b=changeInstallation(s,r,'base',true).installed;
-  const c=changeInstallation(b,r,'client',true).installed;
-  assert.deepEqual(c,['core','base','client']);
-  assert.equal(changeInstallation(c,r,'base',false).ok,false);
+  const core={...desc('core'),system:true},base={...desc('base'),defaultInstalled:false},client={...desc('client'),defaultInstalled:false,requires:['base']};
+  const r=createRegistry([core,base,client]),s=decodeInstalled(undefined,r);
+  assert.deepEqual(s,['core']);assert.equal(changeInstallation(s,r,'client',true).ok,false);
+  const b=changeInstallation(s,r,'base',true).installed,c=changeInstallation(b,r,'client',true).installed;
+  assert.deepEqual(c,['core','base','client']);assert.equal(changeInstallation(c,r,'base',false).ok,false);
   assert.deepEqual(decodeInstalled(['client','unknown','client'],r),['core']);
-  assert.throws(()=>createRegistry([{...core,requires:['base']},base]));
   assert.throws(()=>createRegistry([{...base,requires:['client']},client]));
-  assert.throws(()=>createRegistry([{...client,requires:['absent']}]));
+  assert.throws(()=>createRegistry([{...core,requires:['base']},base]));
 });
-test('app storage is namespaced, validated, retained or erased only on explicit uninstall',()=>{
-  const storage=memory(),a=createStore(storage,productionRegistry),b=createStore(storage,productionRegistry);
-  assert.equal(a.saveAppData('lab',{label:'test'}).ok,false);
-  assert.ok(a.installation('lab',true).ok);
-  assert.equal(a.saveAppData('lab',{label:'a'.repeat(81)}).ok,false);
-  assert.equal(a.saveAppData('apps',{label:'invalid'}).ok,false);
-  assert.ok(a.saveAppData('lab',{label:'retained',unexpected:'ignored'}).ok);
-  const clone=a.appData('lab');clone.label='not written';
-  assert.deepEqual(a.appData('lab'),{label:'retained'});
-  assert.ok(b.installation('lab',false).ok);
-  assert.equal(b.appData('lab'),null);
-  assert.equal(a.saveAppData('lab',{label:'stale'}).ok,false);
-  assert.ok(a.installation('lab',true).ok);
-  assert.deepEqual(a.appData('lab'),{label:'retained'});
-  assert.ok(a.installation('lab',false,{erase:true}).ok);
-  assert.ok(a.installation('lab',true).ok);
-  assert.equal(a.appData('lab'),null);
-  const raw=JSON.parse(storage.getItem(KEY));
-  raw.appData={lab:{version:900,value:{label:'unrecognized'}},unknown:{version:1,value:{label:'unknown'}}};
-  raw.installed=['lab','unknown','lab'];
-  storage.setItem(KEY,JSON.stringify(raw));
-  const restored=createStore(storage,productionRegistry);
-  assert.deepEqual(restored.get().installed,['workspace','apps','appearance','lab']);
-  assert.equal(restored.appData('lab'),null);
+test('storage failures do not acknowledge or apply a mutation',async()=>{
+  const f=fixture();await f.run(boot);f.block(true);
+  let r=await f.run(install());assert.equal(r.ok,false);assert.equal(r.state.installed.includes('lab'),false);
+  f.block(false);await f.run(install());await f.run({type:'app.data',id:'lab',value:{label:'keep'}});
+  f.block(true);r=await f.run(install('lab',false,true));assert.equal(r.ok,false);
+  assert.deepEqual(f.get().appData.lab.value,{label:'keep'});assert.ok(f.get().installed.includes('lab'));
 });
-test('storage failures do not pretend installation or deletion succeeded, stale presentation cannot revive an app',()=>{
-  const backend=memory();let blocked=false;
-  const storage={getItem:backend.getItem,setItem(k,v){if(blocked)throw Error('quota');backend.setItem(k,v);}};
-  const a=createStore(storage,productionRegistry),b=createStore(backend,productionRegistry);
-  blocked=true;assert.equal(a.installation('lab',true).ok,false);
-  assert.equal(a.get().installed.includes('lab'),false);assert.equal(a.isPersistent(),false);
-  blocked=false;assert.ok(a.installation('lab',true).ok);assert.ok(a.saveAppData('lab',{label:'kept'}).ok);
-  blocked=true;a.theme({preset:'forest'});
-  assert.equal(a.installation('lab',false,{erase:true}).ok,false);
-  assert.deepEqual(a.appData('lab'),{label:'kept'});
-  b.installation('lab',false,{erase:true});
-  blocked=false;a.dispatch({type:'open',id:'lab'},B);
-  assert.equal(a.get().installed.includes('lab'),false);
-  assert.equal(a.get().workspace.windows.some(w=>w.id==='lab'),false);
-  assert.ok(a.installation('lab',true).ok);assert.equal(a.appData('lab'),null);
+test('layout save, replace, restore, delete and limits preserve normalized state',async()=>{
+  const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
+  const saved=(await f.run({type:'profile.save',name:'Focus'})).state.workspace;
+  assert.equal((await f.run({type:'profile.save',name:'focus'})).ok,false);
+  await f.run(w('close','lab'));const restored=await f.run({type:'profile.restore',name:'Focus'});
+  assert.deepEqual(restored.state.workspace,saved);
+  await f.run(w('close','lab'));assert.ok((await f.run({type:'profile.save',name:'Focus',replace:true})).ok);
+  let r=await f.run({type:'profile.restore',name:'Focus'});assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  for(let i=0;i<7;i++)assert.ok((await f.run({type:'profile.save',name:'Layout '+i})).ok);
+  assert.equal((await f.run({type:'profile.save',name:'Overflow'})).ok,false);
+  r=await f.run({type:'profile.delete',name:'Focus'});assert.equal(r.state.profiles.length,7);
+});
+test('notifications are bounded, read, dismissed and persisted; no generic event injection',async()=>{
+  const f=fixture();await f.run(boot);await f.run(install());
+  for(let i=0;i<35;i++)assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);
+  let r=await f.run({type:'read'});assert.equal(r.state.notices.length,30);assert.equal(r.state.notices[0].event,'probe');
+  const id=r.state.notices[0].id;r=await f.run({type:'notice.readAll'});assert.ok(r.state.notices.every(n=>n.read));
+  r=await f.run({type:'notice.dismiss',id});assert.equal(r.state.notices.length,29);
+  r=await f.run({type:'notice.clear'});assert.deepEqual(r.state.notices,[]);
+  assert.equal((await f.run({type:'notice.publish',title:'fake'})).ok,false);
+});
+test('local pause disables services and all mutations until resume; cleanup is ordered',async()=>{
+  const calls=[];
+  const service={id:'lab-probe',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {dispose(){calls.push('stop');},probe(){calls.push('probe');return {ok:true};}};}};
+  const f=fixture({services:createServiceManager([service])});
+  await f.run(boot);assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  await f.run(install());assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);
+  let r=await f.run({type:'session.pause'});assert.ok(r.state.session.paused);assert.equal(r.diagnostics.services[0].available,false);
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  assert.equal((await f.run(install('lab',false))).ok,false);
+  r=await f.run({type:'session.resume'});assert.equal(r.state.session.paused,false);
+  await f.run(install('lab',false));assert.deepEqual(calls,['start','probe','stop','start','stop']);
+});
+test('service access checks actual grants, app activation, and known handlers',async()=>{
+  const service={id:'lab-probe',app:'lab',title:'Probe',permissions:['example'],origins:[],start(){return {dispose(){},probe(){throw Error('not allowed');}};}};
+  const f=fixture({services:createServiceManager([service])});await f.run(boot);await f.run(install());
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  const r=await f.run({type:'read'});assert.deepEqual(r.diagnostics.grants.permissions,['storage']);assert.equal(r.diagnostics.services[0].available,false);
+});
+test('command registry filters installed apps and fixed actions; message sender validation is exact',()=>{
+  const installed=['workspace','apps','appearance','system'];
+  assert.equal(commands(productionRegistry,installed,'Window Lab').length,0);
+  assert.equal(commands(productionRegistry,[...installed,'lab'],'Window Lab')[0].app,'lab');
+  assert.equal(commands(productionRegistry,installed,'tile')[0].action,'tile');
+  assert.equal(commands(productionRegistry,installed,'eval(alert(1))').length,0);
+  const url=p=>'chrome-extension://test/'+p;
+  assert.ok(trustedSender({id:'test',url:url('desktop.html'),origin:'chrome-extension://test'},'test',url));
+  for(const sender of [{id:'other',url:url('desktop.html')},{id:'test',url:'https://example.com'},{id:'test',url:url('desktop.html')+'?x'},{id:'test',url:url('desktop.html'),origin:'https://example.com'}])
+    assert.equal(trustedSender(sender,'test',url),false);
+});
+test('bad persisted app data, installation IDs and profile contents are sanitized',()=>{
+  const s=decodeState({schema:2,revision:3,installed:['lab','unknown'],appData:{lab:{version:900,value:{label:'bad'}}},
+    profiles:[{name:'Test',workspace:{windows:[{id:'unknown',rect:{x:0,y:0,w:1,h:1}}]}}]},productionRegistry);
+  assert.deepEqual(s.installed,['workspace','apps','appearance','lab','system']);
+  assert.equal(Object.hasOwn(s.appData,'lab'),false);assert.equal(s.profiles[0].workspace.windows.length,0);
+});
+test('rapid relative keyboard moves are applied against the latest geometry',async()=>{
+  const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
+  const initial=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
+  const action={type:'window',action:{type:'nudge',id:'lab',dx:12,dy:0,resize:false},bounds:B};
+  await Promise.all([f.run(action),f.run(action),f.run(action)]);
+  const final=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
+  assert.ok(final-initial>30/B.w);
 });

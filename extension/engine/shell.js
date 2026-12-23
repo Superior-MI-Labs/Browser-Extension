@@ -2,6 +2,7 @@ import {el,button} from './dom.js';
 import {icon} from './icons.js';
 import {applyTheme} from './theme.js';
 import {createWindowView} from './window-view.js';
+import {commands} from './commands.js';
 export function mountDesktop(mount,registry,store,surface){
   const root=el('div',{id:'desktop-app','data-frame':'bevel'});
   const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
@@ -16,13 +17,18 @@ export function mountDesktop(mount,registry,store,surface){
   const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',text:'Local',title:'Local framework build'});
   const tile=button('Tile open windows',()=>dispatch({type:'tile'}),{className:'tray-button',text:'▦'});
   const show=button('Show desktop or restore windows',()=>dispatch({type:'show'}),{className:'tray-button',text:'▱'});
-  tray.append(tile,show,status,clock);
+  const notices=button('Open System center',()=>open('system'),{className:'tray-button',text:'System'});
+  tray.append(tile,show,notices,status,clock);
   const footer=el('footer',{class:'taskbar'},start,tasks,tray);
   const menu=el('section',{class:'launcher',id:'launcher',hidden:true,'aria-label':'Start menu'},el('header',{},icon('harbor'),el('span',{text:'Superior MI'})));
   const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
   const list=el('div',{class:'launcher-list'});
   menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
-  root.append(header,area,footer,menu);mount.append(root);
+  const curtain=el('section',{class:'privacy-curtain',hidden:true,'aria-label':'Paused workspace'},
+    icon('harbor'),el('h2',{text:'Workspace paused'}),el('p',{text:'Local privacy screen · not an account lock'}),
+    button('Resume workspace',()=>store.resume(),{className:'btn primary',text:'Resume'}));
+  root.append(header,area,footer,menu,curtain);mount.append(root);
+  header.append(button('Command palette',()=>setMenu(menu.hidden,false,true),{className:'chrome-action',text:'Ctrl+K'}));
   header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
   if(surface==='popup'){
     const expand=el('a',{class:'chrome-action expand','aria-label':'Expand to full desktop',title:'Open the same workspace in a full browser tab',href:'desktop.html',target:'_blank',rel:'noopener'},'↗',el('span',{text:'Expand'}));
@@ -30,25 +36,32 @@ export function mountDesktop(mount,registry,store,surface){
   }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
   const views=new Map();
   const taskButtons=new Map();
-  let timer,previousInstalled='';
+  let timer,previousInstalled='',commandMode=false;
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
   function open(id){dispatch({type:'open',id});setMenu(false);}
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
   function installedApps(){const ids=new Set(store.get().installed);return registry.list().filter(a=>ids.has(a.id));}
   function renderMenu(){
-    const q=search.value.toLowerCase().trim();
-    const matches=installedApps().filter(a=>(a.title+' '+a.description).toLowerCase().includes(q));
-    list.replaceChildren(...(matches.length?matches.map(a=>appButton(a,'launcher-app')):[el('p',{text:'No matching applications.'})]));
+    const matches=commands(registry,store.get().installed,search.value,{includeActions:commandMode});
+    list.replaceChildren(...(matches.length?matches.map(c=>c.app?appButton(registry.get(c.app),'launcher-app'):
+      button(c.title,()=>{if(c.action==='pause')store.pause();else dispatch({type:c.action});setMenu(false);},{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
   }
-  function setMenu(open,restore=false){menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';renderMenu();search.focus();}else if(restore)start.focus();}
+  function setMenu(open,restore=false,palette=false){if(open&&store.get().session.paused)return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
   search.addEventListener('input',renderMenu);
   search.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=list.querySelector('button');if(b)b.click();}});
-  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true);}});
-  root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target))setMenu(false);});
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true,true);}});
+  root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!e.target.closest('[aria-label="Command palette"]'))setMenu(false);});
   function render(state,persistent=store.isPersistent()){
     const {workspace:s,theme}=state;applyTheme(root,area,theme);
     status.textContent=persistent?'Local':'Not saved';
+    notices.textContent='System'+(state.notices.some(n=>!n.read)?' '+state.notices.filter(n=>!n.read).length:'');
+    const paused=state.session.paused;
+    if(paused!==!curtain.hidden){
+      curtain.hidden=!paused;header.inert=area.inert=footer.inert=paused;
+      if(paused){setMenu(false);curtain.querySelector('button').focus();}
+    }
+    const visibleWindows=paused?{windows:[],taskOrder:[],active:null}:s;
     const installedKey=JSON.stringify(state.installed);
     if(installedKey!==previousInstalled){
       previousInstalled=installedKey;
@@ -59,7 +72,7 @@ export function mountDesktop(mount,registry,store,surface){
       if(focused)[...shortcuts.children].find(b=>b.dataset.shortcut===focused)?.focus({preventScroll:true});
       if(!menu.hidden)renderMenu();
     }
-    for(const [id,v] of views)if(!s.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
+    for(const [id,v] of views)if(!visibleWindows.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
     const contextFor=app=>{
       const c={},caps=new Set(app.capabilities),subscriptions=new Set();
       let active=true;
@@ -76,14 +89,22 @@ export function mountDesktop(mount,registry,store,surface){
         get:()=>active?store.appData(app.id):null,
         save:value=>active?store.saveAppData(app.id,value):unavailable
       });
-      if(['appearance','manage-apps','app-storage'].some(cap=>caps.has(cap)))c.onChange=fn=>{
+      if(caps.has('workspace-profiles'))c.profiles=Object.freeze({
+        list:()=>active?structuredClone(store.get().profiles):[],action:(type,name,replace)=>active?store.profile(type,name,replace):unavailable
+      });
+      if(caps.has('system-view'))c.system=Object.freeze({
+        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone(store.diagnostics())}),
+        notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable
+      });
+      if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
+      if(['appearance','manage-apps','app-storage','workspace-profiles','system-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
         if(!active)return ()=>{};
         const off=store.subscribe((...args)=>{if(active)fn(...args);});
         subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};
       };
       return {context:Object.freeze(c),revoke(){active=false;for(const off of subscriptions)off();subscriptions.clear();}};
     };
-    s.windows.forEach((w,i)=>{
+    visibleWindows.windows.forEach((w,i)=>{
       if(!views.has(w.id)){
         const app=registry.get(w.id);
         const scope=contextFor(app);
@@ -94,10 +115,10 @@ export function mountDesktop(mount,registry,store,surface){
     });
     // Keep button DOM identity and keyboard focus when activity changes.
     // Window stacking has no influence on this independent launch order.
-    const byId=new Map(s.windows.map(w=>[w.id,w]));
+    const byId=new Map(visibleWindows.windows.map(w=>[w.id,w]));
     for(const [id,b] of taskButtons)if(!byId.has(id)){b.remove();taskButtons.delete(id);}
     const focused=document.activeElement;
-    s.taskOrder.forEach((id,i)=>{
+    visibleWindows.taskOrder.forEach((id,i)=>{
       const w=byId.get(id),a=registry.get(id);
       const label=(w.min?'Restore ':s.active===id?'Minimize ':'Activate ')+a.title;
       let b=taskButtons.get(id);

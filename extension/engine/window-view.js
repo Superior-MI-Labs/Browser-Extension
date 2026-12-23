@@ -54,9 +54,9 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
     target.addEventListener('keydown',e=>{
       const deltas={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
       if(!deltas[e.key]||current?.max)return;
-      e.preventDefault();const [x,y]=deltas[e.key],step=e.shiftKey?1:12,b=bounds(),r=toPixels(current.rect,b,app.min);
-      const next=resize?{...r,w:Math.min(r.w+x*step,b.w-r.x-2),h:Math.min(r.h+y*step,b.h-r.y-2)}:{...r,x:r.x+x*step,y:r.y+y*step};
-      dispatch({type:'rect',id,rect:fromPixels(fitRect(next,b,app.min),b)});
+      e.preventDefault();const [x,y]=deltas[e.key],step=e.shiftKey?1:12;
+      // Send relative movement so rapid keypresses act on the worker's latest geometry.
+      dispatch({type:'nudge',id,dx:x*step,dy:y*step,resize});
     });
   }
   install(title,false); // pointer dragging the bar

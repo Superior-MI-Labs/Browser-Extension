@@ -7,8 +7,10 @@ source=root/"extension"
 out=root/"dist"
 out.mkdir(exist_ok=True)
 manifest=json.loads((source/"manifest.json").read_text())
-for forbidden in ("permissions","optional_permissions","host_permissions","optional_host_permissions","background","content_scripts","externally_connectable","web_accessible_resources","update_url"):
+for forbidden in ("optional_permissions","host_permissions","optional_host_permissions","content_scripts","externally_connectable","web_accessible_resources","update_url"):
     assert forbidden not in manifest, forbidden
+assert manifest["permissions"]==["storage"]
+assert manifest["background"]=={"service_worker":"background.js","type":"module"}
 assert manifest["action"]["default_popup"]=="popup.html"
 name="superior-mi-desktop-development.zip"
 archive=out/name

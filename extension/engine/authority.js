@@ -1,0 +1,105 @@
+import {decodeWorkspace,initialWorkspace,transition} from './windows.js';
+import {decodeTheme,patchTheme} from './theme.js';
+import {decodeInstalled,installedRegistry,changeInstallation} from './applications.js';
+import {decodeAppData,encodeAppData} from './app-data.js';
+import {decodeProfiles,changeProfile} from './workspaces.js';
+import {decodeNotices,addNotice,changeNotices} from './notices.js';
+import {permissionReport} from './permissions.js';
+import {createServiceManager} from './services.js';
+export const STATE_KEY='smi.framework.v2';
+export const LEGACY_KEY='smi.desktop.engine.v1';
+const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const error=message=>({ok:false,message});
+const windowActions=new Set(['open','focus','task','minimize','maximize','close','rect','nudge','show','tile','cascade','reset']);
+export function decodeState(raw,registry){
+  const legacy=raw?.schema===1;
+  const installed=decodeInstalled(raw?.installed,registry,{legacy:legacy&&!Object.hasOwn(raw,'installed')});
+  const active=installedRegistry(registry,installed);
+  return {schema:2,revision:raw?.schema===2&&Number.isSafeInteger(raw.revision)&&raw.revision>=0?raw.revision:0,
+    installed,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
+    theme:decodeTheme(raw?.theme),profiles:decodeProfiles(raw?.profiles,active),notices:decodeNotices(raw?.notices),
+    session:{mode:'local',paused:raw?.schema===2&&raw.session?.paused===true}};
+}
+function importLegacy(value,registry){
+  try{const raw=typeof value==='string'&&value.length<=512000?JSON.parse(value):null;return decodeState(raw?.schema===1?raw:null,registry);}
+  catch{return decodeState(null,registry);}
+}
+/** The only writer. Each request reads the durable snapshot, validates, commits,
+ * then reconciles event-driven services. Serialized even across concurrent views. */
+export function createAuthority({registry,repository,readGrants,services=createServiceManager(),clock=Date.now}){
+  let tail=Promise.resolve();
+  const queue=fn=>{const job=tail.then(fn);tail=job.catch(()=>{});return job;};
+  function run(message){
+    return queue(async()=>{
+      if(!plain(message)||typeof message.type!=='string')return error('Invalid framework request.');
+      let state,grants;
+      try{
+        const raw=await repository.load();
+        if(raw==null){
+          if(message.type!=='boot')return error('Open the desktop to initialize its storage.');
+          state=importLegacy(message.legacy,registry);await repository.save(state);
+        }else{
+          if(raw.schema!==2)return error('Unsupported storage version; no changes made.');
+          state=decodeState(raw,registry);
+        }
+        grants=permissionReport(await readGrants());
+        services.reconcile(state,grants);
+      }catch{return error('Framework storage or service unavailable. Try again.');}
+      const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants)}});
+      if(message.type==='boot'||message.type==='read')return respond();
+      if(state.session.paused&&message.type!=='session.resume')return respond(error('Resume the local workspace first.'));
+      const active=installedRegistry(registry,state.installed);
+      let next=null,event=null,detail='',reply={ok:true};
+      switch(message.type){
+        case 'window':{
+          const a=message.action,b=message.bounds;
+          if(!plain(a)||!windowActions.has(a.type)||!plain(b)||![b.w,b.h].every(n=>Number.isFinite(n)&&n>=1&&n<=20000))return respond(error('Invalid window request.'));
+          if(a.type==='open'&&!active.has(a.id))return respond(error('Application is not installed.'));
+          next={...state,workspace:transition(state.workspace,a,active,b)};break;
+        }
+        case 'theme':
+          if(!plain(message.patch))return respond(error('Invalid theme.'));
+          next={...state,theme:patchTheme(state.theme,message.patch)};break;
+        case 'installation':{
+          if(typeof message.install!=='boolean'||typeof message.id!=='string')return respond(error('Invalid installation request.'));
+          const result=changeInstallation(state.installed,registry,message.id,message.install);
+          if(!result.ok)return respond(result);
+          const installed=result.installed,appData={...state.appData},available=installedRegistry(registry,installed);
+          if(!message.install&&message.erase===true)delete appData[message.id];
+          next={...state,installed,appData,workspace:decodeWorkspace(state.workspace,available)??initialWorkspace(available),profiles:decodeProfiles(state.profiles,available)};
+          if(state.installed.includes(message.id)!==message.install){event=message.install?'installed':'uninstalled';detail=registry.get(message.id).title;}
+          break;
+        }
+        case 'app.data':{
+          if(!active.has(message.id))return respond(error('Application is not installed.'));
+          const data=encodeAppData(registry.get(message.id),message.value);
+          if(!data)return respond(error('Invalid application data.'));
+          next={...state,appData:{...state.appData,[message.id]:data}};break;
+        }
+        case 'profile.save':case 'profile.restore':case 'profile.delete':{
+          const result=changeProfile(state,message,active);if(!result.ok)return respond(result);
+          next=result.state;event={'profile.save':'layoutSaved','profile.restore':'layoutRestored','profile.delete':'layoutDeleted'}[message.type];detail=message.name.trim();break;
+        }
+        case 'notice.readAll':case 'notice.dismiss':case 'notice.clear':next=changeNotices(state,message);break;
+        case 'session.pause':next={...state,session:{mode:'local',paused:true}};break;
+        case 'session.resume':next={...state,session:{mode:'local',paused:false}};break;
+        case 'service.probe':
+          reply=services.probe(state,grants,message.app);if(!reply.ok)return respond(reply);
+          next={...state};event='probe';detail=registry.get(message.app).title;break;
+        default:return respond(error('Unknown framework operation.'));
+      }
+      if(event)next=addNotice(next,event,detail,clock());
+      next={...next,revision:state.revision+1};
+      try{await repository.save(next);}
+      catch{return respond(error('Could not save the change. Try again.'));}
+      state=next;
+      try{services.reconcile(state,grants);}catch{return respond(error('Saved; local service reconciliation failed. Reopen the desktop.'));}
+      return respond(reply);
+    });
+  }
+  return {run};
+}
+export function trustedSender(sender,id,url){
+  return sender?.id===id&&[url('popup.html'),url('desktop.html')].includes(sender.url)&&
+    (sender.origin===undefined||sender.origin===url('').replace(/\/$/,''));
+}

@@ -1,44 +1,43 @@
-# Superior MI Desktop Engine — foundation decision
+# Superior MI browser extension framework
 
-## Product boundary and initial completion
+## Mission and boundary
 
-The December 20 concept is the design baseline: original retro desktop chrome, pixel harbor wallpaper, launcher/shortcuts, taskbar and customizable themes. The desktop engine is the internal application and interface framework for the Superior MI browser extension, not a separate desktop product. The miniature and expanded desktops are two projections of the same engine, not different products or hosted pages. The browser toolbar directly opens popup.html; Expand navigates to desktop.html in a new regular tab. The browser controls the actual popup dimensions and tab/window sizing.
+A browser extension with a compact retro desktop-inspired interface and modular applications. Popup and expanded local tab project the same engine. The independently hosted website and the existing production release are not dependencies or modified by this branch. The clean development branch retains the production history, uses its own unpacked identity, and qualifies artifact-only. No remote code, account integration, native companion, AI, Shield or browser host authority is included.
 
-Develop a clean branch from released 0.4.37 without removing that history or impacting main. This branch replaces the legacy runtime/build tree with an isolated zero-permission desktop package. No legacy application is implicitly available. Production migration is a future explicit decision; no auto-update or release promotion.
+## Framework contracts
 
-## Boundaries
-
-| System | Current scope |
+| System | Local framework implementation |
 |---|---|
-| Desktop Shell | Desktop, shortcuts, Start/search, taskbar, clock, full-page link |
-| Application Manager | Validated packaged manifests, dependency validation, local installation, App Center, context lifecycle |
-| Window Manager | Pure transition/geometry, focus order, move, resize, minimize, maximize, close, task switching, tile/cascade/show desktop |
-| Appearance Manager | Ten original palettes, semantic style tokens, colors, built-in wallpapers, frame styles, opacity, text scale |
-| Workspace / Storage | Versioned local presentation and installation snapshot, app-owned small validated preferences; storage-event exchange across same-origin surfaces |
-| Command Palette | Start menu search and keyboard access, no arbitrary command execution |
-| Notification / Permission / Session / Service managers | Deferred — no fake status, grants, accounts, or background services |
+| Desktop Shell | Popup, expanded tab, installed shortcuts, launcher, taskbar, local status |
+| Application Manager | Packaged manifests, static dependency validation, installation, data retention/deletion, context disposal |
+| Window Manager | Pure normalized geometry, independent task and focus ordering, move/resize, minimize, maximize, close, tile/cascade/show |
+| Appearance Manager | Ten themes, seven color tokens, wallpapers, frames, opacity, text scale |
+| Workspace Manager | Up to eight named layouts, save/explicit replace/restore/delete, installed-app filtering |
+| Storage Manager | One serialized background owner, durable revisioned snapshot, one-time development migration, app-scoped validated data envelopes |
+| Command Palette | Search fixed commands and installed apps, Ctrl/Cmd+K, Enter/Escape; never executes typed text |
+| Notification Center | Thirty bounded, durable runtime events, unread count, mark read/dismiss/clear |
+| Permission Center | Actual browser grant inspection, declared service requirements, fail-closed service checks; no optional or host grants declared |
+| Session Manager | Local pause/resume across views, privacy curtain and request gate; not authentication or an account lock |
+| Service Manager | Packaged event-driven handler registry, availability derived from active app/session and actual grants, start/dispose on reconciliation; Window Lab probe is the qualification service |
 
-`main.js` is composition only. `engine/registry.js` validates and freezes descriptor identity, title, icon, min size, capabilities and mount function. `apps/` defines actual utilities; each returns a cleanup function when it subscribes or owns resources. Shell owns launcher and mounting; window-view owns window presentation/input; windows and geometry are DOM-free. Appearance and storage are separate. App context exposes only explicitly declared local interfaces. This is a modularity boundary, not untrusted code isolation.
+The system utility presents notices, grants, service availability and local session controls. Workspace presents saved layouts. Apps presents the install catalog. They are consumers of reusable contracts, not separate authorities.
 
-The workspace stores two independent orders: the window list is back-to-front stacking order; taskOrder is stable launch order. Only open/close/reset or an explicit future reorder action may change taskOrder. Focus, minimization, maximize, movement and layout commands do not. Existing schema-1 snapshots without taskOrder adopt their last visible button order, then persist it on the next write. Invalid, duplicate or missing IDs are reconciled against valid open windows.
+## Single-owner runtime
 
-Layout uses normalized rectangles; min sizes and viewport constraints are applied on render, without writing to storage merely because a view is resized. Deliberate window operations write the common snapshot immediately. New views read the current snapshot; storage events update open surfaces. Transient app internals are per surface, and closing a window unmounts that surface's app. Do not move application state into the shell; app-owned small preferences use separate validated envelopes within the local snapshot.
+`background.js` registers the permitted internal request channel and uses `engine/authority.js` to serialize all framework requests, loading the current persisted record and writing a complete new revision before acknowledging success. Both actual extension pages use `engine/store.js` as a read/command proxy; renderer subscriptions reconcile through chrome.storage.onChanged and re-read the background owner. Relative keyboard movement is applied to authoritative geometry. A storage failure leaves the prior revision intact and is surfaced rather than falsely reporting success.
 
-## Next focus (not implemented)
+The only browser permission is storage. Storage is restricted to trusted extension contexts. Only the popup/desktop extension URLs and matching runtime ID/origin may invoke the worker. A fixed dispatch switch rejects any other operation. The trusted packaged app registry exposes narrow scoped UI contexts and disposes them when closed/uninstalled/paused. No string-to-code, arbitrary messages to websites, native messaging, external connection, or remote assets.
 
-1. Qualify actual toolbar popup in Vivaldi, iterate visual proportions and user experience.
-2. Refine framework contracts: layout profiles, notification and command registries, robust single-owner storage and privileged lifecycle.
-3. Only then add account/session, permissions, and background service coordination under approved explicit security contracts. Reintroduce Shield and other features individually, with separately reviewed service ownership and privilege boundaries.
-4. Plan migration/identity and signed browser-managed distribution; qualify before replacing the installed release.
+Storage key `smi.framework.v2` contains installed IDs, app preferences (schema-versioned and decoder-validated, at most 8,192 serialized characters per app), normalized window layout, theme, saved layouts, notices and local session state. The first valid view boot imports the old development record `smi.desktop.engine.v1` once; it remains as a backup, never read again by an initialized worker. Old main data is not migrated. Unknown durable schema fails without overwriting. The local session contains no identity, secrets or account tokens. App data is not a credential vault.
 
-No Superior-MI-Web changes and no cross-repository source or build dependencies.
+## Application lifecycle
 
-## Application installation contract (0.5.2)
+Packaged descriptors include ID, version, category, dependency requirements, default/system/legacy installation policy, framework capabilities, optional validated data decoder and mount. Dependency cycles/missing IDs fail registration. System applications are protected; optional dependencies must be installed first, and required apps cannot be removed. Uninstall removes app windows/tasks/shortcuts and saved layout references, invalidates UI callbacks, and optionally deletes its data. Reinstall does not silently open windows. Fresh installs include the system utilities; Window Lab is optional and remains installed for users upgrading earlier builds.
 
-The App Center is the interface of the Application Manager, not a separate marketplace or a remote-code loader. Every descriptor is supplied at build time with an ID, semantic version, category, relevant framework capabilities, dependency IDs, system/default/legacy-install policy and mount function. The registry rejects unknown dependencies, cycles and system dependencies on optional apps. Optional applications require all dependencies to be installed explicitly; removing a dependency used by an installed app is blocked. Only the built-in App Center may request installation changes. The shell mounts only installed apps and uses the same filtered catalog for shortcuts, launcher and window restoration.
+Window stacking and task order are separate. Task order changes on open/close/reset/explicit restore, not activation or hide/show. Per-view transient app state is discarded on window closure/pause. Viewport resizing does not save geometry.
 
-The local installation record, data envelopes, and presentation snapshot are written together under the existing schema-1 storage key. Existing 0.5.0/0.5.1 snapshots retain the four original utilities and their layout; new installs begin with Workspace, Apps and Appearance. Window Lab is an optional development utility available in the catalog. It exercises install/uninstall, view cleanup and a small persistent test value. No placeholder privileged apps are listed as installable.
+## Service and permission qualification boundary
 
-Uninstall closes the app on all current projections, disposes mounted views and revokes local context callbacks, removes tasks and shortcuts, and blocks launch/restoration. The user chooses whether to retain or delete its app-owned preferences. Reinstallation does not automatically reopen windows. Storage changes must successfully persist before the UI reports installation or deletion success. Presentation writes read the latest record and cannot restore an app removed since the last local failed write. App preferences are app-ID scoped, schema-versioned and bounded (8,192 serialized characters per app); the registered decoder validates the value. This is not a credential vault or general file store.
+Our local service handler reconciles on every worker request. It is event driven; browser worker suspension is normal, and availability means authorized on demand, not a continuously running daemon. The non-privileged Window Lab probe exercises actual worker dispatch, grant checks, installation gating, local pause and disposal. Services must be registered at build time. The privacy curtain blocks requests and removes mounted views but can be resumed locally by design; it does not prove identity. Real permission requests/revocations, account authorization, sensitive-data storage, external cancellation/recovery protocols and privileged service handlers are integration work that must be individually reviewed before actual apps migrate. No fake grants or account status.
 
-There are no permissions or background services to revoke in this development build. The future Permission and Service managers must own real grants, background startup/cleanup and failure recovery before privileged applications are eligible for installation. Current cross-surface localStorage is last-write-wins, with event-based reconciliation, not a transactional authority; privileged lifecycle must move to a single background owner rather than relying on UI state. The descriptor API is a trusted-code modularity boundary, not code isolation. No remote execution exceptions are adopted.
+No Superior-MI-Web changes and no cross-repository source/build dependencies.
