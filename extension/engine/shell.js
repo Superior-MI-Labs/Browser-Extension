@@ -99,12 +99,16 @@ export function mountDesktop(mount,registry,store,surface){
         list:()=>active?structuredClone(store.get().profiles):[],action:(type,name,replace)=>active?store.profile(type,name,replace):unavailable
       });
       if(caps.has('system-view'))c.system=Object.freeze({
-        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone(store.diagnostics()),
+        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
           apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,capabilities:[...capabilities]}))}),
         notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable
       });
+      if(caps.has('connection-view'))c.connections=Object.freeze({
+        get:()=>active?structuredClone(store.diagnostics()?.connections):null,
+        refresh:()=>active?store.refresh():unavailable
+      });
       if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
-      if(['appearance','manage-apps','app-storage','workspace-profiles','system-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
+      if(['appearance','manage-apps','app-storage','workspace-profiles','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
         if(!active)return ()=>{};
         const off=store.subscribe((...args)=>{if(active)fn(...args);});
         subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};

@@ -36,7 +36,7 @@ export const system={
           el('h2',{text:'Installed application capabilities'}));
         const labels={'catalog':'Application catalog','launch':'Launch apps','arrange':'Arrange windows','appearance':'Appearance preferences',
           'manage-apps':'Installation management','app-storage':'Own local preferences','workspace-profiles':'Saved layouts',
-          'system-view':'Framework diagnostics','service-probe':'Local service probe'};
+          'system-view':'Framework diagnostics','service-probe':'Local service probe','connection-view':'Local connection inventory'};
         for(const app of state.apps){
           const requirements=(state.diagnostics?.services??[]).filter(service=>service.app===app.id).flatMap(service=>[...service.permissions,...service.origins]);
           children.push(el('article',{class:'system-row','data-permission-app':app.id},

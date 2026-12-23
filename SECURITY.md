@@ -8,4 +8,6 @@ Registered apps and UI pages are trusted packaged code, not hostile-code sandbox
 
 The local session pause provides a privacy screen and gates framework requests; anyone with local access can resume. It is not authentication, encryption, or protection against trusted extension code or the browser profile owner. No fake account, token, permission grants or security status. Browser-managed distribution and production migration require separate qualification and approval.
 
+A local installation ID is a random identifier, not a verified account or possession proof. Only the worker generates it in a separate durable record. Corrupt or unsupported records fail closed and are not replaced; a failed write never reports local registration. The Connections app cannot enroll, authenticate, grant permissions or dispatch actions. No remote target discovery is implemented. Real identity and delegation require the qualification gates in [Connections](docs/CONNECTIONS.md).
+
 The existing production extension and independent website are unchanged.

@@ -10,6 +10,7 @@ The toolbar opens the mini-desktop. Expand opens the local full-size tab. Move/r
 
 - **Apps:** discover installed/available packaged applications, install Window Lab, uninstall and choose keep/delete data. No actual executable download.
 - **Workspace:** save up to eight named normalized layouts, restore, replace or delete.
+- **Connections:** persistent profile-local installation ID and honest account, device and AI connection status. No remote enrollment or grant.
 - **System:** runtime notices, current browser grants, local service availability, privacy pause/resume.
 - **Window Lab:** optional test app with transient counter, persisted non-sensitive test label and real background worker probe.
 
@@ -17,4 +18,4 @@ The new storage-only background owner imports earlier development snapshots once
 
 ## Build and qualify
 
-Node 22+, Python 3. Run `npm test` and `npm run build`. The deterministic archive in dist is rooted at manifest.json, with a SHA-256 receipt. For isolated packaged Chromium: install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes a branch-only artifact after testing; it cannot deploy Pages. See [architecture](docs/ARCHITECTURE.md) and [security](SECURITY.md).
+Node 22+, Python 3. Run `npm test` and `npm run build`. The deterministic archive in dist is rooted at manifest.json, with a SHA-256 receipt. For isolated packaged Chromium: install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes a branch-only artifact after testing; it cannot deploy Pages. See [architecture](docs/ARCHITECTURE.md), [Connections roadmap](docs/CONNECTIONS.md) and [security](SECURITY.md).

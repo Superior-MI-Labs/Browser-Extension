@@ -5,6 +5,7 @@ import {fitRect,toPixels,fromPixels,tiles,validRect} from '../extension/engine/g
 import {emptyWorkspace,initialWorkspace,transition,decodeWorkspace} from '../extension/engine/windows.js';
 import {decodeTheme,patchTheme,presets} from '../extension/engine/theme.js';
 import {createAuthority,decodeState,trustedSender} from '../extension/engine/authority.js';
+import {createConnectionInventory} from '../extension/engine/connections.js';
 import {createServiceManager} from '../extension/engine/services.js';
 import {commands} from '../extension/engine/commands.js';
 import {registry as productionRegistry} from '../extension/catalog.js';
@@ -91,10 +92,10 @@ test('all ten palettes valid; invalid theme fields cannot produce URLs or arbitr
   assert.equal(patchTheme(t,{preset:'arcade'}).preset,'arcade');
 });
 
-function fixture({initial=null,services,readGrants=async()=>({permissions:['storage'],origins:[]})}={}){
+function fixture({initial=null,services,connections,readGrants=async()=>({permissions:['storage'],origins:[]})}={}){
   let data=initial,blocked=false;
   const repository={load:async()=>structuredClone(data),save:async next=>{if(blocked)throw Error('disk');data=structuredClone(next);}};
-  const authority=createAuthority({registry:productionRegistry,repository,readGrants,services,clock:()=>1700000000000});
+  const authority=createAuthority({registry:productionRegistry,repository,readGrants,services,connections,clock:()=>1700000000000});
   return {authority,repository,block:value=>blocked=value,run:message=>authority.run(message),get:()=>data};
 }
 const w=(type,id,rect)=>({type:'window',action:{type,id,rect},bounds:B});
@@ -120,7 +121,7 @@ test('serialized concurrent mutations and worker restart preserve all durable ch
 });
 test('installation gates launch, protected apps, saved layouts and scoped data',async()=>{
   const f=fixture();let r=await f.run(boot);
-  assert.deepEqual(r.state.installed,['workspace','apps','appearance','system']);
+  assert.deepEqual(r.state.installed,['workspace','apps','appearance','system','connections']);
   assert.equal((await f.run(w('open','lab'))).ok,false);
   assert.equal((await f.run(install('shield'))).ok,false);
   assert.equal((await f.run(install('apps',false))).ok,false);
@@ -196,7 +197,7 @@ test('service access checks actual grants, app activation, and known handlers',a
   const r=await f.run({type:'read'});assert.deepEqual(r.diagnostics.grants.permissions,['storage']);assert.equal(r.diagnostics.services[0].available,false);
 });
 test('command registry filters installed apps and fixed actions; message sender validation is exact',()=>{
-  const installed=['workspace','apps','appearance','system'];
+  const installed=['workspace','apps','appearance','system','connections'];
   assert.equal(commands(productionRegistry,installed,'Window Lab').length,0);
   assert.equal(commands(productionRegistry,[...installed,'lab'],'Window Lab')[0].app,'lab');
   assert.equal(commands(productionRegistry,installed,'tile')[0].action,'tile');
@@ -209,7 +210,7 @@ test('command registry filters installed apps and fixed actions; message sender 
 test('bad persisted app data, installation IDs and profile contents are sanitized',()=>{
   const s=decodeState({schema:2,revision:3,installed:['lab','unknown'],appData:{lab:{version:900,value:{label:'bad'}}},
     profiles:[{name:'Test',workspace:{windows:[{id:'unknown',rect:{x:0,y:0,w:1,h:1}}]}}]},productionRegistry);
-  assert.deepEqual(s.installed,['workspace','apps','appearance','lab','system']);
+  assert.deepEqual(s.installed,['workspace','apps','appearance','lab','system','connections']);
   assert.equal(Object.hasOwn(s.appData,'lab'),false);assert.equal(s.profiles[0].workspace.windows.length,0);
 });
 test('rapid relative keyboard moves are applied against the latest geometry',async()=>{
@@ -219,4 +220,56 @@ test('rapid relative keyboard moves are applied against the latest geometry',asy
   await Promise.all([f.run(action),f.run(action),f.run(action)]);
   const final=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
   assert.ok(final-initial>30/B.w);
+});
+
+function connectionFixture(initial){
+  let record=initial,writes=0,fail=false;
+  const repository={load:async()=>structuredClone(record),save:async value=>{
+    if(fail)throw Error('disk');record=structuredClone(value);writes++;
+  }};
+  return {repository,get:()=>record,writes:()=>writes,fail:value=>fail=value,
+    service:()=>createConnectionInventory({repository})};
+}
+test('local installation identity is worker-generated, shared across views, and independent of workspace migration',async()=>{
+  const a=connectionFixture(),f=fixture({connections:a.service()});
+  const legacy=JSON.stringify({schema:1,installation:{schema:1,id:'caller-chosen'},account:'verified'});
+  const results=await Promise.all([f.run({...boot,legacy,account:'verified',installationId:'caller-chosen'}),f.run(boot),f.run({type:'read'})]);
+  const id=results[0].diagnostics.connections.installation.id;
+  assert.match(id,/^[0-9a-f-]{36}$/);assert.equal(a.writes(),1);
+  for(const result of results){
+    assert.equal(result.diagnostics.connections.installation.id,id);
+    assert.equal(result.diagnostics.connections.account,'not-connected');
+    assert.equal(result.diagnostics.connections.delegation,'unavailable');
+    assert.equal(result.diagnostics.connections.enrollment,'not-enrolled');
+    assert.equal(result.diagnostics.connections.nativeCompanion,'not-integrated');
+    assert.equal(Object.hasOwn(result.state,'installation'),false);
+  }
+  const restart=createAuthority({registry:productionRegistry,repository:f.repository,
+    readGrants:async()=>({permissions:['storage'],origins:[]}),connections:a.service()});
+  assert.equal((await restart.run({type:'read'})).diagnostics.connections.installation.id,id);
+  assert.notEqual((await connectionFixture().service().inspect()).installation.id,id);
+  assert.equal(a.writes(),1);
+});
+test('corrupt or unwriteable installation identity fails closed without rotating or blocking the local desktop',async()=>{
+  for(const invalid of [null,{schema:2,id:'bad'},{schema:1,id:'bad'},{schema:1,id:'00000000-0000-4000-8000-000000000000',account:'verified'}]){
+    const a=connectionFixture(invalid),f=fixture({connections:a.service()});
+    const r=await f.run(boot);
+    assert.ok(r.ok);assert.deepEqual(r.diagnostics.connections.installation,{status:'unavailable'});
+    assert.deepEqual(a.get(),invalid);assert.equal(a.writes(),0);
+  }
+  const a=connectionFixture();a.fail(true);
+  const f=fixture({connections:a.service()});
+  assert.deepEqual((await f.run(boot)).diagnostics.connections.installation,{status:'unavailable'});
+  assert.equal(a.get(),undefined);a.fail(false);
+  assert.equal((await f.run({type:'read'})).diagnostics.connections.installation.status,'local');
+});
+test('connections is a protected read-only system utility, not an enrollment or dispatch interface',async()=>{
+  const f=fixture({connections:connectionFixture().service()});await f.run(boot);
+  assert.equal((await f.run(install('connections',false))).ok,false);
+  assert.ok((await f.run(w('open','connections'))).ok);
+  for(const type of ['connection.link','connection.enroll','account.signIn','grant','remote.execute','connections.rename']){
+    const r=await f.run({type,account:{verified:true},target:'device',grant:'all'});
+    assert.equal(r.ok,false);assert.equal(r.diagnostics.connections.delegation,'unavailable');
+  }
+  assert.throws(()=>createRegistry([{...desc('test'),capabilities:['connection-view']}]));
 });

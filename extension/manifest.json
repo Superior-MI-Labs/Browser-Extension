@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Superior MI Desktop (Development)",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Local Superior MI extension framework development build. No browser, device or account access.",
   "minimum_chrome_version": "116",
   "action": {

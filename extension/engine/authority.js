@@ -26,13 +26,13 @@ function importLegacy(value,registry){
 }
 /** The only writer. Each request reads the durable snapshot, validates, commits,
  * then reconciles event-driven services. Serialized even across concurrent views. */
-export function createAuthority({registry,repository,readGrants,services=createServiceManager(),clock=Date.now}){
+export function createAuthority({registry,repository,readGrants,services=createServiceManager(),connections,clock=Date.now}){
   let tail=Promise.resolve();
   const queue=fn=>{const job=tail.then(fn);tail=job.catch(()=>{});return job;};
   function run(message){
     return queue(async()=>{
       if(!plain(message)||typeof message.type!=='string')return error('Invalid framework request.');
-      let state,grants;
+      let state,grants,inventory;
       try{
         const raw=await repository.load();
         if(raw==null){
@@ -44,8 +44,9 @@ export function createAuthority({registry,repository,readGrants,services=createS
         }
         grants=permissionReport(await readGrants());
         services.reconcile(state,grants);
+        inventory=connections?await connections.inspect():null;
       }catch{return error('Framework storage or service unavailable. Try again.');}
-      const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants)}});
+      const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
       if(message.type==='boot'||message.type==='read')return respond();
       if(state.session.paused&&message.type!=='session.resume')return respond(error('Resume the local workspace first.'));
       const active=installedRegistry(registry,state.installed);

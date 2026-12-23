@@ -206,6 +206,24 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         for page in (full,p):
             expect(page.get_by_role("region",name="Paused workspace")).to_be_hidden()
             expect(page.get_by_role("region",name="System")).to_have_count(1)
+        # A real local installation identity is shared by both desktop surfaces;
+        # the Connection Center cannot claim an account or grant remote access.
+        full.get_by_role("button",name="Command palette").click()
+        full.get_by_role("searchbox",name="Search commands").fill("open connections")
+        full.get_by_role("searchbox",name="Search commands").press("Enter")
+        conn=full.get_by_role("region",name="Connections")
+        conn.get_by_role("button",name="Maximize Connections").click()
+        expect(conn.get_by_text("Not connected",exact=True)).to_be_visible()
+        expect(conn.get_by_text("Not enrolled",exact=True)).to_be_visible()
+        expect(conn.get_by_text("Not integrated",exact=True)).to_be_visible()
+        expect(conn.get_by_text("Unavailable",exact=True)).to_be_visible()
+        installation=conn.locator("[data-installation-id]").inner_text()
+        assert len(installation)==36
+        expect(p.get_by_role("region",name="Connections").locator("[data-installation-id]")).to_have_text(installation)
+        conn.get_by_role("button",name="Refresh connection status").click()
+        expect(conn.get_by_role("status")).to_have_text("Status refreshed.")
+        full.screenshot(path=str(out/"connections.png"),animations="disabled")
+        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'connection.enroll',account:'claimed'}).then(r=>r.ok)")
         # A burst of two durable writes must both survive rather than clobber each other.
         results=full.evaluate("""async()=>Promise.all([
           chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'frost'}}),
@@ -230,6 +248,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(reopened.get_by_role("main",name="Desktop workspace")).to_be_visible()
         data=reopened.evaluate("async()=>(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2']")
         assert data["theme"]["preset"]=="frost" and "lab" in data["installed"]
+        assert reopened.evaluate("async()=>(await chrome.storage.local.get('smi.connections.installation.v1'))['smi.connections.installation.v1'].id")==installation
         assert any(x["name"]=="Concurrent" for x in data["profiles"])
         assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")

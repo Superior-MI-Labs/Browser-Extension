@@ -161,3 +161,6 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .privacy-curtain h2{margin:0}
 .privacy-curtain p{color:var(--muted)}
 .boot-error{padding:20px}
+
+/* Read-only local installation identifier; wraps even in the compact popup. */
+.installation-id{font-family:monospace;overflow-wrap:anywhere;user-select:text;margin:6px 0}

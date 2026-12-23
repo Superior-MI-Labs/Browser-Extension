@@ -2,7 +2,7 @@
 
 ## Mission and boundary
 
-A browser extension with a compact retro desktop-inspired interface and modular applications. Popup and expanded local tab project the same engine. The independently hosted website and the existing production release are not dependencies or modified by this branch. The clean development branch retains the production history, uses its own unpacked identity, and qualifies artifact-only. No remote code, account integration, native companion, AI, Shield or browser host authority is included.
+A browser extension with a compact retro desktop-inspired interface and modular applications. Popup and expanded local tab project the same engine. The independently hosted website and the existing production release are not dependencies or modified by this branch. The clean development branch retains the production history, uses its own unpacked identity, and qualifies artifact-only. No remote code, live account integration, native companion, AI, Shield or browser host authority is included. The approved next focus is documented in [Connections](CONNECTIONS.md).
 
 ## Framework contracts
 
@@ -18,6 +18,7 @@ A browser extension with a compact retro desktop-inspired interface and modular 
 | Notification Center | Thirty bounded, durable runtime events, unread count, mark read/dismiss/clear |
 | Permission Center | Actual browser grant inspection, declared service requirements, fail-closed service checks; no optional or host grants declared |
 | Session Manager | Local pause/resume across views, privacy curtain and request gate; not authentication or an account lock |
+| Connections inventory | Profile-local worker-generated ID; read-only status, no account, enrollment, or delegated access |
 | Service Manager | Packaged event-driven handler registry, availability derived from active app/session and actual grants, start/dispose on reconciliation; Window Lab probe is the qualification service |
 
 The system utility presents notices, grants, service availability and local session controls. Workspace presents saved layouts. Apps presents the install catalog. They are consumers of reusable contracts, not separate authorities.
@@ -28,7 +29,7 @@ The system utility presents notices, grants, service availability and local sess
 
 The only browser permission is storage. Storage is restricted to trusted extension contexts. Only the popup/desktop extension URLs and matching runtime ID/origin may invoke the worker. A fixed dispatch switch rejects any other operation. The trusted packaged app registry exposes narrow scoped UI contexts and disposes them when closed/uninstalled/paused. No string-to-code, arbitrary messages to websites, native messaging, external connection, or remote assets.
 
-Storage key `smi.framework.v2` contains installed IDs, app preferences (schema-versioned and decoder-validated, at most 8,192 serialized characters per app), normalized window layout, theme, saved layouts, notices and local session state. The first valid view boot imports the old development record `smi.desktop.engine.v1` once; it remains as a backup, never read again by an initialized worker. Old main data is not migrated. Unknown durable schema fails without overwriting. The local session contains no identity, secrets or account tokens. App data is not a credential vault.
+Storage key `smi.framework.v2` contains installed IDs, app preferences (schema-versioned and decoder-validated, at most 8,192 serialized characters per app), normalized window layout, theme, saved layouts, notices and local session state. The first valid view boot imports the old development record `smi.desktop.engine.v1` once; it remains as a backup, never read again by an initialized worker. Old main data is not migrated. Unknown durable schema fails without overwriting. The local session contains no identity, secrets or account tokens. App data is not a credential vault. The separate `smi.connections.installation.v1` record holds only a schema version and random installation UUID; it is not part of workspace migration, a grant or a credential. The protected Connections app reads this worker inventory. Malformed records are preserved and reported unavailable.
 
 ## Application lifecycle
 
