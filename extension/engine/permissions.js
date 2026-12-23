@@ -1,8 +1,12 @@
-/** Grant inspection and fail-closed authorization for registered service handlers. */
+/** Grant inspection and fail-closed authorization for registered service handlers.
+ * This storage-only build must have a named permissions array. An absent origins
+ * array is valid for a profile with no host grants. Malformed responses are not grants. */
+const stringList=value=>Array.isArray(value)&&value.every(p=>typeof p==='string'&&p.length>0);
 export function permissionReport(grants){
-  const permissions=Array.isArray(grants?.permissions)?[...new Set(grants.permissions.filter(p=>typeof p==='string'))].sort():[];
-  const origins=Array.isArray(grants?.origins)?[...new Set(grants.origins.filter(p=>typeof p==='string'))].sort():[];
-  return {permissions,origins,available:grants!==null&&typeof grants==='object'};
+  const available=grants!==null&&typeof grants==='object'&&!Array.isArray(grants)&&
+    stringList(grants.permissions)&&(grants.origins===undefined||stringList(grants.origins));
+  return {permissions:available?[...new Set(grants.permissions)].sort():[],
+    origins:available?[...new Set(grants.origins??[])].sort():[],available};
 }
 export function authorizeService(state,descriptor,grants){
   return !state.session.paused&&state.installed.includes(descriptor.app)&&grants.available&&

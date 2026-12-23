@@ -1,5 +1,7 @@
 # Connections foundation — approved next focus (2026-12-23)
 
+This is a subordinate plan for priorities 2–4 of the [master roadmap](ROADMAP.md). Local inventory is an early foundation, not acceptance of the Connection Center or authorization milestones.
+
 ## Mission lock
 
 Evolve the independent, locally packaged browser extension into the trusted user-facing control plane for Superior MI applications and authorized connections. The mini-desktop and expanded local desktop stay our own extension UI. Sign-in, per-installation enrollment, endpoint discovery/selection and bounded delegation are the next phase. Existing Superior MI account identity and gateway contracts are reused at explicit service boundaries; the website is neither embedded nor required at runtime, and its source/build is not imported. Do not restore cross-repo desktop architecture. No application migration, generic remote executor or new identity provider is authorized by this phase.

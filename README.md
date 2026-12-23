@@ -18,4 +18,4 @@ The new storage-only background owner imports earlier development snapshots once
 
 ## Build and qualify
 
-Node 22+, Python 3. Run `npm test` and `npm run build`. The deterministic archive in dist is rooted at manifest.json, with a SHA-256 receipt. For isolated packaged Chromium: install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes a branch-only artifact after testing; it cannot deploy Pages. See [architecture](docs/ARCHITECTURE.md), [Connections roadmap](docs/CONNECTIONS.md) and [security](SECURITY.md).
+Node 22+, Python 3. Run `npm test` and `npm run build`. The deterministic archive in dist is rooted at manifest.json, with a SHA-256 receipt. For isolated packaged Chromium: install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes a branch-only artifact after testing; it cannot deploy Pages. See [master roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [developer guide](docs/DEVELOPMENT.md), [Connections plan](docs/CONNECTIONS.md) and [security](SECURITY.md).

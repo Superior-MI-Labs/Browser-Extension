@@ -252,4 +252,11 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert any(x["name"]=="Concurrent" for x in data["profiles"])
         assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")
+        # Fault injection exclusively in the disposable test profile: a present
+        # corrupt record is not treated as first-run storage or silently replaced.
+        reopened.evaluate("()=>chrome.storage.local.set({'smi.framework.v2':null})")
+        reopened.reload()
+        expect(reopened.get_by_text("Desktop unavailable",exact=True)).to_be_visible()
+        assert reopened.evaluate("async()=>{const x=await chrome.storage.local.get('smi.framework.v2');return Object.hasOwn(x,'smi.framework.v2')&&x['smi.framework.v2']===null}")
+        print("PASS malformed persisted snapshot is preserved; startup fails closed")
     finally:restarted.close()

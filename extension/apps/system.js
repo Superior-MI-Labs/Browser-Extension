@@ -31,7 +31,7 @@ export const system={
       if(selected==='permissions'){
         children.push(el('h2',{text:'Current browser grants'}),el('p',{text:state.diagnostics?.grants?.available?'Reported by the browser.':'Grant information unavailable.'}));
         for(const permission of state.diagnostics?.grants?.permissions??[])children.push(el('article',{class:'system-row'},el('strong',{text:permission}),el('span',{class:'catalog-tag',text:permission==='storage'?'Required · framework':'Granted'})));
-        children.push(el('h2',{text:'Website access'}),el('p',{text:(state.diagnostics?.grants?.origins??[]).join(', ')||'No host grants.'}),
+        children.push(el('h2',{text:'Website access'}),el('p',{text:state.diagnostics?.grants?.available?((state.diagnostics.grants.origins??[]).join(', ')||'No host grants.'):'Host grant information unavailable.'}),
           el('p',{text:'No optional browser permissions are declared in this build. Applications cannot request additional privileges.'}),
           el('h2',{text:'Installed application capabilities'}));
         const labels={'catalog':'Application catalog','launch':'Launch apps','arrange':'Arrange windows','appearance':'Appearance preferences',
@@ -46,9 +46,10 @@ export const system={
       }
       if(selected==='services'){
         children.push(el('h2',{text:'Event-driven local services'}),el('p',{text:'The browser wakes our background worker for requests; no continuous process is claimed.'}));
+        if(!Array.isArray(state.diagnostics?.services))children.push(el('p',{text:'Service status unavailable. Reopen or refresh the desktop.'}));
         for(const service of state.diagnostics?.services??[])children.push(el('article',{class:'system-row'},
           el('div',{class:'catalog-meta'},el('strong',{text:service.title}),el('p',{text:service.mode})),
-          el('span',{class:'catalog-tag',text:service.available?'Available':'Inactive'})));
+          el('span',{class:'catalog-tag',text:service.available?'Available':service.faulted?'Faulted':'Inactive'})));
       }
       if(selected==='session'){
         children.push(el('h2',{text:'Local workspace'}),el('p',{text:'No account is connected. Your saved state stays in this browser.'}),

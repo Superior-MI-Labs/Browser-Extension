@@ -2,7 +2,7 @@
 
 ## Mission and boundary
 
-A browser extension with a compact retro desktop-inspired interface and modular applications. Popup and expanded local tab project the same engine. The independently hosted website and the existing production release are not dependencies or modified by this branch. The clean development branch retains the production history, uses its own unpacked identity, and qualifies artifact-only. No remote code, live account integration, native companion, AI, Shield or browser host authority is included. The approved next focus is documented in [Connections](CONNECTIONS.md).
+A browser extension with a compact retro desktop-inspired interface and modular applications. Popup and expanded local tab project the same engine. The independently hosted website and the existing production release are not dependencies or modified by this branch. The clean development branch retains the production history, uses its own unpacked identity, and qualifies artifact-only. No remote code, live account integration, native companion, AI, Shield or browser host authority is included. The governing order is the [master roadmap](ROADMAP.md); the approved connection phase is documented in [Connections](CONNECTIONS.md). See the [developer guide](DEVELOPMENT.md) for app and service contracts.
 
 ## Framework contracts
 

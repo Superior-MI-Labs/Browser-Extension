@@ -1,0 +1,28 @@
+# Developing packaged applications
+
+Start with [architecture](ARCHITECTURE.md), [master roadmap](ROADMAP.md) and [security](../SECURITY.md). The rebuild is a local extension, not the website or a remote renderer. The worker owns runtime state; applications are consumers of the framework.
+
+## Where code goes
+
+- `extension/apps/<id>.js`: the application descriptor and presentation. Use the provided context, not direct storage mutation or browser privileges.
+- `extension/catalog.js`: explicitly register each packaged descriptor. An installed app is activation of reviewed packaged code, never downloaded executable code.
+- `extension/engine/registry.js`: validate the descriptor, dependencies and capability contract. New privileged capabilities require a reviewed boundary; do not add generic dispatch.
+- `extension/engine/authority.js`: fixed worker operations, validation, serialization and durable commit; `store.js` is the view proxy. The shell manages window and application lifecycle, not domain policy.
+- `extension/engine/services.js`: synchronous, event-driven local service lifecycle; current probe is non-privileged. A future privileged/asynchronous service needs its own reviewed cancellation/recovery protocol.
+- `tests/engine.test.mjs`: deterministic behavior, rejected input, lifecycle and faults. `tests/browser.py`: actual packaged MV3 runtime, popup/full desktop, relaunch and persistence.
+
+## Application contract
+
+Use the existing Window Lab as a representative optional app. Provide stable ID, title, icon, description, version, category, minimum dimensions, explicit installation policy, packaged dependency IDs, required framework capabilities, and `mount(body, ctx)`. Register only capabilities the app needs. A storage consumer declares a versioned data decoder; keep its data bounded, non-sensitive and separate from credentials. Return a cleanup function for listeners/resources. A closed/uninstalled/paused app loses its UI context; do not retain callbacks that bypass lifecycle. Hide/minimize preserves live view state; close disposes it.
+
+Use DOM helpers and text content for user-provided strings. Reuse theme tokens, standard window chrome and command/launcher infrastructure. Verify keyboard operation and the compact popup as well as the full tab.
+
+## Runtime and fault rules
+
+Missing storage can initialize once; an explicitly corrupt or unsupported durable record must not be silently replaced. Framework-owned records remain separate from account/device credentials. A request only acknowledges a durable write after successful persistence. Missing or malformed grant inspection must disable service dispatch, not act as an empty successful grant lookup; a failed service is unavailable, and faulted instances are not started again in the same worker. A fresh worker reconciles from actual stored state and actual browser grants. This local synchronous lifecycle is not a substitute for durable revocation or cleanup of future privileged services.
+
+Test startup, install/uninstall and data retention, concurrent views, restart, local pause/resume, denied input, unavailable storage/grants/service and stale context. Never infer authentication from local UUID, workspace pause, app installation, or a browser permission.
+
+## Qualification
+
+Run `npm test`, `npm run build`, and `python3 tests/browser.py` using an isolated Playwright Chromium. Do not modify the user's real browser profile or stable extension. The branch CI produces an unpackable artifact only and checks the storage-only manifest; additions to privileges or network access require review and their own live qualification. Record exact source and evidence, including any skipped/unavailable test. Use a separately approved production migration and browser distribution path.

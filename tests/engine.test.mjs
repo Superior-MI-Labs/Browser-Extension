@@ -6,6 +6,7 @@ import {emptyWorkspace,initialWorkspace,transition,decodeWorkspace} from '../ext
 import {decodeTheme,patchTheme,presets} from '../extension/engine/theme.js';
 import {createAuthority,decodeState,trustedSender} from '../extension/engine/authority.js';
 import {createConnectionInventory} from '../extension/engine/connections.js';
+import {createStore} from '../extension/engine/store.js';
 import {createServiceManager} from '../extension/engine/services.js';
 import {commands} from '../extension/engine/commands.js';
 import {registry as productionRegistry} from '../extension/catalog.js';
@@ -92,7 +93,7 @@ test('all ten palettes valid; invalid theme fields cannot produce URLs or arbitr
   assert.equal(patchTheme(t,{preset:'arcade'}).preset,'arcade');
 });
 
-function fixture({initial=null,services,connections,readGrants=async()=>({permissions:['storage'],origins:[]})}={}){
+function fixture({initial=undefined,services,connections,readGrants=async()=>({permissions:['storage'],origins:[]})}={}){
   let data=initial,blocked=false;
   const repository={load:async()=>structuredClone(data),save:async next=>{if(blocked)throw Error('disk');data=structuredClone(next);}};
   const authority=createAuthority({registry:productionRegistry,repository,readGrants,services,connections,clock:()=>1700000000000});
@@ -180,7 +181,7 @@ test('notifications are bounded, read, dismissed and persisted; no generic event
 });
 test('local pause disables services and all mutations until resume; cleanup is ordered',async()=>{
   const calls=[];
-  const service={id:'lab-probe',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {dispose(){calls.push('stop');},probe(){calls.push('probe');return {ok:true};}};}};
+  const service={id:'lab-probe',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {dispose(){calls.push('stop');},probe(){calls.push('probe');return {ok:true,message:'Probed.'};}};}};
   const f=fixture({services:createServiceManager([service])});
   await f.run(boot);assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
   await f.run(install());assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);
@@ -272,4 +273,75 @@ test('connections is a protected read-only system utility, not an enrollment or 
     assert.equal(r.ok,false);assert.equal(r.diagnostics.connections.delegation,'unavailable');
   }
   assert.throws(()=>createRegistry([{...desc('test'),capabilities:['connection-view']}]));
+});
+
+
+test('malformed present state and invalid durable revision are not overwritten',async()=>{
+  for(const initial of [null,false,0,[],{}, {schema:2,revision:-1},{schema:2,revision:'1'},{schema:2,revision:2**53}]){
+    const f=fixture({initial});const r=await f.run(boot);
+    assert.equal(r.ok,false);assert.deepEqual(f.get(),initial);
+  }
+  const initial={...decodeState(undefined,productionRegistry),revision:Number.MAX_SAFE_INTEGER};
+  const f=fixture({initial});assert.ok((await f.run(boot)).ok);
+  assert.equal((await f.run(install())).ok,false);assert.deepEqual(f.get(),initial);
+});
+test('grant inspection failure stops active services, denies probes, and recovers explicitly',async()=>{
+  let grants={permissions:['storage']},fail=false,starts=0,stops=0,probes=0;
+  const service={id:'lab',app:'lab',title:'Probe',permissions:[],origins:[],start(){
+    starts++;return {dispose(){stops++;},probe(){probes++;return {ok:true,message:'Probed.'};}};
+  }};
+  const f=fixture({services:createServiceManager([service]),readGrants:async()=>{if(fail)throw Error('unavailable');return grants;}});
+  await f.run(boot);await f.run(install());
+  assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);assert.equal(starts,1);
+  fail=true;
+  let r=await f.run({type:'read'});assert.ok(r.ok);assert.equal(r.diagnostics.grants.available,false);
+  assert.equal(r.diagnostics.services[0].available,false);assert.equal(stops,1);
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  fail=false;
+  for(const malformed of [{},[],{permissions:['storage',0]},{permissions:['storage'],origins:'invalid'}]){
+    grants=malformed;r=await f.run({type:'read'});assert.equal(r.diagnostics.grants.available,false);
+    assert.equal(r.diagnostics.services[0].available,false);
+  }
+  assert.equal(starts,1);assert.equal(probes,1);
+  grants={permissions:['storage'],origins:[]};
+  assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);assert.equal(starts,2);assert.equal(probes,2);
+});
+test('failed services lose dispatch authority without falsely reporting availability or obstructing other cleanup',async()=>{
+  let starts=0,probes=0,disposed=0;
+  const bad={id:'fault',app:'lab',title:'Fault',permissions:[],origins:[],start(){starts++;throw Error('start');}};
+  const healthy={id:'healthy',app:'lab',title:'Healthy',permissions:[],origins:[],start(){
+    return {dispose(){disposed++;},probe(){probes++;return {ok:true,message:'OK'};}};
+  }};
+  const cleanupFault={id:'cleanup',app:'lab',title:'Cleanup fault',permissions:[],origins:[],start(){
+    return {dispose(){throw Error('cleanup');},probe(){throw Error('probe');}};
+  }};
+  const f=fixture({services:createServiceManager([bad,cleanupFault,healthy])});
+  await f.run(boot);let r=await f.run(install());
+  assert.ok(r.ok);assert.equal(r.diagnostics.services[0].available,false);assert.equal(r.diagnostics.services[0].faulted,true);
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  r=await f.run({type:'session.pause'});assert.ok(r.ok);
+  assert.ok(r.diagnostics.services.every(s=>!s.available));
+  assert.equal(r.diagnostics.services[1].faulted,true);assert.equal(disposed,1);
+  await f.run({type:'session.resume'});assert.equal(starts,1);assert.equal(probes,0);
+  r=await f.run({type:'read'});assert.equal(r.diagnostics.services[1].available,false);assert.equal(r.diagnostics.services[2].available,true);
+});
+test('a throwing probe is quarantined for the worker lifetime',async()=>{
+  let starts=0,stops=0;
+  const service={id:'lab',app:'lab',title:'Probe',permissions:[],origins:[],start(){
+    starts++;return {probe(){throw Error('failure');},dispose(){stops++;}};
+  }};
+  const f=fixture({services:createServiceManager([service])});await f.run(boot);await f.run(install());
+  const r=await f.run({type:'service.probe',app:'lab'});assert.equal(r.ok,false);
+  assert.equal(r.diagnostics.services[0].available,false);assert.equal(r.diagnostics.services[0].faulted,true);
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);assert.equal(starts,1);assert.equal(stops,1);
+});
+test('renderer drops stale diagnostic claims on worker loss without destroying last durable workspace',async()=>{
+  const f=fixture();let fail=false;
+  const listener={addListener(){},removeListener(){}};
+  const api={runtime:{async sendMessage(m){if(fail)throw Error('worker lost');return f.run(m);}},storage:{onChanged:listener}};
+  const store=await createStore(api,productionRegistry,null);
+  const original=store.get();assert.equal(store.diagnostics().grants.available,true);
+  fail=true;assert.equal((await store.refresh()).ok,false);assert.equal(store.diagnostics(),undefined);
+  assert.equal(store.get(),original);assert.equal(store.isPersistent(),false);
+  fail=false;assert.ok((await store.refresh()).ok);assert.equal(store.diagnostics().grants.available,true);store.dispose();
 });

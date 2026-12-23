@@ -35,19 +35,22 @@ export function createAuthority({registry,repository,readGrants,services=createS
       let state,grants,inventory;
       try{
         const raw=await repository.load();
-        if(raw==null){
-          if(message.type!=='boot')return error('Open the desktop to initialize its storage.');
+        if(raw===undefined){
+          if(message.type!=='boot'){services.suspend();return error('Open the desktop to initialize its storage.');}
           state=importLegacy(message.legacy,registry);await repository.save(state);
         }else{
-          if(raw.schema!==2)return error('Unsupported storage version; no changes made.');
+          if(!plain(raw)||raw.schema!==2||!Number.isSafeInteger(raw.revision)||raw.revision<0){
+            services.suspend();return error('Invalid or unsupported storage record; no changes made.');
+          }
           state=decodeState(raw,registry);
         }
-        grants=permissionReport(await readGrants());
+        try{grants=permissionReport(await readGrants());}catch{grants=permissionReport(null);}
         services.reconcile(state,grants);
         inventory=connections?await connections.inspect():null;
-      }catch{return error('Framework storage or service unavailable. Try again.');}
+      }catch{services.suspend();return error('Framework storage or service unavailable. Try again.');}
       const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
       if(message.type==='boot'||message.type==='read')return respond();
+      if(state.revision===Number.MAX_SAFE_INTEGER)return respond(error('Storage revision limit reached; no changes made.'));
       if(state.session.paused&&message.type!=='session.resume')return respond(error('Resume the local workspace first.'));
       const active=installedRegistry(registry,state.installed);
       let next=null,event=null,detail='',reply={ok:true};

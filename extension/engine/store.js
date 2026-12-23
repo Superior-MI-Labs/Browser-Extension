@@ -15,6 +15,7 @@ export async function createStore(api,registry,legacyStorage){
     if(result?.state&&(!state||result.state.revision>=state.revision)){
       state=result.state;diagnostics=result.diagnostics;
     }
+    if(!result?.state)diagnostics=undefined;
     persistent=Boolean(result?.state)&&!String(result?.message??'').startsWith('Could not save');
     if(state)notify();
     return result??{ok:false,message:'No framework response.'};

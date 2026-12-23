@@ -4,7 +4,7 @@ import {createConnectionInventory,INSTALLATION_KEY} from './engine/connections.j
 const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const authority=createAuthority({registry,
   repository:{
-    async load(){await restricted;return (await chrome.storage.local.get(STATE_KEY))[STATE_KEY]??null;},
+    async load(){await restricted;return (await chrome.storage.local.get(STATE_KEY))[STATE_KEY];},
     async save(state){await restricted;await chrome.storage.local.set({[STATE_KEY]:state});}
   },
   connections:createConnectionInventory({repository:{
