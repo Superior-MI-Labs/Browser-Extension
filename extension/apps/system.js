@@ -32,7 +32,17 @@ export const system={
         children.push(el('h2',{text:'Current browser grants'}),el('p',{text:state.diagnostics?.grants?.available?'Reported by the browser.':'Grant information unavailable.'}));
         for(const permission of state.diagnostics?.grants?.permissions??[])children.push(el('article',{class:'system-row'},el('strong',{text:permission}),el('span',{class:'catalog-tag',text:permission==='storage'?'Required · framework':'Granted'})));
         children.push(el('h2',{text:'Website access'}),el('p',{text:(state.diagnostics?.grants?.origins??[]).join(', ')||'No host grants.'}),
-          el('p',{text:'No optional browser permissions are declared in this build. Applications cannot request additional privileges.'}));
+          el('p',{text:'No optional browser permissions are declared in this build. Applications cannot request additional privileges.'}),
+          el('h2',{text:'Installed application capabilities'}));
+        const labels={'catalog':'Application catalog','launch':'Launch apps','arrange':'Arrange windows','appearance':'Appearance preferences',
+          'manage-apps':'Installation management','app-storage':'Own local preferences','workspace-profiles':'Saved layouts',
+          'system-view':'Framework diagnostics','service-probe':'Local service probe'};
+        for(const app of state.apps){
+          const requirements=(state.diagnostics?.services??[]).filter(service=>service.app===app.id).flatMap(service=>[...service.permissions,...service.origins]);
+          children.push(el('article',{class:'system-row','data-permission-app':app.id},
+            el('div',{class:'catalog-meta'},el('strong',{text:app.title}),el('p',{text:app.capabilities.map(c=>labels[c]??c).join(' · ')||'No framework capabilities'}),
+              el('small',{text:requirements.length?'Service grant requirements: '+requirements.join(', '):'No privileged service grants'}))));
+        }
       }
       if(selected==='services'){
         children.push(el('h2',{text:'Event-driven local services'}),el('p',{text:'The browser wakes our background worker for requests; no continuous process is claimed.'}));

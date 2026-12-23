@@ -191,6 +191,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         sys.get_by_role("button",name="Permissions",exact=True).click()
         expect(sys.get_by_text("storage",exact=True)).to_be_visible()
         expect(sys.get_by_text("No host grants.",exact=True)).to_be_visible()
+        expect(sys.locator("[data-permission-app=lab]")).to_contain_text("Local service probe")
         sys.get_by_role("button",name="Services",exact=True).click()
         expect(sys.get_by_text("Available",exact=True)).to_be_visible()
         full.screenshot(path=str(out/"system-center.png"),animations="disabled")
@@ -220,3 +221,16 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not network,network
         print("PASS storage-only MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
     finally:ctx.close()
+    # Reopen the same unpacked extension and browser profile, with a new worker.
+    restarted=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},
+        args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server"],**config)
+    restarted.route("http://**/*",lambda r:r.abort());restarted.route("https://**/*",lambda r:r.abort())
+    try:
+        reopened=restarted.new_page();reopened.goto(origin+"/popup.html")
+        expect(reopened.get_by_role("main",name="Desktop workspace")).to_be_visible()
+        data=reopened.evaluate("async()=>(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2']")
+        assert data["theme"]["preset"]=="frost" and "lab" in data["installed"]
+        assert any(x["name"]=="Concurrent" for x in data["profiles"])
+        assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
+        print("PASS browser restart preserves state and rehydrates the event-driven service")
+    finally:restarted.close()

@@ -99,7 +99,8 @@ export function mountDesktop(mount,registry,store,surface){
         list:()=>active?structuredClone(store.get().profiles):[],action:(type,name,replace)=>active?store.profile(type,name,replace):unavailable
       });
       if(caps.has('system-view'))c.system=Object.freeze({
-        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone(store.diagnostics())}),
+        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone(store.diagnostics()),
+          apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,capabilities:[...capabilities]}))}),
         notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable
       });
       if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
