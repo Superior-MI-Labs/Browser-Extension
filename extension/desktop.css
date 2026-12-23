@@ -31,7 +31,6 @@ button:active {transform:translateY(1px)}
 .wall:after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0005,transparent 45%,#0001),linear-gradient(0deg,#00102025,transparent 50%);}
 .area[data-wall="grid"] .wall {background-image:linear-gradient(0deg,transparent 95%,color-mix(in srgb,var(--accent) 22%,transparent) 95%),linear-gradient(90deg,transparent 95%,color-mix(in srgb,var(--accent) 22%,transparent) 95%),radial-gradient(at 50% 110%,var(--title),var(--back) 65%);background-size:24px 24px,24px 24px,cover;filter:none}
 .area[data-wall="solid"] .wall {background:var(--back);filter:none}
-.area[data-wall="custom"] .wall {background-image:var(--custom-wall, var(--wallpaper));filter:none}
 .desktop-icons {position:absolute;top:12px;left:8px;display:flex;flex-direction:column;gap:6px;align-items:stretch;width:78px;z-index:1}
 .shortcut {border:1px solid transparent;box-shadow:none;background:transparent;width:78px;height:61px;display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:2px;color:#fff;text-shadow:0 1px 2px #000,1px 1px #000;font-size:11px;font-weight:bold;border-radius:2px;line-height:1.05}
 .shortcut:hover,.shortcut:focus-visible {background:#122c41a3;border:1px solid var(--accent)}
@@ -57,31 +56,13 @@ button:active {transform:translateY(1px)}
 .winbody .divider {border:0;border-top:1px solid var(--edge);opacity:.45;margin:9px 0}
 .resize-handle {position:absolute;bottom:1px;right:1px;width:13px;height:13px;background:repeating-linear-gradient(135deg,transparent 0 2px,var(--edge) 2px 3px,transparent 3px 5px);clip-path:polygon(100% 0,100% 100%,0 100%);cursor:nwse-resize;touch-action:none}
 .win.maximized .resize-handle {display:none}
-.tabs{display:flex;gap:4px;overflow:hidden;margin:0 0 8px}
-.tabs button{flex:1;padding:5px 6px;white-space:nowrap;font:10px var(--mono)}
-.tabs button[aria-selected="true"] {background:var(--accent);color:var(--back);font-weight:bold;box-shadow:inset 0 1px 0 #fff6}
 .field {width:100%;color:var(--ink);background:color-mix(in srgb,var(--back) 72%,var(--surface));border:1px solid var(--edge);border-radius:var(--radius);padding:7px;box-shadow:inset 1px 1px 2px #0004}
-textarea.field {resize:vertical;min-height:64px;line-height:1.5;font:12px var(--mono);display:block}
-textarea.field::placeholder{color:var(--muted);opacity:.9}
 .toolbar {display:flex;gap:5px;align-items:center;margin-top:8px}
 .toolbar .spacer {flex:1}
 .toolbar button, .btn {padding:6px 9px;min-height:27px;font-weight:bold;font-size:11px;white-space:nowrap}
 .primary{background:var(--accent);color:var(--back);border-color:var(--accent);box-shadow:inset 0 1px 0 #fff8;font-weight:bold}
 .primary:hover{background:color-mix(in srgb,var(--accent) 88%,white);color:var(--back)}
 select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
-.status-row {display:flex;align-items:center;gap:7px;background:color-mix(in srgb,var(--back) 60%,var(--surface));border:1px solid var(--edge);padding:7px;margin-bottom:6px}
-.dot {width:8px;height:8px;background:#63d995;box-shadow:0 0 7px #57d18b7a;border:1px solid #0005;display:inline-block;border-radius:50%;flex:none}
-.dot.off {background:#adaab6;box-shadow:none}
-.status-row strong {font-size:11px}
-.status-row small{color:var(--muted);margin-left:auto;font-size:10px}
-.mock-section {display:flex;justify-content:space-between;align-items:center;font-size:11px;gap:4px;margin:0 0 6px}
-.toggle-row {display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--edge) 32%,transparent);font-size:11px;gap:8px}
-.toggle-row:last-of-type{border-bottom:0}
-.toggle-row label{display:flex;align-items:center;gap:6px;font-weight:normal}
-.switch {width:29px;height:15px;flex:none;position:relative;display:block;background:color-mix(in srgb,var(--surface) 70%,var(--edge));border:1px solid var(--edge);border-radius:10px;cursor:pointer;appearance:none;margin:0;transition:background .15s}
-.switch:checked {background:var(--accent);}
-.switch::after{content:"";width:11px;height:11px;background:#d7f6f5;box-shadow:0 1px 1px #0006;border:1px solid #0003;border-radius:50%;position:absolute;left:1px;top:1px}
-.switch:checked::after{left:15px;background:var(--back)}
 .app-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:5px}
 .app-grid button {min-width:0;min-height:50px;padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px}
 .app-grid .sprite {width:23px;height:23px}
@@ -105,8 +86,6 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .launcher-list button{display:flex;gap:6px;padding:7px;align-items:center;white-space:nowrap;font-size:11px;text-align:left}
 .launcher .actions {display:flex;gap:5px;flex-wrap:wrap}
 .launcher .actions button{flex:1;padding:6px 8px;font-size:11px}
-.toast {position:absolute;bottom:44px;right:9px;max-width:250px;color:var(--ink);font-size:11px;z-index:1200;background:var(--surface);border:1px solid var(--accent);padding:10px;box-shadow:3px 4px 15px #0008}
-.toast[hidden]{display:none}
 .theme-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 12px}
 .theme-choice {min-width:0;text-align:left;padding:5px 7px;display:flex;align-items:center;gap:7px;font-size:10px;height:33px}
 .theme-choice[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
@@ -118,9 +97,6 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .theme-settings select{width:100%}
 .range-row {margin:10px 0 0;display:flex;align-items:center;gap:8px}
 .range-row input{accent-color:var(--accent);flex:1;min-width:45px}
-.settings-group {margin:12px 0 0}
-.demo-hint {font-size:10px;letter-spacing:0;color:var(--muted);padding:4px 6px;display:inline-flex;align-items:center;gap:4px}
-.response-box {white-space:pre-wrap;margin-top:8px;line-height:1.5;border-left:2px solid var(--accent);background:color-mix(in srgb,var(--surface) 85%,var(--accent));padding:8px;font-size:11px}
 #desktop-app[data-frame="flat"] {--radius:0px}
 #desktop-app[data-frame="flat"] .win, #desktop-app[data-frame="flat"] button {box-shadow:none}
 #desktop-app[data-frame="flat"] .titlebar,#desktop-app[data-frame="flat"] .brandbar,#desktop-app[data-frame="flat"] .taskbar {background:var(--title);box-shadow:none}

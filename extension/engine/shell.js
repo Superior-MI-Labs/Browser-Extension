@@ -77,7 +77,8 @@ export function mountDesktop(mount,registry,store,surface){
   }
   const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});clock.dateTime=date.toISOString();};
   tick();timer=setInterval(tick,15000);
-  const off=store.subscribe(render), observer=new ResizeObserver(()=>render(store.get()));
-  observer.observe(area);render(store.get());
-  return ()=>{clearInterval(timer);observer.disconnect();off();for(const v of views.values())v.dispose();store.dispose();root.remove();};
+  const resize=()=>render(store.get());
+  const off=store.subscribe(render), observer=new ResizeObserver(resize);
+  window.addEventListener('resize',resize);observer.observe(area);render(store.get());
+  return ()=>{clearInterval(timer);observer.disconnect();window.removeEventListener('resize',resize);off();for(const v of views.values())v.dispose();store.dispose();root.remove();};
 }

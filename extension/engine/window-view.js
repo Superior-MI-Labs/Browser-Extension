@@ -1,5 +1,4 @@
 import {el,button} from './dom.js';
-import {icon} from './icons.js';
 import {toPixels,fromPixels,fitRect} from './geometry.js';
 
 export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){

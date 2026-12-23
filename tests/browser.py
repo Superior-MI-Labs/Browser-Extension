@@ -79,9 +79,20 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         full.screenshot(path=str(out/"full-desktop.png"),animations="disabled")
         for size in [(1280,800),(640,480),(1100,700)]:
             full.set_viewport_size({"width":size[0],"height":size[1]})
+            # ResizeObserver runs after layout, not synchronously with viewport mutation.
+            # Wait on the invariant itself, not an arbitrary sleep.
+            full.wait_for_function("""()=>{
+                const a=document.querySelector('.area').getBoundingClientRect();
+                const windows=[...document.querySelectorAll('.win:not([hidden])')];
+                return windows.length>0 && windows.every(w=>{
+                    const b=w.getBoundingClientRect();
+                    return b.left>=a.left-1 && b.top>=a.top-1 &&
+                           b.right<=a.right+1 && b.bottom<=a.bottom+1;
+                });
+            }""",timeout=5000)
             for w in full.locator(".win:not([hidden])").all():
                 b=w.bounding_box();a=full.locator(".area").bounding_box()
-                assert b["x"]>=a["x"]-1 and b["y"]>=a["y"]-1 and b["x"]+b["width"]<=a["x"]+a["width"]+1 and b["y"]+b["height"]<=a["y"]+a["height"]+1
+                assert b["x"]>=a["x"]-1 and b["y"]>=a["y"]-1 and b["x"]+b["width"]<=a["x"]+a["width"]+1 and b["y"]+b["height"]<=a["y"]+a["height"]+1, (size,b,a)
         p.reload();expect(p.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
         assert not errors,errors
         assert not network,network
