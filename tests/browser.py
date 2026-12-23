@@ -180,7 +180,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         full.locator(".task[data-task='lab']").click()
         expect(full.locator(".task[data-task='lab']")).to_have_attribute("data-state","active")
         flab.get_by_role("button",name="Probe local service").click()
-        expect(flab.get_by_role("status")).to_have_text("Local background service responded.")
+        expect(flab.locator("p[role=status]")).to_have_text("Local background service responded.")
         full.get_by_role("button",name="Open System center").click()
         sys=full.get_by_role("region",name="System")
         sys.get_by_role("button",name="Maximize System").click()

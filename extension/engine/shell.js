@@ -24,9 +24,15 @@ export function mountDesktop(mount,registry,store,surface){
   const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
   const list=el('div',{class:'launcher-list'});
   menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
+  const resumeStatus=el('p',{role:'status'});
+  const resume=button('Resume workspace',async()=>{
+    resume.disabled=true;resumeStatus.textContent='';
+    const result=await store.resume();
+    if(!result.ok)resumeStatus.textContent=result.message;
+    resume.disabled=false;
+  },{className:'btn primary',text:'Resume'});
   const curtain=el('section',{class:'privacy-curtain',hidden:true,'aria-label':'Paused workspace'},
-    icon('harbor'),el('h2',{text:'Workspace paused'}),el('p',{text:'Local privacy screen · not an account lock'}),
-    button('Resume workspace',()=>store.resume(),{className:'btn primary',text:'Resume'}));
+    icon('harbor'),el('h2',{text:'Workspace paused'}),el('p',{text:'Local privacy screen · not an account lock'}),resume,resumeStatus);
   root.append(header,area,footer,menu,curtain);mount.append(root);
   header.append(button('Command palette',()=>setMenu(menu.hidden,false,true),{className:'chrome-action',text:'Ctrl+K'}));
   header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
