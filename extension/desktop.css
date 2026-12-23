@@ -134,3 +134,21 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 @media(max-width:520px){.brand small,.desktop-status,.clock{display:none}.desktop-icons{width:63px;left:3px}.shortcut{width:63px;height:54px}.task{min-width:30px;flex-basis:30px}.task span:last-child{display:none}.brandbar{gap:4px}.tray{gap:3px}.expand span{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){.win,.taskbar,.brandbar,.launcher{border:1px solid CanvasText;background:Canvas;color:CanvasText}.shortcut{color:CanvasText;background:Canvas;text-shadow:none}.wall{display:none}.winbtn,.start-btn,.task,.expand{forced-color-adjust:auto}}
+
+/* Application catalog: shared semantic theme tokens, narrow-window wrapping. */
+.catalog-tabs{display:flex;gap:5px;margin-bottom:6px}
+.catalog-tabs .btn{flex:1}
+.catalog-tabs [aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.catalog-list{display:grid;gap:6px;margin-top:7px}
+.catalog-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px;border:1px solid var(--edge);background:color-mix(in srgb,var(--surface) 85%,var(--title))}
+.catalog-row>.sprite{width:24px;height:24px}
+.catalog-meta{flex:1;min-width:105px}
+.catalog-meta strong{display:block}
+.catalog-meta small,.catalog-tag{font-size:10px;color:var(--muted)}
+.catalog-meta p{margin:2px 0 0}
+.catalog-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-left:auto}
+.catalog-actions .btn{padding:4px 6px;min-height:25px}
+.catalog-confirm{margin-top:7px;padding:8px;border:1px solid var(--gold);background:var(--surface)}
+.catalog-confirm p{color:var(--ink)}
+.catalog-status:empty{display:none}
+#lab-test-label{margin:4px 0}

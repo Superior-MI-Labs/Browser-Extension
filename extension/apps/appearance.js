@@ -3,6 +3,7 @@ import {presets,colors} from '../engine/theme.js';
 const labels={back:'Desktop',surface:'Windows',title:'Title bars',accent:'Accent',ink:'Text',edge:'Borders',gold:'Highlight'};
 export const appearance = {
   id:'appearance',title:'Appearance',icon:'settings',description:'Themes, color, glass and wallpaper',min:[265,230],
+  version:'1.0.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
   capabilities:['appearance'],
   mount(body,ctx){
     const presetButtons=new Map(),inputs=new Map(),outputs=new Map();

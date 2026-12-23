@@ -30,15 +30,15 @@ export function mountDesktop(mount,registry,store,surface){
   }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
   const views=new Map();
   const taskButtons=new Map();
-  let timer;
+  let timer,previousInstalled='';
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
   function open(id){dispatch({type:'open',id});setMenu(false);}
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
-  shortcuts.append(...registry.list().map(a=>appButton(a,'shortcut')));
+  function installedApps(){const ids=new Set(store.get().installed);return registry.list().filter(a=>ids.has(a.id));}
   function renderMenu(){
     const q=search.value.toLowerCase().trim();
-    const matches=registry.list().filter(a=>(a.title+' '+a.description).toLowerCase().includes(q));
+    const matches=installedApps().filter(a=>(a.title+' '+a.description).toLowerCase().includes(q));
     list.replaceChildren(...(matches.length?matches.map(a=>appButton(a,'launcher-app')):[el('p',{text:'No matching applications.'})]));
   }
   function setMenu(open,restore=false){menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';renderMenu();search.focus();}else if(restore)start.focus();}
@@ -49,19 +49,46 @@ export function mountDesktop(mount,registry,store,surface){
   function render(state,persistent=store.isPersistent()){
     const {workspace:s,theme}=state;applyTheme(root,area,theme);
     status.textContent=persistent?'Local':'Not saved';
+    const installedKey=JSON.stringify(state.installed);
+    if(installedKey!==previousInstalled){
+      previousInstalled=installedKey;
+      const focused=document.activeElement?.dataset.shortcut;
+      shortcuts.replaceChildren(...installedApps().map(a=>{
+        const b=appButton(a,'shortcut');b.dataset.shortcut=a.id;return b;
+      }));
+      if(focused)[...shortcuts.children].find(b=>b.dataset.shortcut===focused)?.focus({preventScroll:true});
+      if(!menu.hidden)renderMenu();
+    }
     for(const [id,v] of views)if(!s.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
     const contextFor=app=>{
-      const c={},caps=new Set(app.capabilities);
-      if(caps.has('catalog'))c.apps=()=>registry.list().map(({id,title,description,icon})=>({id,title,description,icon}));
-      if(caps.has('launch'))c.open=open;
-      if(caps.has('arrange'))c.arrange=type=>{if(['tile','cascade','show','reset'].includes(type))dispatch({type});};
-      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>store.theme(patch),getTheme:()=>({...store.get().theme}),onChange:fn=>store.subscribe(fn)});
-      return Object.freeze(c);
+      const c={},caps=new Set(app.capabilities),subscriptions=new Set();
+      let active=true;
+      const unavailable={ok:false,message:'Application is no longer open.'};
+      if(caps.has('catalog'))c.apps=()=>active?installedApps().map(({id,title,description,icon})=>({id,title,description,icon})):[];
+      if(caps.has('launch'))c.open=id=>{if(active)open(id);};
+      if(caps.has('arrange'))c.arrange=type=>{if(active&&['tile','cascade','show','reset'].includes(type))dispatch({type});};
+      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>active&&store.theme(patch),getTheme:()=>({...store.get().theme})});
+      if(caps.has('manage-apps'))Object.assign(c,{
+        catalog:()=>active?store.catalog():[],
+        installation:(id,install,options)=>active?store.installation(id,install,options):unavailable
+      });
+      if(caps.has('app-storage'))c.storage=Object.freeze({
+        get:()=>active?store.appData(app.id):null,
+        save:value=>active?store.saveAppData(app.id,value):unavailable
+      });
+      if(['appearance','manage-apps','app-storage'].some(cap=>caps.has(cap)))c.onChange=fn=>{
+        if(!active)return ()=>{};
+        const off=store.subscribe((...args)=>{if(active)fn(...args);});
+        subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};
+      };
+      return {context:Object.freeze(c),revoke(){active=false;for(const off of subscriptions)off();subscriptions.clear();}};
     };
     s.windows.forEach((w,i)=>{
       if(!views.has(w.id)){
         const app=registry.get(w.id);
-        views.set(w.id,createWindowView({app,layer,dispatch,bounds,context:contextFor(app),stateFor:()=>store.get().workspace}));
+        const scope=contextFor(app);
+        const view=createWindowView({app,layer,dispatch,bounds,context:scope.context,stateFor:()=>store.get().workspace});
+        views.set(w.id,{...view,dispose(){scope.revoke();view.dispose();}});
       }
       views.get(w.id).render(w,s.active===w.id,i+1);
     });

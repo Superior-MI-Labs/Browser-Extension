@@ -11,7 +11,9 @@ A clean, local-first rebuild of the Superior MI browser extension and its intern
 
 Taskbar buttons stay in launch order, independent of focus and window stacking. Closing and reopening an application appends it at the end. Updating from 0.5.0 retains the last saved order and appearance.
 
-The only applications in this build are Workspace, Apps, Appearance and Window Lab. They exercise the engine, not external services. Window Lab's transient counter stays alive across minimize/restore in the same surface and resets when closed. Expansion shares presentation state, not application memory.
+Open **Apps** to discover or manage the packaged applications. Workspace, Apps and Appearance are permanent system utilities. Window Lab is an optional development app: install it, open it, save a non-sensitive test value, then uninstall it with the keep/delete choice. On existing 0.5.x installations Window Lab remains installed on upgrade; a fresh installation starts with only system utilities. Uninstall removes open windows, shortcuts and tasks in both surfaces. Window Lab's transient counter stays alive across minimize/restore in the same surface and resets when closed. Its saved value is shared local app data; transient application memory is still per surface. No actual Shield, AI or DCI services are included.
+  
+Installed status is local activation of code already included in the extension, not executable download. Dependency requirements are enforced. There are no external services or optional browser grants in this build.
 
 ## Build and qualify
 Node 22+ and Python 3. Run `npm test` and `npm run build`. The resulting development ZIP is rooted at manifest.json, with deterministic bytes and a SHA-256 receipt. For packaged Chromium qualification, install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes only a development artifact after the tests pass; it cannot deploy Pages.

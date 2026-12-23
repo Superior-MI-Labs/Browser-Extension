@@ -1,6 +1,7 @@
 import {el,button} from '../engine/dom.js';
 export const workspace = {
   id:'workspace',title:'Workspace',icon:'layout',description:'Desktop layout and window controls',min:[235,160],
+  version:'1.0.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
   capabilities:['arrange'],
   mount(body,ctx){
     body.append(el('h2',{text:'Your desktop'}),el('p',{text:'Drag a title bar, resize from the lower-right corner, or use the window controls.'}));
