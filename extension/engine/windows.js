@@ -1,7 +1,7 @@
 import {normalized,validRect,tiles,fromPixels,fitRect} from './geometry.js';
 export const MAX_WINDOWS=12;
 const defaultRect=(i)=>({x:.16+(i%5)*.035,y:.055+(i%5)*.05,w:.48,h:.57});
-export const emptyWorkspace=()=>({windows:[],active:null,hidden:[]});
+export const emptyWorkspace=()=>({windows:[],taskOrder:[],active:null,hidden:[]});
 export function decodeWorkspace(raw,registry){
   if(!raw||!Array.isArray(raw.windows))return null;
   const seen=new Set(), windows=[];
@@ -11,7 +11,11 @@ export function decodeWorkspace(raw,registry){
   }
   const active=windows.find(w=>w.id===raw.active&&!w.min)?.id??[...windows].reverse().find(w=>!w.min)?.id??null;
   const hidden=Array.isArray(raw.hidden)?[...new Set(raw.hidden)].filter(id=>windows.some(w=>w.id===id&&w.min)):[];
-  return {windows,active,hidden};
+  // Windows are stored back-to-front for z-index. Task buttons have their
+  // own stable launch order. Older snapshots use their last visible order.
+  const taskOrder=[...new Set(Array.isArray(raw.taskOrder)?raw.taskOrder:[])].filter(id=>seen.has(id));
+  for(const w of windows)if(!taskOrder.includes(w.id))taskOrder.push(w.id);
+  return {windows,taskOrder,active,hidden};
 }
 export function initialWorkspace(registry){
   return decodeWorkspace({windows:[
@@ -27,13 +31,13 @@ export function transition(previous,action,registry,bounds){
   switch(action.type){
     case 'open':
       if(!registry.has(id))break;
-      if(!w&&s.windows.length<MAX_WINDOWS)s.windows.push({id,rect:defaultRect(s.windows.length),min:false,max:false});
+      if(!w&&s.windows.length<MAX_WINDOWS){s.windows.push({id,rect:defaultRect(s.windows.length),min:false,max:false});s.taskOrder.push(id);}
       focus(s,id);break;
     case 'focus':if(w)focus(s,id);break;
     case 'task':if(w){if(!w.min&&s.active===id){w.min=true;s.hidden=[];top(s);}else focus(s,id);}break;
     case 'minimize':if(w){w.min=true;s.hidden=[];top(s);}break;
     case 'maximize':if(w){w.max=!w.max;focus(s,id);}break;
-    case 'close':if(w){s.windows=s.windows.filter(v=>v.id!==id);s.hidden=s.hidden.filter(v=>v!==id);top(s);}break;
+    case 'close':if(w){s.windows=s.windows.filter(v=>v.id!==id);s.taskOrder=s.taskOrder.filter(v=>v!==id);s.hidden=s.hidden.filter(v=>v!==id);top(s);}break;
     case 'rect':if(w&&!w.max&&validRect(action.rect)){w.rect=normalized(action.rect);focus(s,id);}break;
     case 'show':
       if(s.hidden.length){s.windows.forEach(v=>{if(s.hidden.includes(v.id))v.min=false;});s.hidden=[];top(s);}

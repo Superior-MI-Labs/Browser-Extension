@@ -26,6 +26,37 @@ test('first launch and app lifecycle; duplicate opens focus existing window',()=
   s=step(s,'close','lab');assert.equal(s.windows.length,2);
   assert.deepEqual(step(s,'open','unknown'),s);
 });
+test('task order is independent of z-order throughout the window lifecycle',()=>{
+  let s=initialWorkspace(registry);
+  s=step(s,'open','lab');s=step(s,'open','appearance');
+  const order=['workspace','apps','lab','appearance'];
+  assert.deepEqual(s.taskOrder,order);
+  for(const [type,id,rect] of [
+    ['task','apps'],['task','apps'],['task','apps'],['focus','workspace'],
+    ['minimize','appearance'],['maximize','lab'],['maximize','lab'],
+    ['rect','lab',{x:.2,y:.2,w:.4,h:.4}],['open','workspace'],
+    ['tile'],['cascade'],['show'],['show']
+  ]){
+    s=step(s,type,id,rect);assert.deepEqual(s.taskOrder,order,type);
+    if(['focus','open','rect','maximize'].includes(type)){
+      assert.equal(s.active,id);assert.equal(s.windows.at(-1).id,id);
+    }
+  }
+  s=step(s,'close','apps');assert.deepEqual(s.taskOrder,['workspace','lab','appearance']);
+  s=step(s,'open','apps');assert.deepEqual(s.taskOrder,['workspace','lab','appearance','apps']);
+  s=step(s,'reset');assert.deepEqual(s.taskOrder,['workspace','apps']);
+});
+test('legacy and malformed task ordering is recovered without losing valid windows',()=>{
+  const legacy=initialWorkspace(registry);delete legacy.taskOrder;
+  legacy.windows.reverse();
+  let s=decodeWorkspace(legacy,registry);
+  assert.deepEqual(s.taskOrder,['apps','workspace']);
+  s=step(s,'focus','apps');assert.deepEqual(s.taskOrder,['apps','workspace']);
+  s=decodeWorkspace({...s,taskOrder:['workspace','unknown','workspace',null]},registry);
+  assert.deepEqual(s.taskOrder,['workspace','apps']);assert.equal(s.windows.length,2);
+  assert.deepEqual(decodeWorkspace(s,registry),s);
+  assert.deepEqual(emptyWorkspace().taskOrder,[]);
+});
 test('show desktop preserves previously minimized windows and restores visible group',()=>{
   let s=step(initialWorkspace(registry),'minimize','apps');
   s=step(s,'show');assert.equal(s.active,null);assert.ok(s.windows.every(w=>w.min));
@@ -61,6 +92,21 @@ test('shared local store persists layout/theme, takes latest snapshot and recove
   const c=createStore(storage,registry);
   assert.equal(c.get().theme.preset,'forest');assert.ok(c.get().workspace.windows.some(w=>w.id==='lab'));
   storage.setItem(KEY,'broken');assert.equal(createStore(storage,registry).get().theme.preset,'harbor');
+});
+test('task order persists, including first upgrade from a 0.5.0 snapshot and cross-surface writes',()=>{
+  const data=new Map();const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+  const legacy=initialWorkspace(registry);delete legacy.taskOrder;
+  const theme=decodeTheme({preset:'azure'});
+  storage.setItem(KEY,JSON.stringify({schema:1,workspace:legacy,theme}));
+  const target=new EventTarget(),a=createStore(storage,registry,target),b=createStore(storage,registry);
+  a.dispatch({type:'open',id:'lab'},B);b.dispatch({type:'task',id:'workspace'},B);
+  const event=new Event('storage');Object.assign(event,{key:KEY,newValue:storage.getItem(KEY),storageArea:storage});
+  target.dispatchEvent(event);
+  for(const store of [a,b,createStore(storage,registry)]){
+    assert.deepEqual(store.get().workspace.taskOrder,['workspace','apps','lab']);
+    assert.equal(store.get().workspace.active,'workspace');
+    assert.equal(store.get().theme.preset,theme.preset);
+  }
 });
 test('storage write failure leaves functional in-memory state and signals not saved',()=>{
   const s=createStore({getItem(){return null},setItem(){throw new Error('quota')}},registry);

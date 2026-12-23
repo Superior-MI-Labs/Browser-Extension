@@ -77,6 +77,27 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         fsettings.get_by_role("button",name="Restore size of Appearance").click()
         full.get_by_role("button",name="Tile open windows").click()
         full.screenshot(path=str(out/"full-desktop.png"),animations="disabled")
+        # Regression: activating a different window changes z-order, not button position.
+        order=["workspace","apps","lab","appearance"]
+        def assert_tasks(page):
+            expect(page.locator(".tasks .task")).to_have_count(len(order))
+            assert page.locator(".tasks .task").evaluate_all("(bs)=>bs.map(b=>b.dataset.task)")==order
+        assert_tasks(full);assert_tasks(p)
+        apps=full.locator(".task[data-task='apps']")
+        before=apps.bounding_box()
+        apps.evaluate("b=>{window.taskUnderTest=b}")
+        for expected in ("active","minimized","active"):
+            apps.click()
+            expect(apps).to_have_attribute("data-state",expected)
+            expect(p.locator(".task[data-task='apps']")).to_have_attribute("data-state",expected)
+            assert_tasks(full);assert_tasks(p)
+            assert apps.evaluate("b=>b===window.taskUnderTest && document.activeElement===b")
+            assert apps.bounding_box()["x"]==before["x"]
+            if expected=="active":
+                assert full.locator('.win[data-window="apps"]').evaluate("w=>[...document.querySelectorAll('.win:not([hidden])')].every(v=>Number(w.style.zIndex)>=Number(v.style.zIndex))")
+        # Reload both surfaces: ordering and current active state must survive.
+        full.reload();assert_tasks(full)
+        expect(full.locator(".task[data-task='apps']")).to_have_attribute("data-state","active")
         for size in [(1280,800),(640,480),(1100,700)]:
             full.set_viewport_size({"width":size[0],"height":size[1]})
             # ResizeObserver runs after layout, not synchronously with viewport mutation.
@@ -93,8 +114,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             for w in full.locator(".win:not([hidden])").all():
                 b=w.bounding_box();a=full.locator(".area").bounding_box()
                 assert b["x"]>=a["x"]-1 and b["y"]>=a["y"]-1 and b["x"]+b["width"]<=a["x"]+a["width"]+1 and b["y"]+b["height"]<=a["y"]+a["height"]+1, (size,b,a)
-        p.reload();expect(p.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
+        p.reload();assert_tasks(p);expect(p.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
         assert not errors,errors
         assert not network,network
-        print("PASS zero-permission MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, persistence and responsive bounds")
+        print("PASS zero-permission MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order and button identity, persistence and responsive bounds")
     finally:ctx.close()

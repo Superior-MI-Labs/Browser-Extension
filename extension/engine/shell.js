@@ -29,7 +29,8 @@ export function mountDesktop(mount,registry,store,surface){
     header.append(expand);
   }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
   const views=new Map();
-  let previousTaskKey='',timer;
+  const taskButtons=new Map();
+  let timer;
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
   function open(id){dispatch({type:'open',id});setMenu(false);}
@@ -64,16 +65,25 @@ export function mountDesktop(mount,registry,store,surface){
       }
       views.get(w.id).render(w,s.active===w.id,i+1);
     });
-    const key=JSON.stringify(s.windows.map(w=>[w.id,w.min,s.active===w.id]));
-    if(key!==previousTaskKey){
-      const focused=document.activeElement?.dataset.task;previousTaskKey=key;
-      tasks.replaceChildren(...s.windows.map(w=>{
-        const a=registry.get(w.id),label=(w.min?'Restore ':s.active===w.id?'Minimize ':'Activate ')+a.title;
-        const b=button(label,()=>dispatch({type:'task',id:w.id}),{glyph:a.icon,text:a.title,className:'task',title:a.title});
-        b.dataset.task=w.id;b.dataset.state=w.min?'minimized':s.active===w.id?'active':'open';return b;
-      }));
-      if(focused)[...tasks.children].find(b=>b.dataset.task===focused)?.focus({preventScroll:true});
-    }
+    // Keep button DOM identity and keyboard focus when activity changes.
+    // Window stacking has no influence on this independent launch order.
+    const byId=new Map(s.windows.map(w=>[w.id,w]));
+    for(const [id,b] of taskButtons)if(!byId.has(id)){b.remove();taskButtons.delete(id);}
+    const focused=document.activeElement;
+    s.taskOrder.forEach((id,i)=>{
+      const w=byId.get(id),a=registry.get(id);
+      const label=(w.min?'Restore ':s.active===id?'Minimize ':'Activate ')+a.title;
+      let b=taskButtons.get(id);
+      if(!b){
+        b=button(label,()=>dispatch({type:'task',id}),{glyph:a.icon,text:a.title,className:'task',title:a.title});
+        b.dataset.task=id;taskButtons.set(id,b);
+      }
+      const activity=w.min?'minimized':s.active===id?'active':'open';
+      if(b.dataset.state!==activity)b.dataset.state=activity;
+      if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
+      if(tasks.children[i]!==b)tasks.insertBefore(b,tasks.children[i]??null);
+    });
+    if(focused&&tasks.contains(focused)&&document.activeElement!==focused)focused.focus({preventScroll:true});
   }
   const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});clock.dateTime=date.toISOString();};
   tick();timer=setInterval(tick,15000);
