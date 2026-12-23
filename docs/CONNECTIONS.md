@@ -20,6 +20,8 @@ The system Connections app is read-only. The existing serialized worker creates 
 
 The account, enrollment, native companion and AI states are explicitly inactive. There is no sign-in action or simulated successful connection, no host access, no service URL, no new MV3 permissions, and no network transport. Existing desktop features remain available locally. No persistent remote target identifiers or browser tab records are collected.
 
+See [account qualification](ACCOUNT-QUALIFICATION.md) for the migration candidate, provider redirect binding and remaining live operator tests.
+
 ## Ordered qualification gates
 
 1. **Local foundation:** generated identity, independent durable record, protected Connection Center, cross-view/restart persistence and fail-closed storage. Branch artifact only.

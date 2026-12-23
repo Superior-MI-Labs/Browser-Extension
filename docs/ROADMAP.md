@@ -17,7 +17,9 @@ Approved development priorities, retained 2026-12-23. This is the governing orde
 
 - 0.6.0: core framework, Chromium package and browser restart qualification passed on isolated rebuild.
 - 0.6.1: local installation inventory and read-only Connections utility qualified on exact commit `6c8be80de3d601af6a060a0c64524216a2ec0e49` ([CI](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/51451187353)). No live account, enrollment, delegation or transport.
-- Next: finish the current foundation hardening and verify the outstanding existing identity contract gates. The subsequent live account/enrollment work cannot be enabled until the P3a/P3b conditions qualify. Do not make changes to other repositories or live identity settings without coordination.
+- 0.6.2: framework failure handling and developer guide qualified at exact commit `5d432bca9637b94c10a143e92c19251e1a6bef92` ([CI](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/51454918747)). Priority 1 baseline qualified; continue hardening throughout.
+- Priority 2: [account qualification](ACCOUNT-QUALIFICATION.md) prepares the existing stable account-session candidate outside the shipped package and identifies the remaining live identity gates. No live account feature yet.
+- Next: verify the outstanding existing identity contract gates in a coordinated operator window. The subsequent live account/enrollment work cannot be enabled until the P3a/P3b conditions qualify. Do not make changes to other repositories or live identity settings without coordination.
 - Priorities 3–8 remain pending as complete milestones. Existing website and production extension are independent and unchanged.
 
 A roadmap checkpoint is not a production release authorization. Track evidence against exact commits and distinguish automated package qualification, live identity qualification, and installed-device acceptance.
