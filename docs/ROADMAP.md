@@ -2,6 +2,12 @@
 
 The next presentation milestone follows the [independent extension desktop boundary](DESKTOP.md). Remove the retired hosted desktop experiment first; then redesign the packaged UI without changing existing service, permission or release owners. These release series remain capability history/planning, not permission or product-release commitments.
 
+## Current framework focus
+
+The approved mission is a standalone extension desktop and user-controlled interoperability system. The plugin projects reviewed AI-facing capabilities, Platform/WorkOS own verified identity and gateway transport, the extension owns local browser grants, and the optional native companion owns its local OS permissions. The website is independently maintained. No email-based identity join, shared UI runtime or login-as-permission. Existing owner contracts and release gates remain binding.
+
+Sequence: (1) versioned, independently verified packages and browser-native update feasibility, (2) audit existing account/client linking and revocation evidence, (3) qualified installation enrollment and explicit pairing, (4) authenticated, bounded transport, (5) connection/permission/activity desktop views, (6) reviewed browser interoperability, (7) separately reviewed native DCI capabilities, (8) adversarial qualification, (9) finish native app migration and retire redundant presentation. Echo-only is the first remote proof; individual additional capabilities require appropriate authorization. Simple account/app/AI onboarding is a later projection of the same contracts, not a new identity system or a general executor.
+
 This is a dependency-ordered plan, not a calendar or a promise of feature completeness. Qualification is proportional to change risk: routine reversible updates may merge directly and use the main publication gate; authentication, permission, routing and substantial UI changes require focused negative tests and packaged browser regression. Independent modules can advance in parallel; no automatic privilege expansion.
 
 | Release series | Goal | Exit criteria |
