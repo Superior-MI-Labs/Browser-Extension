@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
+from account_browser import qualify_account_session
 ROOT=Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp=Path(tmp)
@@ -260,3 +261,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert reopened.evaluate("async()=>{const x=await chrome.storage.local.get('smi.framework.v2');return Object.hasOwn(x,'smi.framework.v2')&&x['smi.framework.v2']===null}")
         print("PASS malformed persisted snapshot is preserved; startup fails closed")
     finally:restarted.close()
+    # Separate generated fixture; no test-only credential, alarm permission,
+    # provider adapter or account module goes into the shipped archive.
+    with ZipFile(ROOT/"dist/superior-mi-desktop-development.zip") as z:
+        assert not any("account-session" in name or "fixture" in name for name in z.namelist())
+    qualify_account_session(pw, config)

@@ -28,6 +28,10 @@ The stable provider adapter uses an exact registered extension redirect and publ
 
 50 local unit tests passed (22 account-session and 28 engine tests); build SHA-256 `396f5f48443b728ca650f1129afb02419cfd352aa092f040cafa3f6ac21f7bf5` is identical to qualified 0.6.2. Local packaged Chromium attempt was blocked by the absent Playwright Chromium executable and broken system Chromium target; use exact-commit branch CI for browser qualification. This does not modify the packaged runtime, manifest, existing live installation or account settings.
 
+## Isolated browser-session qualification
+
+The existing packaged browser test now also creates a separate, temporary storage/alarms-only MV3 fixture using the unshipped account-session candidate, synthetic authentication, real Chrome session storage and expiry alarm. It asserts two trusted views, an actual worker stop/restart (different incarnation), explicit recheck, failed removal with durable invalidation, total write/remove failure without passive trust, provider-denial simulation and complete browser restart clearing the session. Network requests are forbidden and the packaged archive must not contain the account module or fixture. This is not actual provider authentication, device enrollment or live reciprocal isolation. Local browser binary unavailable; CI must pass the exact new test before claiming this qualification.
+
 ## Next live gate — operator coordination required
 
 1. Confirm operator availability with two controlled staging identities and baseline existing live deployed revisions/configuration. Preserve the primary client and allowlist; do not start a timed diagnostic window based on an assumed account. Follow the Platform P3a procedure using the existing qualified stable test client rather than registering the rebuild prematurely.
