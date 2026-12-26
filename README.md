@@ -1,10 +1,10 @@
 # Superior MI — Browser extension framework (development)
 
-A clean, local-first rebuild of the Superior MI browser extension and its internal desktop-style framework, informed by the original mini-desktop concept. Production 0.4.37 remains available on main. This branch is not a production migration or automatic update channel.
+A clean, local-first rebuild of the Superior MI browser extension and its internal desktop-style framework, informed by the original mini-desktop concept. Legacy 0.4.37 remains available on frozen main and archive/legacy-0.4.37 for recovery only. This rebuild is the sole development and qualification track. See the [clean cutover](docs/LEGACY-CUTOVER.md). This branch is not a production migration or automatic update channel.
 
 ## Try it
 
-Download the qualified branch artifact from the Desktop engine development qualification Actions run, unzip the inner development ZIP into the same dedicated development folder used previously (or a new folder for a fresh install). In Vivaldi/Chrome open extensions, enable developer mode, Load unpacked using the folder with manifest.json, or Reload the existing development installation. Keep the production extension in its separate folder. Pin Superior MI Desktop (Development).
+Download the qualified branch artifact from the Desktop engine development qualification Actions run, unzip the inner development ZIP into the same dedicated development folder used previously (or a new folder for a fresh install). In Vivaldi/Chrome open extensions, enable developer mode, Load unpacked using the folder with manifest.json, or Reload the existing development installation. Disable the legacy extension before testing; preserve its files/settings separately if needed. For qualification use two independent temporary browser profiles, not a private window or two tabs of one profile. Do not install the offline account fixture as the desktop. Pin Superior MI Desktop (Development).
 
 The toolbar opens the mini-desktop. Expand opens the local full-size tab. Move/resize, minimize, maximize, close, tile/cascade and switch windows. Taskbar positions do not move on focus. Ctrl/Cmd+K searches fixed local commands; Start lists installed apps. Theme customizes the desktop.
 

@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "track": "rebuild-account-qualification-only",
+  "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6MqogHZYBC/aNZfddNzPpbxqUFWNRCyHkQDPoFNYklLPnFpPwO7nNcNIRHhO+3IYzafx34ZI4l7q0KMVnnwEiVJjlioHQUeB4G7RcUt0wb94XFX9A0y3dspHmjpLHEIzNcFyCk+SD9oNU0qAQudxDZvqFSQ9mFZd7PRpZ4LA+A15y+xTOT89oXTkpbmmjCrftspRd33wiWPcQkj1tU2VoC690uvwGFiop3pg54fmty/8YxE134m1Zjtlre+8EdFErw0LqAMYlVCtMkjM3ZDvp+OuUNZmaVdUbUer5i3ttamEWMQUMHDioqSRHialyKmbdip59ifP+lQnZxYFLnuRWwIDAQAB",
+  "extensionId": "dldinpjpomibgjaphdafbbkklgidping",
+  "redirectPath": "oauth/rebuild-qualification",
+  "redirectUri": "https://dldinpjpomibgjaphdafbbkklgidping.chromiumapp.org/oauth/rebuild-qualification"
+}

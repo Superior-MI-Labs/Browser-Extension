@@ -10,4 +10,4 @@ The local session pause provides a privacy screen and gates framework requests; 
 
 A local installation ID is a random identifier, not a verified account or possession proof. Only the worker generates it in a separate durable record. Corrupt or unsupported records fail closed and are not replaced; a failed write never reports local registration. The Connections app cannot enroll, authenticate, grant permissions or dispatch actions. No remote target discovery is implemented. Real identity and delegation require the qualification gates in [Connections](docs/CONNECTIONS.md).
 
-The existing production extension and independent website are unchanged.
+The frozen legacy release and independent website are unchanged. A separate unshipped qualification fixture may use a fixed public development key and exact redirect path, but has no host grants, no live authority and no signing-key trust. Its synthetic results must never become account or enrollment evidence. See [clean cutover](docs/LEGACY-CUTOVER.md).

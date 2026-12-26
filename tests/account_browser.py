@@ -4,7 +4,6 @@ The temporary extension contains only synthetic authentication and fixed test
 operations. It is never built into the distributable extension or installed in
 the operator's profile. No provider credentials or network calls are used.
 """
-import hashlib
 import json
 import shutil
 import time
@@ -101,20 +100,24 @@ def qualify_account_session(pw, config):
         root = Path(directory)
         package = root / "extension"
         package.mkdir()
+        binding = json.loads((ROOT / "qualification/staging-binding.json").read_text())
         manifest = {"manifest_version": 3, "name": "SMI isolated account qualification",
-                    "version": "0.0.0", "permissions": ["storage", "alarms"],
+                    "version": "0.0.0", "permissions": ["storage", "alarms", "identity"],
+                    "key": binding["publicKey"],
+                    "incognito": "not_allowed",
+                    "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"},
                     "background": {"service_worker": "worker.js", "type": "module"}}
         (package / "manifest.json").write_text(json.dumps(manifest))
         (package / "fixture.html").write_text("<!doctype html><title>Isolated account qualification</title>")
         (package / "worker.js").write_text(WORKER)
         shutil.copyfile(ROOT / "qualification/account-session.js", package / "account-session.js")
-        extid = "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(str(package).encode()).hexdigest()[:32])
+        extid = binding["extensionId"]
         origin = f"chrome-extension://{extid}"
         args = ["--disable-extensions-except=" + str(package), "--load-extension=" + str(package), "--no-proxy-server"]
         network = []
 
-        def launch():
-            ctx = pw.chromium.launch_persistent_context(str(root / "profile"), headless=True, args=args, **config)
+        def launch(profile="profile-a"):
+            ctx = pw.chromium.launch_persistent_context(str(root / profile), headless=True, args=args, **config)
             ctx.on("request", lambda r: network.append(r.url) if r.url.startswith(("http://", "https://")) else None)
             ctx.route("http://**/*", lambda r: r.abort())
             ctx.route("https://**/*", lambda r: r.abort())
@@ -125,10 +128,32 @@ def qualify_account_session(pw, config):
             a, b = ctx.new_page(), ctx.new_page()
             a.goto(origin + "/fixture.html")
             b.goto(origin + "/fixture.html")
+            # The actual browser must derive the registered candidate callback from
+            # its own runtime ID, not a simulated ID or legacy package path.
+            assert a.evaluate("()=>chrome.runtime.id") == extid
+            assert a.evaluate("(path)=>chrome.identity.getRedirectURL(path)", binding["redirectPath"]) == binding["redirectUri"]
             signed = _call(a, "signIn")
             assert signed["state"]["status"] == "signed-in"
             assert _call(b, "status") == signed
             assert _stored(a, KEY)["accessToken"] == TOKEN
+            # Two distinct browser profiles, not two tabs or an incognito
+            # window. Same extension ID must NOT mean shared account storage.
+            other = launch("profile-b")
+            try:
+                separate = other.new_page()
+                separate.goto(origin + "/fixture.html")
+                assert separate.evaluate("()=>chrome.runtime.id") == extid
+                assert separate.evaluate("(path)=>chrome.identity.getRedirectURL(path)", binding["redirectPath"]) == binding["redirectUri"]
+                assert _call(separate, "status")["state"]["status"] == "signed-out"
+                assert _stored(separate, KEY) is None
+                assert _call(separate, "signIn")["state"]["status"] == "signed-in"
+                _call(separate, "signOut")
+                assert _stored(separate, KEY) is None
+                assert _stored(a, KEY)["accessToken"] == TOKEN
+                assert _call(a, "status")["state"]["status"] == "signed-in"
+                print("PASS exact rebuild qualification callback and separate-profile synthetic session isolation")
+            finally:
+                other.close()
             assert a.evaluate("async()=>!!(await chrome.alarms.get('fixture-expiry'))")
             # Browser keeps chrome.storage.session, the worker loses memory.
             _restart_worker(ctx, a, origin + "/worker.js")

@@ -20,7 +20,9 @@ The stable Extension 0.4.37 source is pinned at `0e0289a48c845fdcfc34ce56069653e
 - Platform [R3 Foundation run 49323471160](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/49323471160): actual reviewed browser signer/server proof interoperability plus disposable PostgreSQL transaction/recovery/enrollment fixture passed. [Enrollment lifecycle](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/1764be854dec350ef5a42cadf28adc815ea501de/docs/ENROLLMENT.md) records remaining R4/R5 owner and production-storage gates. No hosted durable device registration, user-verifiable approval or independently authorized browser connection is implied.
 - The rebuild's actual isolated MV3 account-session fixture [run 52005202566](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52005202566) covers its revised worker recovery contract. Not live OAuth.
 
-## Integration shape once the live identity gate passes
+## Integration shape for the independent rebuild
+
+The [clean cutover](LEGACY-CUTOVER.md) supersedes the legacy runtime test procedure. Historical components are reviewed individually and may be ported as local source after qualification; no legacy build, installation, shared credentials or identity registration is required.
 
 1. Qualify a separate exact rebuild callback/client/resource binding in the existing identity authority. Adding a provider redirect alone is insufficient: the current gateway advertises and verifies one exact companion client/binding. Do not change the existing stable client, copy its identity or use wildcard callbacks. Any required service-side change is independently coordinated and approved.
 2. One worker-owned account lane uses the existing session candidate and reviewed provider adapter. The desktop's serialized durable mutation queue must not wait on unbounded interactive authentication. Sign-out/cancel/expiry/permission loss and replacement must interrupt the owning operation and drop late results. Keep credentials outside framework state, installed-app data, notices, storage sync and UI messages.
@@ -33,7 +35,7 @@ The historical Platform R4 proposal suggests separately authenticated Hub confir
 
 ## Current blocking conditions
 
-- Reciprocal A denial under distinct B credentials in a coordinated bounded staging window, followed by fresh baseline restoration. Prior A/B match, B denial under A and live revocation/recovery observations remain valid historical categories; do not repeat destructive tests unnecessarily.
+- Reciprocal A/B denial under independently confirmed credentials in the new client's isolated test policy, followed by fresh test baseline restoration without restricting the primary client's access. Prior A/B match, B denial under A and live revocation/recovery observations remain valid historical categories; do not repeat destructive tests unnecessarily.
 - Applicable organization membership/context and consent-record evidence before any organization-scoped authority. The existing storage/wire fixture is personal-context only and rejects organization claims; do not interpret synthetic denial as live membership qualification or silently add organization access.
 - Explicit approved exact rebuild binding, permissions review, supported approval contract, actual browser/worker account lifecycle and managed durable enrollment/revocation readiness. Do not move to live remote dispatch until these prerequisites qualify.
 

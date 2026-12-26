@@ -1,0 +1,24 @@
+# Clean cutover — independent extension development
+
+Approved 2026-12-26. Governing decision for the extension. The eight priorities in [ROADMAP.md](ROADMAP.md) and all authority acceptance requirements remain in order.
+
+## Release and source boundaries
+
+- Active development/qualification: `rebuild/desktop-engine`. New framework applications and workspace behavior live here. The desktop ZIP is built exclusively from `extension/`.
+- Legacy published 0.4.37: frozen `main` at `0e0289a48c845fdcfc34ce56069653e29c1f5ee4`; preserve the named `archive/legacy-0.4.37` branch and existing release/history for recovery and historical reference. No destructive cleanup, new feature development, or old runtime requirement. Do not merge the old tree into the rebuild or change the default release branch until approved v1 replacement qualifies.
+- Prior independently verified results are historical evidence, not proof the rebuild has migrated features. Reuse reviewed individual internal modules only through explicit ownership, source review, and new-framework tests. No cross-repo source/build dependencies, website embed, legacy storage import, copied client binding or remote executable.
+- Disable old extension during testing. Preserve any needed non-secret local settings before uninstalling. Uninstall can remove local extension state; it does not prove provider consent, remote enrollment or native companion revocation. Never request raw profile/token/key exports. No blanket sign-out, reset or account revocation.
+
+## Independent qualification binding
+
+`qualification/staging-binding.json` reserves a distinct unpacked public-key identity and exact callback for the separate offline account fixture. The key is public metadata, **not proof of an authentic extension**; no private signing key is retained, and this is not the future signed store identity. Do not change the existing desktop ID or ship the fixture. Local unit checks derive the ID from the decoded public key; the Chromium test must independently check runtime ID, callback and synthetic session isolation in two separate normal profiles. Incognito is disabled in this fixture. No provider requests, host permissions, account grants or remote access. Exact CI evidence is required before registering the callback for live use.
+
+Read-only WorkOS staging review found the current legacy public client, with exactly one legacy redirect, and the shared confidential introspection client. The current OAuth resources are the hosted `/companion` and `/mcp` paths. The live companion diagnostic accepts exactly one configured public client and exact extension origin; its successful response lacks the canonical subject. Its verifier shares the subject policy with MCP. Do not edit or reuse its client/redirect, change its default resource, replace shared allowlists or rely on a boolean diagnostic for identity evidence.
+
+Next: provision a new staging public client with zero application permissions and one verified callback, and separately qualify a diagnostic-only gateway policy/resource under the existing identity authority. The gateway contract must distinguish clients, independently verify provider environment/issuer, audience, client, scope, expiry, active consent and subject, and report only minimal privacy-conscious identity-match evidence. A pinned callback/origin is not proof of possession or an authenticated device. No production change, device grants, browser/native commands, or deploy until service-owner and security review. If service isolation is unavailable, stop the live test instead of falling back to the old client or modifying its policy. The website is not a required authentication or enrollment runtime.
+
+## Live test evidence
+
+A private-window operator attempt opened its login flow in a normal browser. It is not an independent account test. Use independent temporary non-incognito browser profiles A and B, both with only the new qualification extension. Explicitly initiate each provider sign-in; existing SSO may return its existing session. Use supported account-change flow or clear only the intended temporary profile's session when needed. Verify actual canonical subject against independently established test account before recording any result. Do not infer identity from email/display label, window mode, OAuth success, or generic diagnostic status. Verify opposite-account denial in the isolated test policy, restore its baseline, and prove unchanged primary access. Keep redacted revision/binding, profile identifiers (A/B), expected outcome and observed result only, never tokens, provider subject IDs or screenshots with secrets. Separate approval is required for destructive test consent revocation. No live qualification claim from local synthetic tests.
+
+The local desktop remains usable during provider outage; no authority activates before the [account](ACCOUNT-QUALIFICATION.md) and [enrollment](ENROLLMENT-HANDOFF.md) gates pass.
