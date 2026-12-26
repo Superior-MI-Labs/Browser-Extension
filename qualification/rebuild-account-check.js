@@ -12,17 +12,20 @@ async function getJson(url,{fetchImpl,signal,token,now,until}){
  if(combined.aborted||now()>=until)throw fail();
  const response=await fetchImpl(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"application/json",...(token?{authorization:"Bearer "+token}:{})},signal:combined});
  if(combined.aborted||now()>=until||response.redirected||response.url&&response.url!==url)throw fail();
- // An opposite-case denial must be a real exact diagnostic rejection,
- // not a network failure, cold start, missing route, expired window, or 403.
- if(response.status===401&&token){
-  const expected='Bearer resource_metadata="'+metadataUrl+'", error="invalid_token"';
-  if(response.headers.get("www-authenticate")!==expected)throw fail();
-  // boundedJson accepts an OK response; create a read-only body facade for
-  // the exact expected 401, with all original headers/body/bounds intact.
+ // Contract v2: a mismatch is evidence only after the gateway has freshly
+ // verified the credential, including active provider consent. Generic 401
+ // invalid_token, generic 403, expiry, network/provider failure or route
+ // failure never qualify a case mismatch.
+ if(response.status===403&&token){
+  const label=url===FIXTURE_RESOURCE+"/a"?"a":url===FIXTURE_RESOURCE+"/b"?"b":null;
+  if(!label||response.headers.get("www-authenticate")!==null)throw fail();
+  // boundedJson requires an OK response. Expose only the exact 403 body's
+  // original stream and metadata, retaining the same parse/size/time limits.
   const body=await boundedJson({ok:true,redirected:false,url:response.url||url,headers:response.headers,body:response.body},{url,limit:8192,signal:combined,live:()=>now()<until});
-  if(!exact(body,["error"])||body.error!=="invalid_token")throw fail();
+  if(!exact(body,["error","authenticated","case","deviceEnrolled","browserBridge"])||body.error!=="case_mismatch"||body.authenticated!==true||body.case!==label||body.deviceEnrolled!==false||body.browserBridge!=="not-connected")throw fail();
   return Object.freeze({denied:true});
  }
+ if(response.status!==200)throw fail();
  const body=await boundedJson(response,{url,limit:8192,signal:combined,live:()=>now()<until});
  return Object.freeze({denied:false,body});
 }
@@ -32,7 +35,7 @@ export async function prepareRebuildAccountCheck({runtimeId,actualRedirect,fetch
  const m=read.body,b=m?.smi_rebuild_qualification;
  if(read.denied||!exact(m,["resource","authorization_servers","scopes_supported","bearer_methods_supported","smi_rebuild_qualification"])||
     m.resource!==FIXTURE_RESOURCE||!isList(m.authorization_servers,FIXTURE_ISSUER)||!isList(m.scopes_supported,"openid")||!isList(m.bearer_methods_supported,"header")||
-    !exact(b,["version","client_id","redirect_uri","cases","expires_at"])||b.version!==1||b.client_id!==FIXTURE_CLIENT||b.redirect_uri!==redirect||
+    !exact(b,["version","client_id","redirect_uri","cases","expires_at"])||b.version!==2||b.client_id!==FIXTURE_CLIENT||b.redirect_uri!==redirect||
     !isList(b.cases,"a","b")||!Number.isSafeInteger(b.expires_at)||b.expires_at<=now()||b.expires_at-now()>1800000)throw fail();
  const until=b.expires_at;
  let used=false;
