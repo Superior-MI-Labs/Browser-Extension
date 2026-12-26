@@ -33,7 +33,7 @@ export function validatePublicClient({issuer,authorizationEndpoint,tokenEndpoint
  return Object.freeze({issuer,authorizationEndpoint:auth.href,tokenEndpoint:token.href,clientId,resource:res.href,scope,redirect});
 }
 // All OAuth JSON responses share one bounded, non-redirecting read boundary.
-async function boundedJson(response,{url,limit,signal,live=()=>true}){
+export async function boundedJson(response,{url,limit,signal,live=()=>true}){
  const check=()=>{if(signal?.aborted||!live())throw Error("Cancelled")};
  check();
  if(!response.ok||response.redirected||(response.url&&response.url!==url)||
