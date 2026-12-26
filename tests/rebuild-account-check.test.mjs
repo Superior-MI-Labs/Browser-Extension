@@ -49,3 +49,46 @@ test("changed callback, public client, case list or qualification deadline block
  }
  await assert.rejects(prepareRebuildAccountCheck({runtimeId:FIXTURE_ID,actualRedirect:redirect+"-bad",fetchImpl:()=>{throw Error("must not fetch")}}));
 });
+
+import {prepareStagingRebuildAccountCheck} from "../qualification/rebuild-account-check.js";
+import {createStagingPkceTransaction,createPkceTransaction,STAGING_ISSUER,STAGING_RESOURCE} from "../qualification/oauth-transaction.js";
+test("explicit staging entrypoint uses only the exact reserved service and verified issuer, with no transport by default",async()=>{
+ const config={issuer:STAGING_ISSUER,authorizationEndpoint:STAGING_ISSUER+"/oauth2/authorize",tokenEndpoint:STAGING_ISSUER+"/oauth2/token",resource:STAGING_RESOURCE,clientId:FIXTURE_CLIENT,scope:"openid",redirect};
+ await assert.rejects(createPkceTransaction(config,FIXTURE_ID));
+ for(const patch of [{resource:FIXTURE_RESOURCE},{resource:"https://openai-plugin.onrender.com/companion"},{issuer:FIXTURE_ISSUER},{clientId:"client_legacy"},{scope:"openid offline_access"}])
+  await assert.rejects(createStagingPkceTransaction({...config,...patch},FIXTURE_ID));
+ await assert.rejects(prepareStagingRebuildAccountCheck({runtimeId:FIXTURE_ID,actualRedirect:redirect}));
+ const tx=await createStagingPkceTransaction(config,FIXTURE_ID),u=new URL(tx.authorizationUrl);
+ assert.equal(u.origin,STAGING_ISSUER);assert.equal(u.searchParams.get("resource"),STAGING_RESOURCE);
+ assert.equal(u.searchParams.get("client_id"),FIXTURE_CLIENT);assert.equal(u.searchParams.get("redirect_uri"),redirect);
+ tx.close();
+});
+test("staging check synthetic transport asserts both exact cases, no fallback and no credentials in receipt",async()=>{
+ const metadata=new URL("/.well-known/oauth-protected-resource"+new URL(STAGING_RESOURCE).pathname,STAGING_RESOURCE).href;
+ for(const label of ["a","b"]){
+  const seen=[];
+  const fetchImpl=async(url,opts)=>{
+   seen.push(url);
+   assert.equal(opts.redirect,"error");assert.equal(opts.credentials,"omit");
+   if(url===metadata)return Response.json({resource:STAGING_RESOURCE,authorization_servers:[STAGING_ISSUER],scopes_supported:["openid"],bearer_methods_supported:["header"],smi_rebuild_qualification:{version:2,client_id:FIXTURE_CLIENT,redirect_uri:redirect,cases:["a","b"],expires_at:now+60000}});
+   if(url===STAGING_ISSUER+"/oauth2/token"){
+    assert.equal(opts.body.get("resource"),STAGING_RESOURCE);assert.equal(opts.body.get("client_id"),FIXTURE_CLIENT);assert.equal(opts.body.has("client_secret"),false);
+    return Response.json({access_token:token,expires_in:300,token_type:"Bearer"});
+   }
+   assert.equal(opts.headers.authorization,"Bearer "+token);
+   const which=url.split("/").at(-1);assert.equal(url,STAGING_RESOURCE+"/"+which);
+   if(which===label)return Response.json({status:"ok",authenticated:true,case:which,deviceEnrolled:false,browserBridge:"not-connected"});
+   return Response.json({error:"case_mismatch",authenticated:true,case:which,deviceEnrolled:false,browserBridge:"not-connected"},{status:403});
+  };
+  const check=await prepareStagingRebuildAccountCheck({runtimeId:FIXTURE_ID,actualRedirect:redirect,fetchImpl,now:()=>now});
+  const result=await check.run({expectedCase:label,launch:async url=>{
+   const u=new URL(url);assert.equal(u.origin,STAGING_ISSUER);assert.equal(u.searchParams.get("resource"),STAGING_RESOURCE);
+   return redirect+"?"+new URLSearchParams({state:u.searchParams.get("state"),code:"synthetic-code",iss:STAGING_ISSUER});
+  }});
+  assert.deepEqual(result,{matchedCase:label,oppositeDenied:true,deviceEnrolled:false,remoteAccess:false});
+  assert.deepEqual(seen,[metadata,STAGING_ISSUER+"/oauth2/token",STAGING_RESOURCE+"/"+label,STAGING_RESOURCE+"/"+(label==="a"?"b":"a")]);
+ }
+ const synthetic=setup();
+ await assert.rejects(prepareStagingRebuildAccountCheck({runtimeId:FIXTURE_ID,actualRedirect:redirect,fetchImpl:async()=>Response.json({resource:FIXTURE_RESOURCE,authorization_servers:[FIXTURE_ISSUER]})}));
+ const check=await synthetic.prepare();assert.ok(check);
+});

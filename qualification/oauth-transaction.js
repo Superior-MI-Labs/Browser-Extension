@@ -1,12 +1,17 @@
 // Qualification-only port of reviewed PKCE transaction from legacy commit
-// 0e0289a48c845fdcfc34ce56069653e29c1f5ee4. No packaged import or live endpoint.
-// Deliberately synthetic issuer/resource; the exact new client and callback are
-// pinned. Live issuer/resource require a separately reviewed qualification build.
+// 0e0289a48c845fdcfc34ce56069653e29c1f5ee4. No packaged import.
+// Synthetic and separately reserved staging bindings are fixed, private choices.
+// Only the unshipped operator fixture may opt into the exact staging entrypoint.
 export const CALLBACK_PATH="oauth/rebuild-qualification";
 export const FIXTURE_ID="dldinpjpomibgjaphdafbbkklgidping";
 export const FIXTURE_CLIENT="client_01MAT2A6FVJKWAT315RCEV98YY";
 export const FIXTURE_ISSUER="https://rebuild-qualification-issuer.invalid";
 export const FIXTURE_RESOURCE="https://rebuild-qualification-gateway.invalid/companion-rebuild-qualification";
+// Provider environment and the reserved, suspended Render service; not discovery.
+export const STAGING_ISSUER="https://organic-school-43-staging.authkit.app";
+export const STAGING_RESOURCE="https://superior-mi-rebuild-qualification.onrender.com/companion-rebuild-qualification";
+const SYNTHETIC=Object.freeze({issuer:FIXTURE_ISSUER,resource:FIXTURE_RESOURCE});
+const STAGING=Object.freeze({issuer:STAGING_ISSUER,resource:STAGING_RESOURCE});
 export function redirectFor(id){if(typeof id!=="string"||!/^[a-p]{32}$/.test(id))throw Error("Invalid extension ID");return "https://"+id+".chromiumapp.org/"+CALLBACK_PATH;}
 const stagedError=(message,code)=>Object.assign(Error(message),{code});
 const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -18,9 +23,9 @@ function canonicalHttps(value){
  return u;
 }
 // Explicitly reviewed metadata, not discovery from user inputs or model arguments.
-export function validatePublicClient({issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect},expectedId){
+function validateBinding({issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect},expectedId,binding){
  verifyRedirect(redirect,expectedId);
- if(expectedId!==FIXTURE_ID||clientId!==FIXTURE_CLIENT||issuer!==FIXTURE_ISSUER||resource!==FIXTURE_RESOURCE||scope!=="openid")throw Error("Unqualified client binding");
+ if(expectedId!==FIXTURE_ID||clientId!==FIXTURE_CLIENT||issuer!==binding.issuer||resource!==binding.resource||scope!=="openid")throw Error("Unqualified client binding");
  if(typeof issuer!=="string"||issuer.length>2048)throw Error("Invalid issuer");
  const origin=new URL(issuer);
  if(origin.protocol!=="https:"||origin.username||origin.password||origin.search||origin.hash||origin.pathname!=="/"||issuer!==origin.origin)throw Error("Invalid issuer origin");
@@ -32,6 +37,7 @@ export function validatePublicClient({issuer,authorizationEndpoint,tokenEndpoint
  if(!scopes.includes("openid")||scopes.includes("offline_access")||new Set(scopes).size!==scopes.length)throw Error("Invalid companion scopes");
  return Object.freeze({issuer,authorizationEndpoint:auth.href,tokenEndpoint:token.href,clientId,resource:res.href,scope,redirect});
 }
+export function validatePublicClient(config,expectedId){return validateBinding(config,expectedId,SYNTHETIC)}
 // All OAuth JSON responses share one bounded, non-redirecting read boundary.
 export async function boundedJson(response,{url,limit,signal,live=()=>true}){
  const check=()=>{if(signal?.aborted||!live())throw Error("Cancelled")};
@@ -54,8 +60,8 @@ export async function boundedJson(response,{url,limit,signal,live=()=>true}){
  check();return JSON.parse(body);
 }
 
-export async function createPkceTransaction(config,expectedId){
- const {issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect}=validatePublicClient(config,expectedId);
+async function createTransaction(config,expectedId,binding){
+ const {issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect}=validateBinding(config,expectedId,binding);
  const now=config.now??Date.now;
  let verifier=b64url(crypto.getRandomValues(new Uint8Array(32))),state=b64url(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
@@ -117,3 +123,5 @@ export async function createPkceTransaction(config,expectedId){
  return Object.freeze({authorizationUrl:auth.href,exchange,close});
 }
 
+export function createPkceTransaction(config,expectedId){return createTransaction(config,expectedId,SYNTHETIC)}
+export function createStagingPkceTransaction(config,expectedId){return createTransaction(config,expectedId,STAGING)}
