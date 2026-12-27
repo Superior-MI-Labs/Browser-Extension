@@ -17,7 +17,9 @@ Evolve the independent, locally packaged browser extension into the trusted user
 - Gateway: authenticated device registration, proof-of-possession, presence, exact endpoint routing, grant/revocation enforcement and audit; no broadcasting to all devices or tabs.
 - AI connector: independently verified delegated identity and narrow requests; it cannot create its own grants or send arbitrary code.
 
-## Implementation checkpoint 0.6.1
+## Historical implementation checkpoint 0.6.1
+
+The read-only Connections placeholder was retired in the 0.14.2/0.16.3 candidate; the stable inventory is retained, System Health projects redacted status, and actual account state belongs exclusively to the Session Manager/worker router. A future Connections application will be developed only when real integration contracts exist.
 
 The system Connections app is read-only. The existing serialized worker creates a random UUID v4 once per browser profile in `smi.connections.installation.v1` after successful local framework initialization. The local record is separate from portable desktop/app state and never accepted from legacy data, a UI message, an email or a remote caller. Multiple views share it; storage absence creates a new identity, while malformed/unsupported data or a write failure reports unavailable without replacing the invalid record or blocking the desktop. No raw account ID, fingerprint, device name, token, private key, permissions, or remote device data is read or stored. The ID is public inventory metadata, not a credential, proof of possession, or enrolled device. Copying a browser profile could copy it. Future enrollment must independently establish key possession and ownership and handle duplicates. A user clearing site/extension data or reinstalling with discarded storage creates a new local identity.
 

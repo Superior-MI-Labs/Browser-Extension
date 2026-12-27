@@ -2,14 +2,16 @@ import {el,button} from '../engine/dom.js';
 import {createHealthPanel} from './system-health.js';
 import {createBackupPanel} from './system-backup.js';
 export const system={
-  id:'system',title:'System',icon:'account',description:'System health, notices, permissions, local session and services',min:[285,230],
+  id:'system',title:'System',icon:'account',description:'System health, notices, permissions, workspace and services',min:[285,230],
   version:'1.2.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
   capabilities:['system-view','backup'],
   mount(body,ctx){
     const tabs=el('div',{class:'catalog-tabs system-tabs'}),content=el('div',{class:'system-content'});
     const buttons=new Map();let selected='notices',previous='',backupPanel=null,healthPanel=null;
     const info=el('p',{role:'status',class:'fine'});
+    const account=ctx.system.get()?.workspaceMode==='account';
     for(const [id,title] of [['notices','Notices'],['health','Health'],['permissions','Permissions'],['services','Services'],['session','Session'],['backup','Backup']]){
+      if(account&&id==='backup')continue;
       const b=button(title,()=>{if(selected==='backup'&&id!=='backup'){backupPanel?.dispose();backupPanel=null;}if(selected==='health'&&id!=='health'){healthPanel?.dispose();healthPanel=null;}selected=id;render(true);},{className:'btn'});
       buttons.set(id,b);tabs.append(b);
     }
@@ -45,11 +47,11 @@ export const system={
         children.push(el('h2',{text:'Current browser grants'}),el('p',{text:state.diagnostics?.grants?.available?'Reported by the browser.':'Grant information unavailable.'}));
         for(const permission of state.diagnostics?.grants?.permissions??[])children.push(el('article',{class:'system-row'},el('strong',{text:permission}),el('span',{class:'catalog-tag',text:permission==='storage'?'Required · framework':'Granted'})));
         children.push(el('h2',{text:'Website access'}),el('p',{text:state.diagnostics?.grants?.available?((state.diagnostics.grants.origins??[]).join(', ')||'No host grants.'):'Host grant information unavailable.'}),
-          el('p',{text:'No optional browser permissions are declared in this build. Applications cannot request additional privileges.'}),
+          el('p',{text:'Packaged applications cannot request additional browser privileges.'}),
           el('h2',{text:'Installed application capabilities'}));
         const labels={'catalog':'Application catalog','launch':'Launch apps','arrange':'Arrange windows','appearance':'Appearance preferences',
           'manage-apps':'Installation management','app-storage':'Own local preferences','workspace-profiles':'Saved layouts',
-          'workspace-desktops':'Virtual desktop arrangements','settings':'Desktop display and saved themes','backup':'Local configuration backup','system-view':'Framework diagnostics','service-probe':'Local service probe','connection-view':'Local connection inventory'};
+          'workspace-desktops':'Virtual desktop arrangements','settings':'Desktop display and saved themes','backup':'Local configuration backup','system-view':'Framework diagnostics','service-probe':'Local service probe'};
         for(const app of state.apps){
           const requirements=(state.diagnostics?.services??[]).filter(service=>service.app===app.id).flatMap(service=>[...service.permissions,...service.origins]);
           children.push(el('article',{class:'system-row','data-permission-app':app.id},
@@ -64,8 +66,13 @@ export const system={
           el('div',{class:'catalog-meta'},el('strong',{text:service.title}),el('p',{text:service.mode})),
           el('span',{class:'catalog-tag',text:service.available?'Available':service.faulted?'Faulted':'Inactive'})));
       }
-      if(selected==='session'){
-        children.push(el('h2',{text:'Local workspace'}),el('p',{text:'No account is connected. Your saved state stays in this browser.'}),
+      if(selected==='session'&&account){
+        children.push(el('h2',{text:'Superior MI account workspace'}),
+          el('p',{text:'This desktop is attached to a verified personal account. Use Account in the desktop header to manage sign-in, switching, locking and sign-out.'}),
+          el('p',{class:'fine',text:'No linked external services or remote device access are enabled in this build.'}));
+      }
+      if(selected==='session'&&!account){
+        children.push(el('h2',{text:'Local workspace'}),el('p',{text:'Guest access. This workspace is independent of any signed-in account.'}),
           el('p',{text:'Pause hides both desktop surfaces and blocks application requests until resumed. Returning to welcome closes the local session without deleting saved data. Neither is authentication.'}),
           el('div',{class:'toolbar wrap'},button('Pause workspace',()=>operate(ctx.system.pause),{className:'btn',text:'Pause workspace'}),
             button('Return to welcome screen',()=>operate(ctx.system.exit),{className:'btn',text:'Return to welcome'})));

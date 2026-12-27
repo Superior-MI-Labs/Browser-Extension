@@ -6,9 +6,9 @@ export {LEGACY_KEY as KEY};
 /** Renderer proxy. Window and app data writes all go through one background owner. */
 export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>{}}={}){
   let state,diagnostics,inspection,workspace,persistent=true,disposed=false,reachable=false,responseReceived=false,writeStatus='not-observed';
-  let sent=0,observed=0,writeObserved=0,version='unknown';
-  try{version=api.runtime.getManifest?.()?.version;}catch{}
-  const health=()=>healthReport({state,diagnostics,inspection,reachable,responseReceived,writeStatus,version});
+  let sent=0,observed=0,writeObserved=0,version='unknown',manifest;
+  try{manifest=api.runtime.getManifest?.();version=manifest?.version;}catch{}
+  const health=()=>healthReport({state,diagnostics,inspection,reachable,responseReceived,writeStatus,version,manifest});
   const listeners=new Set();
   let sync=null,permissionsChanged=null;
   function dispose(){
@@ -68,7 +68,7 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
   await send({type:'read'});
   if(disposed)throw new Error('Desktop storage changed during startup.');
   return Object.freeze({
-    get:()=>state,isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
+    get:()=>state,workspaceMode:()=>disposed?'unavailable':workspace?.mode??'local',isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
     inspectHealth:()=>send({type:'health.inspect'}),
     catalog:()=>catalog(registry,state.installed,state.disabled),
     enabled:()=>enabledIds(state.installed,state.disabled),

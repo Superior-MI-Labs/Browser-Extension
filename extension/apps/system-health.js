@@ -1,7 +1,7 @@
 import {el,button} from '../engine/dom.js';
 
 const readState={responding:'Responding','responding-no-state':'Responded without state',unavailable:'Unavailable',readable:'Readable',cached:'Cached view only',
-  saved:'Saved',failed:'Save failed','not-observed':'No save observed',expected:'Expected storage-only grants',
+  saved:'Saved',failed:'Save failed','not-observed':'No save observed',expected:'Expected packaged grants',
   unexpected:'Unexpected grants',local:'Local installation','not-checked':'Not checked',empty:'Empty',present:'Record present'};
 const label=value=>readState[value]??'Unavailable';
 function row(title,value,detail,warning=false){
@@ -43,9 +43,9 @@ export function createHealthPanel(ctx){
       row('Background worker',label(report.worker),worker?'Event-driven runtime answered the last request.':report.worker==='responding-no-state'?'The worker answered but did not confirm a current workspace. Run a check or reopen the desktop.':'Run a check; if it remains unavailable, reopen or reload the extension.',!worker),
       row('Desktop storage',label(storage.configuration),worker?'Configuration was read; this does not prove a write will succeed.':'Showing the last readable workspace; new changes may not be saved.',!worker),
       row('Last observed save',label(storage.lastObservedSave),storage.lastObservedSave==='failed'?'Retry the intended change. A successful read does not clear a failed save.':'Status is based on this view’s own observed writes.',storage.lastObservedSave==='failed'),
-      row('Browser permissions',label(report.permissions),report.permissions==='unexpected'?'Review the Permissions tab. Only storage is expected in this build.':report.permissions==='unavailable'?'Browser grants could not be confirmed.':'No host access is expected.',report.permissions!=='expected'),
+      row('Browser permissions',label(report.permissions),report.permissions==='unexpected'?'Review the Permissions tab. Actual grants differ from this package.':report.permissions==='unavailable'?'Browser grants could not be confirmed.':'Grants match the packaged manifest.',report.permissions!=='expected'),
       row('Local services',services?services.available+' / '+services.registered+' available':'Unavailable',services?services.inactive+' inactive · '+services.faulted+' faulted. Inactive services can be normal.':'Service availability could not be confirmed.',!services||services.faulted>0),
-      row('Installation',label(report.installation),report.installation==='local'?'Profile-local identity only; not account authentication.':'Inspect Connections for local installation status.',report.installation==='unavailable'),
+      row('Installation',label(report.installation),report.installation==='local'?'Profile-local identity only; not account authentication.':'Installation metadata could not be confirmed.',report.installation==='unavailable'),
       row('Recovery archive',label(storage.recoveryArchive),storage.recoveryArchive==='present'?'A separate local record exists. Its content and integrity are not inspected here.':storage.recoveryArchive==='not-checked'?'Run a check to inspect the archive slot.':'The archive slot was checked without changing it.',storage.recoveryArchive==='unavailable')
     ];
     if(storage.snapshotBytes!==null)children.push(el('p',{class:'fine',text:'Serialized configuration: '+storage.snapshotBytes.toLocaleString()+' bytes (not browser quota usage).'}));

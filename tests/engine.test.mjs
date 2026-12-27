@@ -125,7 +125,7 @@ test('serialized concurrent mutations and worker restart preserve all durable ch
 });
 test('installation gates launch, protected apps, saved layouts and scoped data',async()=>{
   const f=fixture();let r=await start(f);
-  assert.deepEqual(r.state.installed,['workspace','apps','appearance','system','connections']);
+  assert.deepEqual(r.state.installed,['workspace','apps','appearance','system']);
   assert.equal((await f.run(w('open','lab'))).ok,false);
   assert.equal((await f.run(install('shield'))).ok,false);
   assert.equal((await f.run(install('apps',false))).ok,false);
@@ -201,7 +201,7 @@ test('service access checks actual grants, app activation, and known handlers',a
   const r=await f.run({type:'read'});assert.deepEqual(r.diagnostics.grants.permissions,['storage']);assert.equal(r.diagnostics.services[0].available,false);
 });
 test('command registry filters installed apps and fixed actions; message sender validation is exact',()=>{
-  const installed=['workspace','apps','appearance','system','connections'];
+  const installed=['workspace','apps','appearance','system'];
   assert.equal(commands(productionRegistry,installed,'Window Lab').length,0);
   assert.equal(commands(productionRegistry,[...installed,'lab'],'Window Lab')[0].app,'lab');
   assert.equal(commands(productionRegistry,installed,'tile')[0].action,'tile');
@@ -214,7 +214,7 @@ test('command registry filters installed apps and fixed actions; message sender 
 test('bad persisted app data, installation IDs and profile contents are sanitized',()=>{
   const s=decodeState({schema:2,revision:3,installed:['lab','unknown'],appData:{lab:{version:900,value:{label:'bad'}}},
     profiles:[{name:'Test',workspace:{windows:[{id:'unknown',rect:{x:0,y:0,w:1,h:1}}]}}]},productionRegistry);
-  assert.deepEqual(s.installed,['workspace','apps','appearance','lab','system','connections']);
+  assert.deepEqual(s.installed,['workspace','apps','appearance','lab','system']);
   assert.equal(Object.hasOwn(s.appData,'lab'),false);assert.equal(s.profiles[0].workspace.windows.length,0);
 });
 test('rapid relative keyboard moves are applied against the latest geometry',async()=>{
@@ -242,10 +242,7 @@ test('local installation identity is worker-generated, shared across views, and 
   assert.match(id,/^[0-9a-f-]{36}$/);assert.equal(a.writes(),1);
   for(const result of results){
     assert.equal(result.diagnostics.connections.installation.id,id);
-    assert.equal(result.diagnostics.connections.account,'not-connected');
-    assert.equal(result.diagnostics.connections.delegation,'unavailable');
-    assert.equal(result.diagnostics.connections.enrollment,'not-enrolled');
-    assert.equal(result.diagnostics.connections.nativeCompanion,'not-integrated');
+    assert.deepEqual(Object.keys(result.diagnostics.connections),['installation']);
     assert.equal(Object.hasOwn(result.state,'installation'),false);
   }
   const restart=createAuthority({registry:productionRegistry,repository:f.repository,
@@ -267,13 +264,14 @@ test('corrupt or unwriteable installation identity fails closed without rotating
   assert.equal(a.get(),undefined);a.fail(false);
   assert.equal((await f.run({type:'read'})).diagnostics.connections.installation.status,'local');
 });
-test('connections is a protected read-only system utility, not an enrollment or dispatch interface',async()=>{
+test('retired Connections application cannot be mounted, installed or grant remote authority',async()=>{
   const f=fixture({connections:connectionFixture().service()});await start(f);
   assert.equal((await f.run(install('connections',false))).ok,false);
-  assert.ok((await f.run(w('open','connections'))).ok);
+  assert.equal((await f.run(w('open','connections'))).ok,false);
+  assert.equal(productionRegistry.has('connections'),false);
   for(const type of ['connection.link','connection.enroll','account.signIn','grant','remote.execute','connections.rename']){
     const r=await f.run({type,account:{verified:true},target:'device',grant:'all'});
-    assert.equal(r.ok,false);assert.equal(r.diagnostics.connections.delegation,'unavailable');
+    assert.equal(r.ok,false);assert.deepEqual(Object.keys(r.diagnostics.connections),['installation']);
   }
   assert.throws(()=>createRegistry([{...desc('test'),capabilities:['connection-view']}]));
 });
@@ -724,7 +722,7 @@ test('recovery restores only compatible configuration; excludes data, session an
   const {backup}=await original.run({type:'backup.export'});
   const f=recoveryFixture(null);
   assert.equal((await f.run(recoveryReview('backup','{}'))).ok,false);
-  const {preview}=await f.run(recoveryReview('backup',backup));assert.equal(preview.summary.applications,6);
+  const {preview}=await f.run(recoveryReview('backup',backup));assert.equal(preview.summary.applications,5);
   assert.ok((await f.run(commitRecovery(preview,backup))).ok);
   const state=f.raw();assert.equal(state.theme.preset,'frost');assert.ok(state.installed.includes('lab'));
   assert.deepEqual(state.appData,{});assert.equal(state.session.entryRequired,true);
@@ -799,7 +797,7 @@ test('health report is an allowlisted projection, distinguishes normal inactivit
   assert.equal(report.permissions,'unexpected');assert.equal(report.worker,'responding');
   assert.equal(report.storage.lastObservedSave,'failed');assert.equal(report.storage.recoveryArchive,'present');
   assert.deepEqual(report.services,{registered:3,available:1,faulted:1,inactive:1});
-  assert.equal(report.installation,'local');assert.equal(report.totals.installed,6);
+  assert.equal(report.installation,'local');assert.equal(report.totals.installed,5);
   assert.equal(JSON.stringify(report).includes('private'),false);
   const unavailable=healthReport({state,diagnostics,reachable:false,writeStatus:'failed',version:'secret'});
   assert.equal(unavailable.worker,'unavailable');assert.equal(unavailable.storage.configuration,'cached');
@@ -865,4 +863,39 @@ test('health distinguishes a responding worker with unavailable state from trans
   assert.equal(store.health().worker,'responding-no-state');assert.equal(store.health().storage.configuration,'cached');
   assert.equal(store.health().permissions,'unavailable');assert.equal(store.health().services,null);
   store.dispose();
+});
+
+test('retired Connections layout and canonical historical backup migrate without losing other preferences or validating unknown apps',async()=>{
+  const {createBackup,validateBackup}=await import('../extension/engine/backup.js');
+  const oldRegistry=createRegistry([...productionRegistry.list(),{...desc('connections'),system:true,defaultInstalled:true,legacyInstalled:true}]);
+  const raw=decodeState(null,oldRegistry);
+  raw.theme.preset='forest';
+  raw.workspace=transition(raw.workspace,{type:'open',id:'connections'},oldRegistry,B);
+  raw.profiles=[{name:'Old layout',workspace:structuredClone(raw.workspace)}];
+  raw.desktops.inactive=[{id:'desktop-12345678-1234-4123-8123-123456789abc',slot:2,name:'Old desktop',workspace:structuredClone(raw.workspace)}];
+  const oldBackup=createBackup(decodeState(raw,oldRegistry));
+  const result=validateBackup(oldBackup,productionRegistry);
+  assert.ok(result.ok,result.message);assert.equal(result.summary.retiredConnections,true);
+  const cleaned=decodeState(raw,productionRegistry);
+  for(const config of [result.configuration,cleaned]){
+    assert.equal(config.theme.preset,'forest');assert.equal(config.installed.includes('connections'),false);
+    for(const layout of [config.workspace,config.profiles[0].workspace,config.desktops.inactive[0].workspace]){
+      assert.equal(layout.taskOrder.includes('connections'),false);assert.ok(layout.windows.some(w=>w.id==='workspace'));
+    }
+  }
+  const corrupt=JSON.parse(oldBackup);corrupt.configuration.installed.push('unknown-app');
+  assert.equal(validateBackup(JSON.stringify(corrupt),productionRegistry).ok,false);
+  const injected=JSON.parse(oldBackup);injected.configuration.workspace.windows.at(-1).token='secret';
+  assert.equal(validateBackup(JSON.stringify(injected),productionRegistry).ok,false);
+  assert.equal(validateBackup(createBackup(cleaned),productionRegistry).summary.retiredConnections,undefined);
+});
+
+test('health compares actual grants with exact packaged manifest instead of treating staging identity permissions as anomalies',async()=>{
+  const {healthReport}=await import('../extension/engine/health.js');
+  const state=decodeState(null,productionRegistry),manifest={permissions:['storage','identity','alarms'],host_permissions:['https://id.example.invalid/*']};
+  const diagnostics={grants:{available:true,permissions:['alarms','identity','storage'],origins:['https://id.example.invalid/*']}};
+  const report=()=>healthReport({state,diagnostics,reachable:true,manifest,version:'0.16.3'});
+  assert.equal(report().permissions,'expected');
+  diagnostics.grants.origins.push('https://unexpected.invalid/*');assert.equal(report().permissions,'unexpected');
+  diagnostics.grants.origins.pop();diagnostics.grants.permissions.pop();assert.equal(report().permissions,'unexpected');
 });

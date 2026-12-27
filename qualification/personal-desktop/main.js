@@ -51,7 +51,7 @@ function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}
    cancel.hidden=!r.busy||r.cancellable!==true;signOut.hidden=r.busy||r.status!=='signed-in';lock.hidden=signOut.hidden;
    local.hidden=!locked&&r.status!=='signed-in';
    status.textContent=r.busy?messages.working:messages[r.notice]??'';
-   if(!r.busy&&r.notice==='idle'&&locked)status.textContent='Sign in, unlock, or continue locally.';
+   if(!r.busy&&r.notice==='idle'&&locked)status.textContent=r.workspaceMode==='signed-out'?'Sign in or continue locally.':'Verify your account or continue locally.';
   }catch{if(n===sequence){status.textContent='Account service unavailable.';signIn.disabled=true;recheck.hidden=true;restore.hidden=true;signOut.hidden=true;lock.hidden=true;cancel.hidden=true;local.hidden=!locked;}}
  }
  where.append(group);

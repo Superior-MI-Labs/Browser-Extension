@@ -47,7 +47,7 @@ URLs, cross-origin fetch, browser automation or shell commands is added.
 Sign-in/switch, lock, cancel, sign-out, restore operate on the one worker
 controller. An explicit switch fences the prior scope before opening provider
 UI; a same-account SSO response is reported as such, not switching success.
-The provider picker is not guaranteed to appear. A matching email is not proof
+Explicit interactive sign-in and switching request the standard OpenID Connect `prompt=select_account`; silent remembered login retains its previously tested path. WorkOS Connect’s documented authorize endpoint does not list this parameter, so honoring it and post-logout choice remain a real-provider qualification gate, not a guaranteed behavior or an excuse to clear provider cookies globally. A matching email is not proof
 of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. Recovery is
 limited to an independently verified canonical subject.
@@ -68,7 +68,7 @@ original seven-day consent. Explicit lock suppresses automatic recovery;
 sign-out or guest entry forgets it. Write failures are visibly reported and
 the signed-out/guest marker prevents implicit restoration where committed.
 
-This is a **staging candidate, not qualified persistent authentication**:
+The 0.16.1 operator reported successful remember opt-in/opt-out restart behavior, locking, cross-view continuity, account switching and local sign-out in Chrome and Vivaldi. Post-logout account choice was not available; 0.16.3 must requalify it. This is a **staging candidate, not production-qualified persistent authentication**:
 provider SSO may require interaction, return the prior account, or refuse a
 noninteractive flow. WorkOS Connect's refresh tokens are independent of AuthKit
 session lifetime and currently lack automatic inactivity/maximum expiry

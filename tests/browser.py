@@ -331,7 +331,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         # can inspect without changing configuration or exporting private values.
         sys.get_by_role("button",name="Health",exact=True).click()
         health=sys.get_by_role("region",name="System health")
-        expect(health.get_by_text("Expected storage-only grants",exact=True)).to_be_visible()
+        expect(health.get_by_text("Expected packaged grants",exact=True)).to_be_visible()
         expect(health.get_by_text("Responding",exact=True)).to_be_visible()
         health.get_by_role("button",name="Run health check").click()
         expect(health.get_by_text("Inspection complete. No configuration test writes were performed.")).to_be_visible()
@@ -395,23 +395,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         for page in (full,p):
             expect(page.get_by_role("region",name="Welcome to Superior MI")).to_be_hidden()
             expect(page.get_by_role("region",name="System")).to_have_count(1)
-        # A real local installation identity is shared by both desktop surfaces;
-        # the Connection Center cannot claim an account or grant remote access.
-        full.get_by_role("button",name="Command palette").click()
-        full.get_by_role("searchbox",name="Search commands").fill("open connections")
-        full.get_by_role("searchbox",name="Search commands").press("Enter")
-        conn=full.get_by_role("region",name="Connections")
-        conn.get_by_role("button",name="Maximize Connections").click()
-        expect(conn.get_by_text("Not connected",exact=True)).to_be_visible()
-        expect(conn.get_by_text("Not enrolled",exact=True)).to_be_visible()
-        expect(conn.get_by_text("Not integrated",exact=True)).to_be_visible()
-        expect(conn.get_by_text("Unavailable",exact=True)).to_be_visible()
-        installation=conn.locator("[data-installation-id]").inner_text()
+        # The retired placeholder is not registered; installation metadata remains
+        # profile-local, stable and excluded from exported health reports.
+        installation=known_installation
         assert len(installation)==36
-        expect(p.get_by_role("region",name="Connections").locator("[data-installation-id]")).to_have_text(installation)
-        conn.get_by_role("button",name="Refresh connection status").click()
-        expect(conn.get_by_role("status")).to_have_text("Status refreshed.")
-        full.screenshot(path=str(out/"connections.png"),animations="disabled")
+        for page in (full,p):
+            expect(page.get_by_role("navigation",name="Desktop shortcuts").get_by_role("button",name="Open Connections")).to_have_count(0)
+            assert page.evaluate("async()=>(await chrome.storage.local.get('smi.connections.installation.v1'))['smi.connections.installation.v1'].id")==installation
+        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'window',desktopId:'main',action:{type:'open',id:'connections'},bounds:{w:1200,h:800}}).then(r=>r.ok)")
         assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'connection.enroll',account:'claimed'}).then(r=>r.ok)")
         # Both surfaces switch virtual desktops without importing each other's
         # windows. Return to the original before existing restart assertions.
@@ -428,7 +419,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(p.get_by_role("region",name="Appearance")).to_be_visible()
         full.get_by_role("combobox",name="Virtual desktop").select_option("main")
         expect(p.get_by_role("combobox",name="Virtual desktop")).to_have_value("main")
-        expect(full.get_by_role("region",name="Connections")).to_have_count(1)
+        expect(full.get_by_role("region",name="Workspace")).to_have_count(1)
         # A stale gesture from the second desktop cannot affect the first.
         assert not full.evaluate("""async()=>{
           const d=(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2'];

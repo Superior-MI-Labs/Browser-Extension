@@ -27,7 +27,7 @@ export function workspaceOperationAllowed(mode,type){
   if(!['local','account'].includes(mode)||typeof type!=='string')return {ok:false,message:'Workspace is unavailable.'};
   if(mode==='account'){
     if(type.startsWith('backup.')||type.startsWith('recovery.'))return {ok:false,message:'Account backup and recovery are not enabled.'};
-    if(['session.enter','session.exit'].includes(type))return {ok:false,message:'Use the account session controls.'};
+    if(['session.enter','session.exit','session.pause'].includes(type))return {ok:false,message:'Use the account session controls.'};
   }
   // This is a denial overlay, not a grant: the fixed authority dispatch
   // still rejects unknown operations and validates each supported input.

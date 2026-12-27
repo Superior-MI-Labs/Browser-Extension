@@ -1,7 +1,7 @@
 import {APP_API_VERSION} from './contract.js';
 import {desktopList} from './desktops.js';
 import {desktopAvailable} from './session.js';
-const stateful=new Set(['appearance','settings','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','connection-view']);
+const stateful=new Set(['appearance','settings','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view']);
 const unavailable=()=>({ok:false,message:'Application is no longer open.'});
 const invalid=()=>({ok:false,message:'Invalid application operation.'});
 
@@ -53,18 +53,15 @@ export function createAppContext({app,registry,store,desktopId,bounds,open}){
     action:(type,id,name)=>['create','switch','rename','delete'].includes(type)?command(()=>store.desktop(type,id,name,desktopId)):Promise.resolve(invalid())
   });
   if(caps.has('system-view'))ctx.system=Object.freeze({
-    get:()=>live()?{health:store.health(),notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
+    get:()=>live()?{health:store.health(),workspaceMode:store.workspaceMode(),notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
       apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,enabled:!store.get().disabled.includes(id),capabilities:[...capabilities]}))}:null,
     notices:(type,id)=>['readAll','dismiss','clear'].includes(type)?command(()=>store.notices(type,id)):Promise.resolve(invalid()),
     checkHealth:()=>command(()=>store.inspectHealth()),
-    pause:()=>command(()=>store.pause()),exit:()=>command(()=>store.exitLocal())
+    ...(store.workspaceMode()==='local'?{pause:()=>command(()=>store.pause()),exit:()=>command(()=>store.exitLocal())}:{})
   });
-  if(caps.has('backup'))ctx.backup=Object.freeze({
+  if(caps.has('backup')&&store.workspaceMode()==='local')ctx.backup=Object.freeze({
     export:()=>command(()=>store.exportBackup(),'backup'),preview:text=>command(()=>store.previewBackup(text),'preview'),
     restore:(text,revision)=>command(()=>store.restoreBackup(text,revision))
-  });
-  if(caps.has('connection-view'))ctx.connections=Object.freeze({
-    get:()=>live()?structuredClone(store.diagnostics()?.connections):null,refresh:()=>command(()=>store.refresh())
   });
   if(caps.has('service-probe'))ctx.probe=()=>command(()=>store.probe(app.id));
   if([...caps].some(cap=>stateful.has(cap)))ctx.onChange=fn=>{

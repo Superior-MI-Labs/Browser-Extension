@@ -18,7 +18,7 @@ export function mountDesktop(mount,registry,store,surface){
   const tray=el('div',{class:'tray'});
   const start=button('Start menu',()=>setMenu(menu.hidden||commandMode,false,false,start),{glyph:'apps',className:'start-btn',text:'Start'});
   start.setAttribute('aria-expanded','false');start.setAttribute('aria-controls','launcher');
-  const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',role:'status',text:'Local',title:'Local framework build'});
+  const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',role:'status',text:'Local',title:'Workspace storage status'});
   const tile=button('Tile open windows',()=>dispatch({type:'tile'}),{className:'tray-button',text:'▦'});
   const show=button('Show desktop or restore windows',()=>dispatch({type:'show'}),{className:'tray-button',text:'▱'});
   const notices=button('Open System center',()=>open('system'),{className:'tray-button',text:'System'});
@@ -62,7 +62,7 @@ export function mountDesktop(mount,registry,store,surface){
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
   function installedApps(){const ids=new Set(store.enabled());return registry.list().filter(a=>ids.has(a.id));}
   function renderMenu(){
-    const matches=commands(registry,store.enabled(),search.value,{includeActions:commandMode});
+    const matches=commands(registry,store.enabled(),search.value,{includeActions:commandMode,workspaceMode:store.workspaceMode()});
     list.replaceChildren(...(matches.length?matches.map(c=>c.app?appButton(registry.get(c.app),'launcher-app'):
       button(c.title,()=>runCommand(c.action),{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
   }
@@ -124,7 +124,7 @@ export function mountDesktop(mount,registry,store,surface){
       taskButtons.clear();
     }
     renderedDesktop=desktopId;
-    const statusText=persistent?'Local':'Not saved';
+    const statusText=persistent?(store.workspaceMode()==='account'?'Account':'Local'):'Not saved';
     if(status.textContent!==statusText)status.textContent=statusText;
     status.dataset.state=persistent?'normal':'warning';
     notices.textContent='System'+(state.notices.some(n=>!n.read)?' '+state.notices.filter(n=>!n.read).length:'');

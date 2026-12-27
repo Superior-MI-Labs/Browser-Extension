@@ -34,6 +34,7 @@ export function createBackupPanel(ctx){
       const s=result.preview.summary;
       summary.replaceChildren(el('strong',{text:'Configuration to restore'}),
         el('p',{text:s.applications+' installed applications ('+s.disabled+' disabled) · '+s.desktops+' virtual desktops · '+s.layouts+' saved layouts · '+s.themes+' saved themes'}),
+        ...(s.retiredConnections?[el('p',{text:'The retired Connections placeholder and its windows will be omitted.'})]:[]),
         el('p',{text:'This replaces your current application selections, window arrangements, layouts, themes and display settings. App data, local session and installation identity are retained.'}));
       summary.hidden=false;restore.disabled=false;status.textContent='Review complete. Confirm if you want to replace the current configuration.';
     }catch{if(!closed&&selection===current)status.textContent='Backup validation failed.';}

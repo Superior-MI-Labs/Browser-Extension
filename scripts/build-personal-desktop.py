@@ -23,7 +23,7 @@ def build(root=ROOT,controlled_test=False):
     files=package_sources(root/"extension")
     manifest=json.loads(files["manifest.json"])
     validate_manifest(manifest,json.loads((root/"package.json").read_text())["version"])
-    manifest.update(name="Superior MI Desktop (Account Staging)",version="0.16.0",description="Unqualified account staging candidate. No browser or device control.",key=d["publicKey"],permissions=["storage","identity","alarms"],host_permissions=[issuer+"/*",origin+"/*"],incognito="not_allowed")
+    manifest.update(name="Superior MI Desktop (Account Staging)",version="0.16.2",description="Unqualified account staging candidate. No browser or device control.",key=d["publicKey"],permissions=["storage","identity","alarms"],host_permissions=[issuer+"/*",origin+"/*"],incognito="not_allowed")
     manifest["content_security_policy"]["extension_pages"]=f"script-src 'self'; object-src 'none'; connect-src {issuer} {origin}; base-uri 'none'; form-action 'none'"
     files["manifest.json"]=json.dumps(manifest,indent=2).encode()
     overlay=q/"personal-desktop"
@@ -48,7 +48,7 @@ def build(root=ROOT,controlled_test=False):
         },"Controlled test binding not reviewed")
         binding["status"]="controlled-test"
         files["account/personal-desktop/binding.js"]=("// Public staging coordinates only; checked against the registration receipt by the builder.\nexport const binding=Object.freeze("+json.dumps(binding,separators=(",",":"))+");\n").encode()
-        manifest.update(name="Superior MI Desktop (Controlled Account Test)",version="0.16.1",description="Controlled two-account staging test. Not a release. No browser or device control.")
+        manifest.update(name="Superior MI Desktop (Controlled Account Test)",version="0.16.3",description="Controlled two-account staging test. Not a release. No browser or device control.")
         files["manifest.json"]=json.dumps(manifest,indent=2).encode()
     archive_name="superior-mi-desktop-account-test.zip" if controlled_test else "superior-mi-desktop-account-staging.zip"
     out=root/"dist";out.mkdir(exist_ok=True)

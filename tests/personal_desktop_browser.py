@@ -56,7 +56,7 @@ def qualify_controlled_account_desktop(pw,config):
             expect(entry.get_by_role("heading",name="Welcome to your workspace")).to_be_visible()
             assert page.evaluate("()=>chrome.runtime.id")==d["extensionId"]
             assert page.evaluate("(p)=>chrome.identity.getRedirectURL(p)",d["redirectPath"])==d["redirectUri"]
-            assert page.evaluate("()=>chrome.runtime.getManifest().version")=="0.16.1"
+            assert page.evaluate("()=>chrome.runtime.getManifest().version")=="0.16.3"
             assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'status'});return r.notice}")=="idle"
             expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
             expect(entry.get_by_role("checkbox",name="Remember this browser (up to 7 days)")).not_to_be_checked()

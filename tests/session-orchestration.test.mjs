@@ -105,6 +105,8 @@ test('Security Core workspace policy rejects renderer authority injection and de
  assert.equal(workspaceOperationAllowed('account','backup.export').ok,false);
  assert.equal(workspaceOperationAllowed('account','recovery.inspect').ok,false);
  assert.equal(workspaceOperationAllowed('account','session.exit').ok,false);
+ assert.equal(workspaceOperationAllowed('account','session.pause').ok,false);
+ assert.equal(workspaceOperationAllowed('account','session.resume').ok,true); // old paused account can recover
  assert.equal(workspaceOperationAllowed('local','session.enter').ok,true);
  assert.equal(workspaceOperationAllowed('other','boot').ok,false);
 });
@@ -130,4 +132,22 @@ test('durable signed-out marker prevents restoration even when both credential a
  assert.equal((await restarted.cmd('restore')).ok,false);
  assert.equal((await restarted.cmd('recheck')).ok,false);
  assert.deepEqual(f.operations,['interactive']);
+});
+
+test('account System app consumes the routed workspace mode and cannot expose guest actions or account backup',async()=>{
+ const {createStore}=await import('../extension/engine/store.js');
+ const {createAppContext}=await import('../extension/engine/app-context.js');
+ const {commands}=await import('../extension/engine/commands.js');
+ const f=fixture();await f.cmd('signIn');const boot=await f.boot();
+ await f.router.run({type:'window',workspaceEpoch:boot.workspace.epoch,desktopId:'main',action:{type:'open',id:'system'},bounds:{w:800,h:600}});
+ const api={runtime:{sendMessage:m=>f.router.run(m)},storage:{onChanged:{addListener(){},removeListener(){}}}};
+ const store=await createStore(api,registry,null);
+ const mounted=createAppContext({app:registry.get('system'),registry,store,desktopId:'main',bounds:()=>({w:800,h:600}),open:()=>{}});
+ assert.equal(mounted.context.system.get().workspaceMode,'account');
+ assert.equal(mounted.context.system.pause,undefined);assert.equal(mounted.context.system.exit,undefined);
+ assert.equal(mounted.context.backup,undefined);
+ assert.equal(commands(registry,store.enabled(),'pause',{workspaceMode:store.workspaceMode()}).length,0);
+ assert.equal((await store.pause()).ok,false);
+ assert.equal((await store.exportBackup()).ok,false);
+ mounted.revoke();store.dispose();
 });

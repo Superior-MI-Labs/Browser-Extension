@@ -9,9 +9,9 @@ const builtins=[
   {id:'session.pause',title:'Pause workspace',keywords:'privacy curtain',action:'pause'},
   {id:'session.exit',title:'Return to welcome screen',keywords:'local session account exit',action:'exit'}
 ];
-export function commands(registry,installed,query='',{includeActions=true}={}){
+export function commands(registry,installed,query='',{includeActions=true,workspaceMode='local'}={}){
   const q=query.trim().toLowerCase(),ids=new Set(installed);
   const result=registry.list().filter(a=>ids.has(a.id)).map(a=>({id:'app.'+a.id,title:'Open '+a.title,keywords:a.description,icon:a.icon,app:a.id}));
-  if(includeActions)result.push(...builtins);
+  if(includeActions)result.push(...builtins.filter(c=>workspaceMode==='local'||!c.id.startsWith('session.')));
   return result.filter(c=>(c.title+' '+c.keywords).toLowerCase().includes(q));
 }

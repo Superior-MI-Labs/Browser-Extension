@@ -5,7 +5,7 @@ import {WORKSPACE_SELECTION_KEY} from './workspace-router.js';
 /** A locked/unknown account workspace must never render a cached account or
  * implicitly fall through to local data. No fake sign-in or secret inputs. */
 export function mountWorkspaceGate(mount,api,error,reload=()=>location.reload()){
-  const locked=error.code==='workspace-locked',mode=error.workspace?.mode,status=el('p',{role:'status',class:'recovery-status',text:error.message});
+  const locked=error.code==='workspace-locked',mode=error.workspace?.mode,status=el('p',{role:'status',class:'recovery-status',text:locked&&mode==='signed-out'?'':error.message});
   const retry=button('Retry',reload,{className:'btn',text:'Retry'});
   const local=button('Open local workspace',async()=>{
     local.disabled=true;status.textContent='Closing the account workspace…';

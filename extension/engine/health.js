@@ -12,12 +12,13 @@ export async function inspectStorage(raw,repository){
 }
 
 const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
-export function healthReport({state,diagnostics,reachable,responseReceived,writeStatus,version,inspection}){
+export function healthReport({state,diagnostics,reachable,responseReceived,writeStatus,version,inspection,manifest}){
   const live=reachable===true&&!!diagnostics;
   const grants=live?diagnostics.grants:null;
+  const matches=(actual,expected)=>Array.isArray(actual)&&Array.isArray(expected)&&actual.length===expected.length&&
+    new Set(actual).size===actual.length&&expected.every(p=>typeof p==='string'&&actual.includes(p));
   const grantStatus=grants?.available!==true?'unavailable':
-    Array.isArray(grants.permissions)&&Array.isArray(grants.origins)&&
-    grants.permissions.length===1&&grants.permissions[0]==='storage'&&grants.origins.length===0?'expected':'unexpected';
+    matches(grants.permissions,manifest?.permissions??['storage'])&&matches(grants.origins,manifest?.host_permissions??[])?'expected':'unexpected';
   const rows=live&&Array.isArray(diagnostics.services)?diagnostics.services:null;
   const services=rows?{
     registered:rows.length,available:rows.filter(s=>s.available===true&&s.faulted!==true).length,

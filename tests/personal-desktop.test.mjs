@@ -58,3 +58,18 @@ test('account controller verifies before attachment and redacts failures',async(
  assert.deepEqual(await c.run(cmd('signIn'),{full:true}),{ok:false,notice:'unavailable'});
  assert.equal(order.at(-1),'clear');
 });
+
+test('explicit sign-in can request account choice without changing the fixed binding or silent recovery flow',async()=>{
+ const config={...binding,authorizationEndpoint:binding.issuer+'/oauth2/authorize',tokenEndpoint:binding.issuer+'/oauth2/token'};
+ const interactive=await createTransaction(config,binding.extensionId,binding,{prompt:'select_account'});
+ const url=new URL(interactive.authorizationUrl);
+ assert.equal(url.searchParams.get('prompt'),'select_account');
+ assert.equal(url.searchParams.get('client_id'),binding.clientId);
+ assert.equal(url.searchParams.get('redirect_uri'),binding.redirect);
+ assert.equal(url.searchParams.get('resource'),binding.resource);
+ assert.equal(url.searchParams.get('code_challenge_method'),'S256');
+ interactive.close();
+ const silent=await createTransaction(config,binding.extensionId,binding);
+ assert.equal(new URL(silent.authorizationUrl).searchParams.has('prompt'),false);silent.close();
+ await assert.rejects(createTransaction(config,binding.extensionId,binding,{prompt:'login&redirect_uri=https://bad.invalid'}));
+});

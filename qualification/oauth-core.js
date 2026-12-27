@@ -44,7 +44,8 @@ export async function boundedJson(response,{url,limit,signal,live=()=>true}){
  check();return JSON.parse(body);
 }
 
-export async function createTransaction(config,expectedId,binding){
+export async function createTransaction(config,expectedId,binding,{prompt}={}){
+ if(prompt!==undefined&&prompt!=="select_account")throw Error("Unsupported account prompt");
  const {issuer,authorizationEndpoint,tokenEndpoint,clientId,resource,scope,redirect}=validateBinding(config,expectedId,binding);
  const now=config.now??Date.now;
  let verifier=b64url(crypto.getRandomValues(new Uint8Array(32))),state=b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -54,6 +55,7 @@ export async function createTransaction(config,expectedId,binding){
  let pending=true,activeExchange=null;
  const auth=new URL(authorizationEndpoint);
  auth.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:redirect,resource,scope,state,nonce,code_challenge:challenge,code_challenge_method:"S256"}).toString();
+ if(prompt)auth.searchParams.set("prompt",prompt);
  function close(){pending=false;verifier=null;state=null;activeExchange?.abort();}
  function consume(callback){
   if(!pending)throw Error("Transaction closed");

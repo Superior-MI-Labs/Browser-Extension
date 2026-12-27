@@ -34,7 +34,7 @@ export function createProvider({api,fetchImpl=fetch,now=Date.now}){
   if(!await hasPermission()||signal?.aborted)throw Error('Account binding unavailable');
   if(!metadataMatches(await get(metadataUrl,{signal})))throw Error('Account service not qualified');
   if(signal?.aborted)throw Error('Cancelled');
-  const tx=await createTransaction({...binding,authorizationEndpoint:binding.issuer+'/oauth2/authorize',tokenEndpoint:binding.issuer+'/oauth2/token',now},binding.extensionId,binding);
+  const tx=await createTransaction({...binding,authorizationEndpoint:binding.issuer+'/oauth2/authorize',tokenEndpoint:binding.issuer+'/oauth2/token',now},binding.extensionId,binding,interactive?{prompt:"select_account"}:{});
   const cancel=()=>tx.close();signal?.addEventListener('abort',cancel,{once:true});
   try{
    if(signal?.aborted)throw Error('Cancelled');

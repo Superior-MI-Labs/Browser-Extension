@@ -16,6 +16,7 @@ export function createSessionView(store,surface){
   const enter=button('Continue locally',()=>operate(enter,entryStatus,store.enterLocal),{className:'entry-primary primary',text:'Continue locally'});
   const resume=button('Resume workspace',()=>operate(resume,pauseStatus,store.resume),{className:'btn primary',text:'Resume'});
   const exit=button('Return to welcome screen',()=>operate(exit,pauseStatus,store.exitLocal),{className:'btn',text:'Return to welcome'});
+  if(store.workspaceMode()==='account')exit.hidden=true;
   const expand=surface==='popup'?el('a',{class:'entry-expand',href:'desktop.html',target:'_blank',rel:'noopener','aria-label':'Open full desktop from welcome'},'Open full desktop ↗'):null;
   const entry=el('section',{class:'entry-screen',hidden:true,'aria-label':'Welcome to Superior MI'},
     el('div',{class:'entry-backdrop','aria-hidden':'true'}),
