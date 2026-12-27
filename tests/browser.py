@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
 from account_browser import qualify_account_session, _restart_worker
 from staging_fixture_browser import qualify_staging_fixture
-from personal_desktop_browser import qualify_personal_desktop
+from personal_desktop_browser import qualify_personal_desktop, qualify_controlled_account_desktop
 ROOT=Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp=Path(tmp)
@@ -534,3 +534,4 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     qualify_account_session(pw, config)
     qualify_staging_fixture(pw, config)
     qualify_personal_desktop(pw, config)
+    qualify_controlled_account_desktop(pw, config)

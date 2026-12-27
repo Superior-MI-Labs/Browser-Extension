@@ -36,3 +36,35 @@ def qualify_personal_desktop(pw,config):
             assert page.evaluate("async()=>Object.keys(await chrome.storage.session.get(null)).length")==0
             print("PASS assembled account staging desktop, exact callback, closed activation gate and local access")
         finally:ctx.close()
+
+def qualify_controlled_account_desktop(pw,config):
+    """No live credential, no external DNS or network. The test artifact is
+    separately assembled with an enabled preflight, not a fake login."""
+    d=json.loads((ROOT/"qualification/personal-desktop-binding.json").read_text())
+    with TemporaryDirectory(prefix="smi-controlled-account-desktop-") as directory:
+        root=Path(directory);package=root/"extension";package.mkdir()
+        with ZipFile(ROOT/"dist/superior-mi-desktop-account-test.zip") as archive:
+            assert not any("fixture" in name or "installation-proof" in name or "account-session.js" in name for name in archive.namelist())
+            archive.extractall(package)
+        ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"],**config)
+        ctx.set_offline(True)
+        ctx.route("http://**/*",lambda r:r.abort());ctx.route("https://**/*",lambda r:r.abort())
+        try:
+            page=ctx.new_page()
+            page.goto("chrome-extension://"+d["extensionId"]+"/desktop.html")
+            entry=page.get_by_role("region",name="Welcome to Superior MI")
+            expect(entry.get_by_role("heading",name="Welcome to your workspace")).to_be_visible()
+            assert page.evaluate("()=>chrome.runtime.id")==d["extensionId"]
+            assert page.evaluate("(p)=>chrome.identity.getRedirectURL(p)",d["redirectPath"])==d["redirectUri"]
+            assert page.evaluate("()=>chrome.runtime.getManifest().version")=="0.15.1"
+            assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'status'});return r.notice}")=="idle"
+            entry.get_by_role("button",name="Sign in / switch account").click()
+            expect(page.get_by_role("heading",name="Account workspace locked")).to_be_visible(timeout=15000)
+            expect(page.get_by_text("Account verification unavailable. No account workspace opened.")).to_be_visible(timeout=15000)
+            assert page.evaluate("async()=>Object.keys(await chrome.storage.session.get(null)).length")==0
+            page.get_by_role("button",name="Open local workspace").click()
+            expect(page.get_by_role("heading",name="Welcome to your workspace")).to_be_visible(timeout=15000)
+            page.get_by_role("button",name="Continue locally").click()
+            expect(page.get_by_role("button",name="Start menu")).to_be_visible()
+            print("PASS controlled account desktop denies offline verification, locks account workspace, explicit local fallback")
+        finally:ctx.close()

@@ -12,5 +12,12 @@
   "verifierClientId": "client_01MAV6WGMV9S63PMTMH1BGFWXM",
   "resource": "https://superior-mi-desktop-account-staging.onrender.com/personal-account",
   "scope": "openid",
-  "status": "pending-gateway"
+  "status": "pending-gateway",
+  "controlledTest": {
+    "serviceId": "srv-dcochhss728c738mmolg",
+    "resourceId": "authkit_oauth_resource_01MAV918ZYZZRWMEEZS8PFHHYG",
+    "gatewayCommit": "a5a6f81ce765b97a030c7d09fdfcd20998b554df",
+    "gatewayCiRun": 52079756899,
+    "state": "reserved-disabled"
+  }
 }

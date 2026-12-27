@@ -33,6 +33,8 @@ Focus approved 2026-12-26: finish a professional, standalone browser-extension d
 
 - 0.15.0 **account staging candidate**: exact separate desktop OAuth client and callback registered, confidential verifier application created without credentials, shared PKCE/session lifecycle, account controls in the assembled desktop and worker-owned session/router integration. The deliberately closed activation gate prevents provider contact while the separate resource/gateway is pending. The normal 0.14.0 package remains byte-identical. [Binding and remaining qualification](PERSONAL-DESKTOP-BINDING.md). Live account milestone and final release remain open (7/10 qualified).
 
+- 0.15.1 controlled account test preparation: gateway service-owner review branch passed exact CI, separate free staging host reserved/suspended, WorkOS resource and dedicated verifier credential configured, independently qualified two subjects privately mapped. Explicit controlled-test artifact and exact installed-desktop qualification checklist assembled while ordinary local and default closed builds remain isolated. [Live test](PERSONAL-DESKTOP-LIVE-TEST.md). No live account or distribution pass yet; 7/10 local milestones qualified.
+
 ## Boundary and execution policy
 
 No Shield, DCI, AI connector, browser capability migration, remote device enrollment or delegated authority in this release. Identity work may reuse the independent Superior MI account service through a documented interface; do not share UI, source trees or build dependencies with Superior-MI-Web. No changes to frozen main, the plugin or existing production service are implied. Local desktop development must not be held hostage by the deferred integration program.

@@ -13,7 +13,7 @@ export function metadataMatches(m){
 export function createProvider({api,fetchImpl=fetch,now=Date.now}){
  const pinned=()=>api.runtime.id===binding.extensionId&&api.identity.getRedirectURL(binding.redirectPath)===binding.redirect;
  async function hasPermission(){
-  return binding.status==='qualified-staging'&&pinned()&&await api.permissions.contains({permissions:['identity','alarms','storage'],origins:[binding.issuer+'/*',new URL(binding.resource).origin+'/*']});
+  return binding.status==='controlled-test'&&pinned()&&await api.permissions.contains({permissions:['identity','alarms','storage'],origins:[binding.issuer+'/*',new URL(binding.resource).origin+'/*']});
  }
  async function get(url,{token,signal,until=now()+10000}={}){
   const controller=new AbortController(),abort=()=>controller.abort(),timer=setTimeout(abort,Math.max(1,Math.min(10000,until-now())));

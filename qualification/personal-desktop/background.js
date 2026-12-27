@@ -32,7 +32,7 @@ const router=createWorkspaceRouter({
  },
  makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,connections,readGrants:()=>chrome.permissions.getAll()})
 });
-const controller=createAccountController({session,router,enabled:()=>binding.status==='qualified-staging',notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{});}});
+const controller=createAccountController({session,router,enabled:()=>binding.status==='controlled-test',notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{});}});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
  const full=sender.url===chrome.runtime.getURL('desktop.html');
