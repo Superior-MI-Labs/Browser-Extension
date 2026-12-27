@@ -1,7 +1,8 @@
 /** All executable applications are trusted, packaged descriptors. Never remote modules. */
 const idPattern=/^[a-z][a-z0-9-]{0,31}$/;
 const versionPattern=/^\d+\.\d+\.\d+$/;
-const allowed=new Set(['catalog','launch','arrange','appearance','settings','backup','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','service-probe','connection-view']);
+import {APP_API_VERSION,APP_CAPABILITIES,SYSTEM_CAPABILITY_OWNERS} from './contract.js';
+const allowed=new Set(APP_CAPABILITIES);
 export function createRegistry(descriptors) {
   const map=new Map();
   for(const d of descriptors){
@@ -12,16 +13,12 @@ export function createRegistry(descriptors) {
       !Array.isArray(d.requires)||!d.requires.every(id=>typeof id==='string'&&idPattern.test(id))||
       !Array.isArray(d.capabilities)||!d.capabilities.every(c=>allowed.has(c))||
       !Array.isArray(d.min)||d.min.length!==2||!d.min.every(n=>Number.isFinite(n)&&n>0)||
-      (d.capabilities.includes('settings')&&(!d.system||d.id!=='appearance'))||
-      (d.capabilities.includes('manage-apps')&&(!d.system||d.id!=='apps'))||
-      (d.capabilities.includes('backup')&&(!d.system||d.id!=='system'))||
-      (d.capabilities.includes('system-view')&&(!d.system||d.id!=='system'))||
-      (d.capabilities.includes('connection-view')&&(!d.system||d.id!=='connections'))||
-      ((d.capabilities.includes('workspace-profiles')||d.capabilities.includes('workspace-desktops'))&&(!d.system||d.id!=='workspace'))||
+      (d.apiVersion!==undefined&&d.apiVersion!==APP_API_VERSION)||
+      d.capabilities.some(c=>Object.hasOwn(SYSTEM_CAPABILITY_OWNERS,c)&&(!d.system||d.id!==SYSTEM_CAPABILITY_OWNERS[c]))||
       (d.capabilities.includes('app-storage')!==Boolean(d.data))||
       (d.data&&(!Number.isSafeInteger(d.data.version)||d.data.version<1||typeof d.data.decode!=='function')))
       throw new Error('Invalid or duplicate application descriptor');
-    map.set(d.id,Object.freeze({...d,min:Object.freeze([...d.min]),requires:Object.freeze([...new Set(d.requires)]),
+    map.set(d.id,Object.freeze({...d,apiVersion:APP_API_VERSION,min:Object.freeze([...d.min]),requires:Object.freeze([...new Set(d.requires)]),
       capabilities:Object.freeze([...new Set(d.capabilities)]),data:d.data?Object.freeze({...d.data}):undefined}));
   }
   const checking=new Set(),checked=new Set();

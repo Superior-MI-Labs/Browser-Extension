@@ -6,7 +6,7 @@ const placements=[
   ['left','Left half'],['right','Right half'],['top-left','Top left'],['top-right','Top right'],
   ['bottom-left','Bottom left'],['bottom-right','Bottom right']
 ];
-export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
+export function createWindowView({app,layer,dispatch,bounds,context,stateFor,onMountFailure=()=>{}}){
   const id=app.id, actions=el('div',{class:'window-actions'});
   let current=null, drag=null;
   const minimize=button('Minimize '+app.title,()=>dispatch({type:'minimize',id}),{className:'winbtn',text:'−'});
@@ -35,7 +35,7 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
   const node=el('section',{class:'win','aria-label':app.title,'data-window':id},title,body,grip,arrangement);
   const preview=el('div',{class:'snap-preview',hidden:true,'aria-hidden':'true'});
   layer.append(node,preview);
-  let cleanup;try{cleanup=app.mount(body,context);}catch{body.replaceChildren(el('p',{text:'This application could not be opened.'}));}
+  let cleanup;try{cleanup=app.mount(body,context);}catch{onMountFailure();body.replaceChildren(el('p',{text:'This application could not be opened.'}));}
   const paint=(r,target=node)=>Object.assign(target.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
   function stopDrag(){
     if(!drag)return;

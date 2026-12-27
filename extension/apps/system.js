@@ -19,7 +19,7 @@ export const system={
         if(!backupPanel){backupPanel=createBackupPanel(ctx.backup);content.replaceChildren(backupPanel.node);}
         previous='';return;
       }
-      const state=ctx.system.get(),stamp=JSON.stringify([selected,state]);
+      const state=ctx.system.get();if(!state)return;const stamp=JSON.stringify([selected,state]);
       if(!force&&stamp===previous)return;previous=stamp;
       for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(id===selected));
       const children=[];

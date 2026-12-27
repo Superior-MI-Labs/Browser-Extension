@@ -6,6 +6,7 @@ import {commands} from './commands.js';
 import {desktopList} from './desktops.js';
 import {desktopAvailable} from './session.js';
 import {createSessionView} from './session-view.js';
+import {createAppContext} from './app-context.js';
 export function mountDesktop(mount,registry,store,surface){
   const root=el('div',{id:'desktop-app','data-frame':'bevel'});
   const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
@@ -56,6 +57,7 @@ export function mountDesktop(mount,registry,store,surface){
     const result=await store.dispatch({type:'open',id},bounds(),desktopId);
     if(result.ok&&desktopAvailable(store.get().session)&&store.get().desktops.active.id===desktopId&&
       store.get().workspace.active===id&&(document.activeElement===prior||document.activeElement===document.body))views.get(id)?.focusTitle();
+    return result;
   }
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
   function installedApps(){const ids=new Set(store.enabled());return registry.list().filter(a=>ids.has(a.id));}
@@ -118,60 +120,11 @@ export function mountDesktop(mount,registry,store,surface){
       if(!menu.hidden)renderMenu();
     }
     for(const [id,v] of views)if(!visibleWindows.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
-    const contextFor=app=>{
-      const c={},caps=new Set(app.capabilities),subscriptions=new Set();
-      let active=true;
-      const unavailable={ok:false,message:'Application is no longer open.'};
-      if(caps.has('catalog'))c.apps=()=>active?installedApps().map(({id,title,description,icon})=>({id,title,description,icon})):[];
-      if(caps.has('launch'))c.open=id=>{if(active)open(id);};
-      if(caps.has('arrange'))c.arrange=type=>{if(active&&['tile','cascade','show','reset'].includes(type))dispatch({type});};
-      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>active?store.theme(patch):unavailable,getTheme:()=>active?({...store.get().theme}):null});
-      if(caps.has('settings'))c.settings=Object.freeze({get:()=>active?store.settings():null,
-        display:patch=>active?store.display(patch):unavailable,
-        theme:(type,name,replace)=>active?store.savedTheme(type,name,replace):unavailable});
-      if(caps.has('manage-apps'))Object.assign(c,{
-        catalog:()=>active?store.catalog():[],
-        installation:(id,install,options)=>active?store.installation(id,install,options):unavailable,
-        activation:(id,enabled)=>active?store.activation(id,enabled):unavailable
-      });
-      if(caps.has('app-storage'))c.storage=Object.freeze({
-        get:()=>active?store.appData(app.id):null,
-        save:value=>active?store.saveAppData(app.id,value):unavailable
-      });
-      if(caps.has('workspace-profiles'))c.profiles=Object.freeze({
-        list:()=>active?structuredClone(store.get().profiles):[],action:(type,name,replace)=>active?store.profile(type,name,replace):unavailable
-      });
-      if(caps.has('workspace-desktops'))c.desktops=Object.freeze({
-        list:()=>active?desktopList(store.get().desktops):[],
-        action:(type,id,name)=>active?store.desktop(type,id,name,desktopId):unavailable
-      });
-      if(caps.has('system-view'))c.system=Object.freeze({
-        get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
-          apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,enabled:!store.get().disabled.includes(id),capabilities:[...capabilities]}))}),
-        notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable,exit:()=>active?store.exitLocal():unavailable
-      });
-      if(caps.has('backup'))c.backup=Object.freeze({
-        export:()=>active?store.exportBackup():unavailable,
-        preview:text=>active?store.previewBackup(text):unavailable,
-        restore:(text,revision)=>active?store.restoreBackup(text,revision):unavailable
-      });
-      if(caps.has('connection-view'))c.connections=Object.freeze({
-        get:()=>active?structuredClone(store.diagnostics()?.connections):null,
-        refresh:()=>active?store.refresh():unavailable
-      });
-      if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
-      if(['appearance','settings','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
-        if(!active)return ()=>{};
-        const off=store.subscribe((...args)=>{if(active)fn(...args);});
-        subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};
-      };
-      return {context:Object.freeze(c),revoke(){active=false;for(const off of subscriptions)off();subscriptions.clear();}};
-    };
     visibleWindows.windows.forEach((w,i)=>{
       if(!views.has(w.id)){
         const app=registry.get(w.id);
-        const scope=contextFor(app);
-        const view=createWindowView({app,layer,dispatch:action=>store.dispatch(action,bounds(),desktopId),bounds,context:scope.context,stateFor:()=>store.get().workspace});
+        const scope=createAppContext({app,registry,store,desktopId,bounds,open});
+        const view=createWindowView({app,layer,dispatch:action=>store.dispatch(action,bounds(),desktopId),bounds,context:scope.context,onMountFailure:scope.revoke,stateFor:()=>store.get().workspace});
         views.set(w.id,{...view,dispose(){scope.revoke();view.dispose();}});
       }
       views.get(w.id).render(w,s.active===w.id,i+1);

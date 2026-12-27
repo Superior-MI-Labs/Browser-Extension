@@ -658,3 +658,115 @@ test('backup import rejects unsupported or lossy configuration and extra authori
   }
   assert.throws(()=>createRegistry([{...desc('test'),capabilities:['backup']}]));
 });
+
+function recoveryFixture(initial,initialArchive){
+  let raw=structuredClone(initial),archive=structuredClone(initialArchive),blocked=false,archiveBlocked=false,afterArchive=()=>{},archiveWrites=0;
+  const repository={
+    load:async()=>structuredClone(raw),save:async next=>{if(blocked)throw Error('disk');raw=structuredClone(next);},
+    loadArchive:async()=>structuredClone(archive),saveArchive:async value=>{
+      if(archiveBlocked||archive!==undefined)throw Error('archive');
+      archive=structuredClone(value);archiveWrites++;afterArchive();
+    }
+  };
+  const authority=createAuthority({registry:productionRegistry,repository,readGrants:async()=>({permissions:['storage'],origins:[]}),clock:()=>1700000000000});
+  return {run:message=>authority.run(message),raw:()=>raw,archive:()=>archive,writes:()=>archiveWrites,
+    block:v=>blocked=v,blockArchive:v=>archiveBlocked=v,change:v=>raw=v,afterArchive:fn=>afterArchive=fn};
+}
+const recoveryReview=(mode='defaults',backup)=>({type:'recovery.preview',mode,backup});
+const commitRecovery=(preview,backup)=>({type:'recovery.commit',mode:preview.mode,backup,expectedDigest:preview.digest,confirm:true});
+test('recovery excludes unknown schemas, oversized records and occupied archive slots',async()=>{
+  const cases=[
+    [{schema:999,opaque:'do not overwrite'},undefined,'unsupported'],
+    [{schema:2,revision:-1,opaque:'λ'.repeat(300000)},undefined,'damaged'],
+    [null,{schema:1,digest:'unrelated',snapshot:'old'},'damaged'],
+    [undefined,undefined,'missing']
+  ];
+  for(const [raw,archive,status] of cases){
+    const f=recoveryFixture(raw,archive),inspection=await f.run({type:'recovery.inspect'});
+    assert.equal(inspection.recovery.status,status);assert.equal(inspection.recovery.canRecover,false);
+    assert.equal((await f.run(recoveryReview())).ok,false);
+    assert.equal((await f.run({type:'recovery.commit',mode:'defaults',confirm:true,expectedDigest:'wrong'})).ok,false);
+    assert.deepEqual(f.raw(),raw);assert.deepEqual(f.archive(),archive);assert.equal(f.writes(),0);
+  }
+});
+test('recovery preserves the exact damaged record before replacing; interrupted commit is safely retryable',async()=>{
+  const raw={schema:2,revision:-1,opaque:'keep me'},f=recoveryFixture(raw);
+  const inspect=await f.run({type:'recovery.inspect'});
+  assert.deepEqual(inspect,{ok:true,recovery:{status:'damaged',canRecover:true,archiveStatus:'empty'}});
+  const {preview}=await f.run(recoveryReview());assert.equal(preview.digest.length,64);
+  assert.equal(JSON.stringify(preview).includes('keep me'),false);
+  const commit=commitRecovery(preview);
+  assert.equal((await f.run({...commit,confirm:false})).ok,false);
+  assert.equal((await f.run({...commit,expectedDigest:'wrong'})).ok,false);
+  f.blockArchive(true);assert.equal((await f.run(commit)).ok,false);assert.equal(f.archive(),undefined);
+  f.blockArchive(false);f.block(true);assert.equal((await f.run(commit)).ok,false);
+  assert.deepEqual(f.raw(),raw);assert.equal(f.archive().snapshot,JSON.stringify(raw));
+  assert.equal(f.archive().digest,preview.digest);assert.equal(f.writes(),1);
+  assert.equal((await f.run({type:'recovery.inspect'})).recovery.archiveStatus,'preserved');
+  f.block(false);assert.deepEqual(await f.run(commit),{ok:true,recovered:true});
+  const state=f.raw();assert.equal(state.revision,1);assert.equal(state.session.entryRequired,true);
+  assert.match(state.recoveryEpoch,/^[0-9a-f-]{36}$/);assert.equal(state.notices[0].event,'storageRecovered');
+  assert.equal(f.writes(),1);assert.equal(f.archive().snapshot,JSON.stringify(raw));
+  assert.equal((await f.run({type:'session.enter',mode:'local'})).code,'storage-epoch-changed');
+  assert.ok((await f.run({type:'session.enter',mode:'local',recoveryEpoch:state.recoveryEpoch})).ok);
+  assert.equal((await f.run(commit)).ok,false);
+});
+test('recovery refuses changed storage even after archival verification',async()=>{
+  const f=recoveryFixture(null),{preview}=await f.run(recoveryReview());
+  f.afterArchive(()=>f.change({schema:55,opaque:'newer'}));
+  assert.equal((await f.run(commitRecovery(preview))).ok,false);
+  assert.deepEqual(f.raw(),{schema:55,opaque:'newer'});assert.equal(f.archive().snapshot,'null');
+});
+test('recovery restores only compatible configuration; excludes data, session and epoch from export',async()=>{
+  const original=fixture();await start(original);await original.run(install());
+  await original.run({type:'theme',patch:{preset:'frost'}});
+  await original.run({type:'app.data',id:'lab',value:{label:'private'}});
+  const {backup}=await original.run({type:'backup.export'});
+  const f=recoveryFixture(null);
+  assert.equal((await f.run(recoveryReview('backup','{}'))).ok,false);
+  const {preview}=await f.run(recoveryReview('backup',backup));assert.equal(preview.summary.applications,6);
+  assert.ok((await f.run(commitRecovery(preview,backup))).ok);
+  const state=f.raw();assert.equal(state.theme.preset,'frost');assert.ok(state.installed.includes('lab'));
+  assert.deepEqual(state.appData,{});assert.equal(state.session.entryRequired,true);
+  assert.ok((await f.run({type:'session.enter',mode:'local',recoveryEpoch:state.recoveryEpoch})).ok);
+  const exported=await f.run({type:'backup.export',recoveryEpoch:state.recoveryEpoch});
+  assert.equal(JSON.stringify(JSON.parse(exported.backup)).includes('recoveryEpoch'),false);
+  assert.equal(exported.backup.includes('private'),false);
+});
+test('renderer revokes subscriptions and refuses further writes after a storage generation change',async()=>{
+  const f=fixture();let replacement=false,invalidations=0,removed=0,calls=0;
+  const api={runtime:{async sendMessage(m){calls++;const r=await f.run(m);if(replacement&&r.state)r.state={...r.state,recoveryEpoch:'7fce41ca-bc54-4a88-88e8-f830428462db',revision:1};return r;}},
+    storage:{onChanged:{addListener(){},removeListener(){removed++;}}}};
+  const store=await createStore(api,productionRegistry,null,{onInvalidated:()=>invalidations++});
+  store.subscribe(()=>assert.fail('invalidated view received state'));
+  replacement=true;assert.equal((await store.refresh()).ok,false);
+  assert.equal(invalidations,1);assert.equal(removed,1);assert.equal(store.isActive(),false);
+  const before=calls;assert.equal((await store.theme({preset:'frost'})).ok,false);assert.equal(calls,before);
+});
+
+test('versioned application context exposes only requested methods and projected results',async()=>{
+  const {APP_API_VERSION}=await import('../extension/engine/contract.js');
+  const {createAppContext}=await import('../extension/engine/app-context.js');
+  assert.equal(createRegistry([desc('sample')]).get('sample').apiVersion,APP_API_VERSION);
+  assert.throws(()=>createRegistry([{...desc('sample'),apiVersion:2}]));
+  assert.throws(()=>createRegistry([{...desc('sample'),capabilities:['backup']}]));
+  const f=fixture();await start(f);await f.run(install());await f.run(w('open','lab'));await f.run(w('open','system'));
+  const api={runtime:{sendMessage:m=>f.run(m)},storage:{onChanged:{addListener(){},removeListener(){}}}};
+  const store=await createStore(api,productionRegistry,null);
+  const scope=id=>createAppContext({app:productionRegistry.get(id),registry:productionRegistry,store,desktopId:'main',bounds:()=>B,open:app=>store.dispatch({type:'open',id:app},B,'main')});
+  const lab=scope('lab'),ctx=lab.context;
+  assert.ok(Object.isFrozen(ctx));assert.equal(ctx.apiVersion,APP_API_VERSION);
+  assert.equal(ctx.backup,undefined);assert.equal(ctx.system,undefined);
+  let changes=0;ctx.onChange((...args)=>{assert.deepEqual(args,[]);changes++;});
+  assert.deepEqual(await ctx.storage.save({label:'test'}),{ok:true});
+  const value=ctx.storage.get();value.label='mutated';assert.equal(ctx.storage.get().label,'test');
+  assert.deepEqual(Object.keys(await ctx.probe()).sort(),['message','ok']);
+  assert.ok(changes>0);
+  const system=scope('system'),exported=await system.context.backup.export();
+  assert.deepEqual(Object.keys(exported).sort(),['backup','ok']);
+  assert.ok((await store.activation('lab',false)).ok);assert.equal(ctx.storage.get(),null);
+  const before=changes;assert.equal((await ctx.storage.save({label:'denied'})).ok,false);
+  lab.revoke();await store.theme({preset:'frost'});assert.equal(changes,before);
+  system.revoke();assert.equal((await system.context.backup.export()).ok,false);
+  store.dispose();
+});

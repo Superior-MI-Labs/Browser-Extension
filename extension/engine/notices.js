@@ -1,5 +1,5 @@
 const events={
-  installed:'Application installed',uninstalled:'Application uninstalled',enabled:'Application enabled',disabled:'Application disabled',backupRestored:'Desktop backup restored',
+  installed:'Application installed',uninstalled:'Application uninstalled',enabled:'Application enabled',disabled:'Application disabled',backupRestored:'Desktop backup restored',storageRecovered:'Desktop storage recovered',
   layoutSaved:'Layout saved',layoutRestored:'Layout restored',layoutDeleted:'Layout deleted',
   probe:'Local service responded'
 };

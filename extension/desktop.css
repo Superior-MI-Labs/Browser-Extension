@@ -241,3 +241,15 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .backup-panel input[type="file"]::file-selector-button{color:var(--ink);background:var(--title);border:1px solid var(--edge);padding:5px 8px;margin-right:6px;font:inherit}
 .backup-summary{margin-top:8px;padding:9px;border:1px solid var(--gold);background:color-mix(in srgb,var(--surface) 80%,var(--title))}
 .backup-summary strong{display:block}
+
+/* Startup recovery is a separate local screen, never a fabricated session. */
+.recovery-screen{height:100%;overflow:auto;padding:18px;color:var(--ink);background:var(--back);max-width:760px;margin:auto}
+.recovery-brand{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--edge);padding-bottom:8px}
+.recovery-brand .sprite{width:30px;height:30px}
+.recovery-brand h2{margin:0;font-size:19px;font-family:var(--mono)}
+.recovery-screen p{line-height:1.45;font-size:12px;color:var(--muted)}
+.recovery-screen .recovery-status{color:var(--ink);border-left:2px solid var(--gold);padding-left:8px}
+.recovery-controls{padding:10px;margin:10px 0;border:1px solid var(--edge);background:var(--surface)}
+.recovery-controls label{display:grid;gap:5px;font-size:12px}
+.recovery-controls input[type="file"]{display:block;width:100%;margin-top:8px;color:var(--ink)}
+.recovery-screen .backup-summary{margin-bottom:8px}

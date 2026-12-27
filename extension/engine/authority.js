@@ -11,6 +11,7 @@ import {permissionReport} from './permissions.js';
 import {createServiceManager} from './services.js';
 import {decodeSession,desktopAvailable,isSessionOperation,changeSession} from './session.js';
 import {createBackup,validateBackup,MAX_BACKUP_CHARS} from './backup.js';
+import {storedStateStatus,isRecoveryOperation,runRecovery,validEpoch} from './recovery.js';
 export const STATE_KEY='smi.framework.v2';
 export const LEGACY_KEY='smi.desktop.engine.v1';
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -22,6 +23,7 @@ export function decodeState(raw,registry,{fresh=false}={}){
   const disabled=decodeDisabled(raw?.disabled,registry,installed);
   const active=installedRegistry(registry,installed,disabled),all=installedRegistry(registry,installed);
   return {schema:2,revision:raw?.schema===2&&Number.isSafeInteger(raw.revision)&&raw.revision>=0?raw.revision:0,
+    recoveryEpoch:raw?.schema===2&&validEpoch(raw.recoveryEpoch)?raw.recoveryEpoch:null,
     installed,disabled,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
     theme:decodeTheme(raw?.theme),settings:decodeSettings(raw?.settings),profiles:decodeProfiles(raw?.profiles,all),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
     session:decodeSession(raw?.schema===2?raw.session:null,{fresh})};
@@ -40,13 +42,23 @@ export function createAuthority({registry,repository,readGrants,services=createS
       if(!plain(message)||typeof message.type!=='string')return error('Invalid framework request.');
       let state,grants,inventory;
       try{
-        const raw=await repository.load();
+        const raw=await repository.load(),status=storedStateStatus(raw);
+        if(isRecoveryOperation(message.type)){
+          if(status!=='ready')services.suspend();
+          return await runRecovery({raw,message,registry,repository,makeState:(configuration,commit)=>{
+            const fresh=decodeState(null,registry,{fresh:true});
+            const recovered={...fresh,...(configuration??{})};
+            if(!commit)return recovered;
+            return {...addNotice(recovered,'storageRecovered','Recovered local configuration; original record preserved',clock()),
+              revision:1,recoveryEpoch:crypto.randomUUID()};
+          }});
+        }
         if(raw===undefined){
           if(message.type!=='boot'){services.suspend();return error('Open the desktop to initialize its storage.');}
           state=importLegacy(message.legacy,registry);await repository.save(state);
         }else{
-          if(!plain(raw)||raw.schema!==2||!Number.isSafeInteger(raw.revision)||raw.revision<0){
-            services.suspend();return error('Invalid or unsupported storage record; no changes made.');
+          if(status!=='ready'){
+            services.suspend();return {...error('Invalid or unsupported storage record; no changes made.'),code:status==='unsupported'?'storage-unsupported':'storage-damaged'};
           }
           state=decodeState(raw,registry);
         }
@@ -56,6 +68,7 @@ export function createAuthority({registry,repository,readGrants,services=createS
       }catch{services.suspend();return error('Framework storage or service unavailable. Try again.');}
       const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
       if(message.type==='boot'||message.type==='read')return respond();
+      if((message.recoveryEpoch??null)!==state.recoveryEpoch)return respond({...error('Desktop storage was recovered. Reload the desktop.'),code:'storage-epoch-changed'});
       if(!desktopAvailable(state.session)&&!isSessionOperation(message.type))return respond(error(state.session.entryRequired?'Enter the local workspace first.':'Resume the local workspace first.'));
       if(message.type==='backup.export'){
         const backup=createBackup(state);

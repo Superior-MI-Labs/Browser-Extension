@@ -386,13 +386,45 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert data["desktops"]["active"]["id"]=="main" and data["desktops"]["inactive"][0]["name"]=="Qualification desktop"
         assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")
-        # Fault injection exclusively in the disposable test profile: a present
-        # corrupt record is not treated as first-run storage or silently replaced.
-        reopened.evaluate("()=>chrome.storage.local.set({'smi.framework.v2':null})")
-        reopened.reload()
+        # Fault injection exclusively in the disposable test profile.
+        # The worker target sets the test record so live renderer reloads do
+        # not interrupt the injection itself.
+        backup=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'backup.export'}).then(r=>r.backup)")
+        recovery_file=tmp/"recovery-configuration.json";recovery_file.write_text(backup)
+        peer=restarted.new_page();peer.goto(origin+"/desktop.html")
+        expect(peer.get_by_role("main",name="Desktop workspace")).to_be_visible()
+        worker=restarted.service_workers[0]
+        worker.evaluate("()=>chrome.storage.local.set({'smi.framework.v2':{schema:999,opaque:'preserve'}})")
+        for page in (reopened,peer):
+            expect(page.get_by_text("Desktop unavailable",exact=True)).to_be_visible()
+            expect(page.get_by_text("This configuration belongs to an unsupported version.",exact=False)).to_be_visible()
+            expect(page.get_by_role("button",name="Review storage recovery")).to_be_hidden()
+        assert worker.evaluate("async()=>(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2'].schema")==999
+        worker.evaluate("()=>chrome.storage.local.set({'smi.framework.v2':null})")
+        reopened.reload();peer.reload()
         expect(reopened.get_by_text("Desktop unavailable",exact=True)).to_be_visible()
-        assert reopened.evaluate("async()=>{const x=await chrome.storage.local.get('smi.framework.v2');return Object.hasOwn(x,'smi.framework.v2')&&x['smi.framework.v2']===null}")
-        print("PASS malformed persisted snapshot is preserved; startup fails closed")
+        expect(reopened.get_by_text("A damaged configuration was found. Recovery is available.")).to_be_visible()
+        assert worker.evaluate("async()=>{const x=await chrome.storage.local.get('smi.framework.v2');return Object.hasOwn(x,'smi.framework.v2')&&x['smi.framework.v2']===null}")
+        reopened.get_by_role("combobox",name="Recovery source").select_option("backup")
+        reopened.get_by_label("Recovery backup file").set_input_files(str(recovery_file))
+        reopened.get_by_role("button",name="Review storage recovery").click()
+        expect(reopened.get_by_role("region",name="Recovery review")).to_be_visible()
+        assert worker.evaluate("async()=>{const x=await chrome.storage.local.get('smi.framework.recovery.v1');return !Object.hasOwn(x,'smi.framework.recovery.v1')}")
+        reopened.get_by_role("button",name="Confirm storage recovery").click()
+        expect(reopened.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+        peer.get_by_role("button",name="Retry",exact=True).click()
+        expect(peer.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+        record=worker.evaluate("async()=>await chrome.storage.local.get(['smi.framework.v2','smi.framework.recovery.v1','smi.connections.installation.v1'])")
+        recovered=record["smi.framework.v2"]
+        assert record["smi.framework.recovery.v1"]["snapshot"]=="null"
+        assert recovered["revision"]==1 and recovered["recoveryEpoch"] and recovered["appData"]=={}
+        assert record["smi.connections.installation.v1"]["id"]==installation
+        assert recovered["theme"]["preset"]=="frost"
+        stale=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'session.enter',mode:'local'})")
+        assert not stale["ok"] and stale["code"]=="storage-epoch-changed"
+        reopened.get_by_role("button",name="Continue locally").click()
+        for page in (reopened,peer):expect(page.get_by_role("main",name="Desktop workspace")).to_be_visible()
+        print("PASS unsupported records fail closed, confirmed recovery preserves damaged record, restores configuration, fences old views and retains installation identity")
     finally:restarted.close()
     # Separate generated fixture; no test-only credential, alarm permission,
     # provider adapter or account module goes into the shipped archive.
