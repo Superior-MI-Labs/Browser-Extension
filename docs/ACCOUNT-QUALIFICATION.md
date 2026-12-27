@@ -132,3 +132,44 @@ was verified against its GitHub digest, paired commit receipt and independent
 local build SHA-256 `90caa6b0d33f4eef0bb391caaa58217d7408eedc0c8259f4a7456049e7986b62`.
 The staging service remains disabled and suspended pending installation and
 operator readiness for live testing. No new live account test result.
+
+### 0.20.0 — unified sign-in and workspace readiness
+
+**0.19.0 live observation:** operator reported all tests passing in Chrome and
+Vivaldi, then reproduced a switch/re-sign-in loop on the account workspace
+gate. This is partial positive live evidence (initial authentication,
+persistence and reported sign-out); switching and overall qualification remain
+open. The exact cause of that browser instance was not captured. The previous
+staging window was suspended and activation flags disabled.
+
+**Supersedes 0.19's user confirmation:** Sign in or Switch account explicitly
+initiates hosted provider authentication; no extra identity-confirmation
+button. A fixed service return still exists for OAuth, but the worker closes
+only the tab it created if the exact success URL is still present, after
+redeeming the bound handoff. It never trusts that URL as proof of identity.
+Provider denial or transport failures remain visible; neutral success page is
+only a fallback if tab closure is unavailable. The same installation-bound
+pending/accept protocol remains, internally, with a revoke-only journal
+before worker acceptance. An interrupted candidate cannot restore by itself.
+No renderer accepts identities, supplies account subjects, opens partitions
+or selects arbitrary tab IDs. No new permissions. V4 local continuation keys
+exclude obsolete preview state and require one new sign-in on upgrade;
+canonical account partitions remain unchanged.
+
+The router now prepares/boots the actual verified account partition under
+the transition fence, then publishes its ready epoch. An inaccessible or
+damaged account workspace cannot masquerade as a successful login, and
+subsequent read failure detaches rather than substitutes data. A transient
+transition failure is fail-closed; a deliberate retry may validate the same
+durable selection before proceeding, never coerce a corrupt or unexpected
+marker. Gate reconciliation follows worker readiness, not intermediate
+selection/session writes. Explicit switching fences prior views; provider
+reuse of the same authenticated subject reopens that workspace with an honest
+same-account notice, not a claimed successful switch. The provider still
+controls which account can be selected. No global cookie clearing.
+
+Gateway commit `29e9a2f555db003c5cbf9b1a616ac4314401e966` passed
+[CI 52160141544](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52160141544).
+Local 153 Node tests and three packaging checks passed. Real Chromium and
+live two-browser qualification are distinct. Staging remains suspended;
+production and frozen legacy main untouched.

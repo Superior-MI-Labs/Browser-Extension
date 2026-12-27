@@ -60,8 +60,8 @@ export function createFirstPartyClient({api,keys}){
  }
  // Real Chromium tabs, but a synthetic callback destination and fetch transport.
  const fakeApi={runtime:api.runtime,tabs:{onUpdated:api.tabs.onUpdated,onRemoved:api.tabs.onRemoved,
-  create:async v=>{if(!flow||!v.active)throw Error('Unexpected flow');const s=await get();s.calls.push('interactive');await put(s);const result=CALLBACK;return api.tabs.create({url:result,active:true})},
-  get:id=>api.tabs.get(id)}};
+  create:async v=>{if(!flow||!v.active)throw Error('Unexpected flow');const s=await get();s.calls.push('interactive');await put(s);const result=CALLBACK;return api.tabs.create({...v,url:result,active:true})},
+  get:id=>api.tabs.get(id),remove:id=>api.tabs.remove(id)}};
  return actual({api:fakeApi,keys,fetchImpl});
 }
 """
@@ -93,8 +93,9 @@ def state(page):
 def patch(page,fields):
     page.evaluate("async ([k,fields])=>{const s=(await chrome.storage.local.get(k))[k]??{subject:'user_FixtureA',calls:[],grants:{}};await chrome.storage.local.set({[k]:{...s,...fields}})}",[STATE,fields])
 def panel(page):
-    page.get_by_role("button",name="Account · signed in").click()
-    return page.get_by_role("region",name="Account Center")
+    region=page.get_by_role("region",name="Account Center")
+    if not region.is_visible():page.get_by_role("button",name="Account · signed in").click()
+    return region
 def signed_in(page):
     expect(page.get_by_role("button",name="Account · signed in")).to_be_visible(timeout=20000)
     assert status(page)["status"]=="signed-in"
@@ -106,14 +107,9 @@ def enter(page,remember=True):
     if remember:check.check()
     else:check.uncheck()
     page.get_by_role("button",name="Sign in",exact=True).click()
-    confirm(page)
-
-def confirm(page):
-    expect(page.get_by_role("button",name="Continue with verified account")).to_be_visible(timeout=20000)
-    assert status(page)["status"]=="confirmation-required"
-    assert status(page)["canSignIn"]==False
-    page.get_by_role("button",name="Continue with verified account").click()
     signed_in(page)
+    expect(page.get_by_role("button",name="Continue with verified account")).to_have_count(0)
+    assert not any(p.url.startswith(BINDING["redirectUri"]) for p in page.context.pages)
 
 def qualify_first_party_desktop(pw,config):
     with TemporaryDirectory(prefix="smi-first-party-exact-") as tmp:
@@ -124,7 +120,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Welcome to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.19.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.20.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -140,7 +136,7 @@ def qualify_first_party_desktop(pw,config):
             expect(page.get_by_role("heading",name="Welcome to your workspace")).to_be_visible(timeout=20000)
             page.get_by_role("button",name="Continue locally").click()
             expect(page.get_by_role("button",name="Start menu")).to_be_visible()
-            print("PASS exact 0.19.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.20.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -179,10 +175,17 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==3
             patch(page,{"subject":"user_FixtureB"})
             p=panel(page);p.get_by_role("checkbox",name="Remember this browser (up to 7 days)").uncheck()
-            p.get_by_role("button",name="Switch account").click();confirm(page)
+            p.get_by_role("button",name="Switch account").click();signed_in(page)
             assert state(page)["calls"].count("interactive")==2
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
             assert len(keys)==2
+            assert status(page)["accountLabel"]=="user_fixtureb@example.test"
+            patch(page,{"subject":"user_FixtureA"})
+            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
+            expect(page.get_by_text("Signed in as user_fixturea@example.test")).to_have_count(1)
+            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
+            assert status(page)["notice"]=="same-account"
+            assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
             patch(page,{"pending":True})
             panel(page).get_by_role("button",name="Sign out").click();gate(page,"Sign in to Superior MI")
             expect(page.get_by_text("Signed out locally. Server revocation has not been confirmed. Retry before signing in again.")).to_be_visible(timeout=20000)
@@ -192,13 +195,13 @@ def qualify_first_party_lifecycle(pw,config):
             page.get_by_role("button",name="Retry server sign-out").click()
             expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled(timeout=20000)
             enter(page,remember=False)
-            assert state(page)["calls"].count("interactive")==3
+            assert state(page)["calls"].count("interactive")==5
         finally:ctx.close()
         ctx=launch(pw,config,root,package)
         try:
             page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page)
             assert status(page)["status"]=="signed-out"
-            assert state(page)["calls"].count("interactive")==3
+            assert state(page)["calls"].count("interactive")==5
             assert state(page)["calls"].count("renew")==3
             print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
         finally:ctx.close()

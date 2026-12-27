@@ -1,19 +1,16 @@
 // First-party session port. One record is the source of restoration intent;
 // a fresh in-memory lease is the ONLY source of workspace authority.
 // The durable port must be worker-only, atomic per write, and exclude backups.
-import {ORIGIN,exact,opaque,subjectOk,accountEmail,validateReceipt,validatePending,fault} from './client.js';
-export const DURABLE_KEY='smi.desktop-auth.continuation.v3';
-export const VOLATILE_KEY='smi.desktop-auth.browser-session.v3';
+import {ORIGIN,exact,opaque,subjectOk,validateReceipt,validatePending,fault} from './client.js';
+export const DURABLE_KEY='smi.desktop-auth.continuation.v4';
+export const VOLATILE_KEY='smi.desktop-auth.browser-session.v4';
 const disabled=Object.freeze({schema:1,kind:'disabled'});
 const recordKeys=['schema','kind','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
-const pendingKeys=[...recordKeys,'email','expiresAt','confirmationId'];
-const validId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
 function decode(v){
  if(v===undefined||v===null)return disabled;
  if(exact(v,['schema','kind'])&&v.schema===1&&v.kind==='disabled')return disabled;
- if(!exact(v,v?.kind==='pending'?pendingKeys:recordKeys)||v.schema!==1||!['active','revoke','pending'].includes(v.kind)||!opaque(v.handle)||!subjectOk(v.subject)||
+ if(!exact(v,recordKeys)||v.schema!==1||!['active','revoke'].includes(v.kind)||!opaque(v.handle)||!subjectOk(v.subject)||
  typeof v.remember!=='boolean'||!Number.isSafeInteger(v.absoluteExpiresAt)||!Number.isSafeInteger(v.idleExpiresAt)||v.idleExpiresAt>v.absoluteExpiresAt)throw fault('storage');
- if(v.kind==='pending'&&(!accountEmail(v.email)||accountEmail(v.email)!==v.email||!validId(v.confirmationId)||!Number.isSafeInteger(v.expiresAt)||v.expiresAt>v.idleExpiresAt))throw fault('storage');
  return Object.freeze({...v});
 }
 const record=r=>({schema:1,kind:'active',handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
@@ -28,9 +25,7 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   const d=decode(await durable.load()),v=decode(await volatile.load());
   // Durable revocation supersedes a surviving volatile receipt. A copied or
   // conflicting record is not a request to repair or restore another session.
-  if(d.kind==='pending')throw fault('storage');
-  if(d.kind==='revoke')return v.kind==='pending'&&matches(d,v)&&v.expiresAt>now()?v:d;
-  if(v.kind==='pending')throw fault('storage');
+  if(d.kind==='revoke')return d;
   if(d.kind==='active'&&!d.remember)throw fault('storage');
   if(d.kind==='active'&&v.kind==='active'&&!matches(d,v))throw fault('storage');
   if(v.kind==='revoke')throw fault('storage');
@@ -70,45 +65,31 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   await durable.save(revocation(p));await volatile.save(disabled);await onExpiry(null);
   return {providerRevoked:await cleanupPending(p)};
  }
- async function signIn({remember=false}={}){
+ async function signIn({remember=false,source}={}){
   if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   const e=fence();working=true;const abort=new AbortController();interactive=abort;
   try{
    await queue(async()=>{check(e);const previous=await retire();check(e);if(!previous.providerRevoked&&!previous.expired)throw fault('unavailable')});
-   // Interactive browser work deliberately outside the storage queue.
-   const r=validatePending(await client.signIn({remember,signal:abort.signal}),now());
+   // Provider selection is itself the user's explicit authentication action.
+   // The preview/accept boundary is worker-only: never surface a second
+   // renderer confirmation or let an interrupted pending grant restore.
+   const p=validatePending(await client.signIn({remember,signal:abort.signal,source}),now());
    return await queue(async()=>{
-    if(e!==epoch){await durable.save(revocation(record(r)));await volatile.save(disabled);await cleanupPending(r);throw fault('cancelled')}
-    if(r.remember!==remember){await durable.save(revocation(record(r)));await volatile.save(disabled);await cleanupPending(r);throw fault('denied')}
     try{
-     // Store no renewable grant before explicit account confirmation. A lost
-     // browser session leaves only the durable revoke marker, never a restore.
-     const pending={...record(r),kind:'pending',email:r.email,expiresAt:r.expiresAt,confirmationId:crypto.randomUUID()};
-     await durable.save(revocation(r));check(e);await volatile.save(pending);check(e);await onExpiry(r.expiresAt);check(e);
-     return {accountLabel:r.email,confirmationId:pending.confirmationId};
+     await durable.save(revocation(p));check(e);
+     if(p.remember!==remember||!await hasPermission())throw fault('denied');check(e);
+     const r=validateReceipt(await client.accept(p.handle),now());check(e);
+     if(!matches(p,r)||p.email!==r.email)throw fault('denied');
+     const scope=await install(r,e);check(e);
+     await durable.save(disabled);check(e);
+     return scope;
     }catch(error){
-     // Even if storage fails, attempt exact remote revocation; report failure.
-     try{await durable.save(revocation(record(r)));await volatile.save(disabled);await cleanupPending(r)}catch{await client.revoke(r.handle).catch(()=>{})}
-     throw error
+     lease=null;
+     try{await durable.save(revocation(p));await volatile.save(disabled);await cleanupPending(p)}catch{await client.revoke(p.handle).catch(()=>{})}
+     throw error;
     }
    });
   }finally{interactive=null;working=false}
- }
- async function confirm(confirmationId){
-  if(working)throw fault('busy');if(!validId(confirmationId))throw fault('denied');
-  const e=fence();working=true;
-  try{return await queue(async()=>{
-   check(e);const p=await read();if(p.kind!=='pending'||p.confirmationId!==confirmationId||p.expiresAt<=now()||!await hasPermission())throw fault('denied');
-   check(e);
-   try{
-    const r=validateReceipt(await client.accept(p.handle),now());check(e);
-    if(!matches(p,r)||p.email!==r.email)throw fault('denied');
-    await install(r,e);check(e);
-    // A crash before this write still sees the revoke fence and cannot restore.
-    await durable.save(disabled);check(e);
-    return {scope:lease.scope,remember:r.remember};
-   }catch(error){lease=null;try{await volatile.save(disabled);await durable.save(revocation(p));await cleanupPending(p)}catch{await client.revoke(p.handle).catch(()=>{})}throw error}
-  })}finally{working=false}
  }
  async function remember(){
   const e=epoch;
@@ -149,14 +130,13 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
  async function status(){
   return queue(async()=>{
    const {record:r,remembered}=await inspect();
-   if(r.kind==='pending')return {status:'confirmation-required',accountLabel:r.email,confirmationId:r.confirmationId,rememberRequested:r.remember,expiresAt:r.expiresAt};
    if(lease)return {status:'signed-in',accountLabel:lease.receipt.email,remembered,expiresAt:lease.receipt.expiresAt};
    return {status:fresh(r)?'verification-required':'signed-out',revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }
  async function acquireScope(){return queue(async()=>{try{await inspect();return lease?.scope??null}catch{return null}})}
  const scopeIsCurrent=scope=>!!lease&&scope===lease.scope&&lease.receipt.expiresAt>now();
- return Object.freeze({signIn,confirm,remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
+ return Object.freeze({signIn,remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
   // A privacy lock preserves the server session, but never an active lease.
   lock:()=>{fence()},retryRevocation:()=>queue(async()=>{const d=decode(await durable.load());if(d.kind!=='revoke')return false;await volatile.save(disabled);if(d.absoluteExpiresAt<=now()){await durable.save(disabled);return false}return cleanupPending(d)})
  });

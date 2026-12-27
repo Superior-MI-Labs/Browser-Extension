@@ -49,7 +49,7 @@ const guardRepository=(repository,check)=>{
  * Transitions fence immediately, even while an old write is in flight. An
  * already-started write may finish in its original immutable partition only. */
 export function createWorkspaceRouter({selectionRepository,localRepository,accountRepository,makeAuthority,accountSession=null}){
-  let tail=Promise.resolve(),selection=null,current=null,generation=0,pending=0,faulted=false;
+  let tail=Promise.resolve(),selection=null,current=null,generation=0,pending=0,faulted=false,selectionInvalid=false;
   const queue=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p;};
   const close=()=>{const prior=current;current=null;prior?.authority.suspend();};
   function fence(){generation++;close();return generation;}
@@ -58,15 +58,16 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
     try{raw=await selectionRepository.load();}
     catch(e){fence();throw e;} // A transient read failure must dispose the active account.
     const next=decodeSelection(raw);
-    if(!next||selection&&!same(selection,next)){fence();faulted=true;throw Error('Workspace selection changed unexpectedly');}
+    if(!next||selection&&!same(selection,next)){fence();faulted=true;selectionInvalid=true;throw Error('Workspace selection changed unexpectedly');}
     selection=next;return next;
   }
-  const isCurrent=ctx=>!!ctx&&current===ctx&&ctx.generation===generation&&pending===0&&!faulted&&
+  const owns=ctx=>!!ctx&&current===ctx&&ctx.generation===generation&&!faulted&&
     (ctx.mode==='local'||accountSession?.scopeIsCurrent(ctx.scope)===true);
-  function open(mode,repo,scope=null,partition=null){
-    const ctx={mode,generation,scope,partition,authority:null};
+  const isCurrent=ctx=>owns(ctx)&&ctx.ready&&pending===0;
+  function open(mode,repo,scope=null,partition=null,{prepare=false}={}){
+    const ctx={mode,generation,scope,partition,authority:null,ready:!prepare,preparing:prepare};
     current=ctx;
-    const access=()=>isCurrent(ctx);
+    const access=()=>owns(ctx)&&(ctx.preparing||isCurrent(ctx));
     try{ctx.authority=makeAuthority({repository:guardRepository(repo,access),access,mode});}
     catch(e){current=null;throw e;}
     return ctx;
@@ -78,8 +79,9 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         // Multiple rapidly requested transitions do not race storage writes.
         if(epoch!==generation)return changed();
         if(mode!=='local'&&(!accountSession||typeof accountRepository!=='function'))return locked();
-        if(faulted)return unavailable();
+        if(selectionInvalid)return unavailable();
         await readSelection();
+        if(!selectionInvalid)faulted=false;
         if(epoch!==generation)return changed();
         if(!afterSave)await fn?.();
         if(epoch!==generation)return changed();
@@ -94,7 +96,7 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
     });
   }
   // Internal only. No message handler may invoke either account transition.
-  function beginAccount(){return accountSession?transition('account',()=>accountSession.signOut()):Promise.resolve(locked());}
+  function beginAccount(){return accountSession?transition('account',()=>accountSession.signOut(),{afterSave:true}):Promise.resolve(locked());}
   function lockAccount(){return accountSession?transition('account',()=>accountSession.signOut()):Promise.resolve(locked());}
   // Explicit logout commits the non-restorable marker before credential cleanup.
   // A storage cleanup failure is reported, never interpreted as successful logout.
@@ -118,12 +120,17 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         if(excludePartition!==null&&key===excludePartition)return {...locked(),code:'account-unchanged'};
         if(!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
         const repo=accountRepository(key);
+        // Prepare the actual scoped desktop while the router queue is closed
+        // to renderer commands. An attached identity is not a ready workspace.
+        const ctx=open('account',repo,scope,key,{prepare:true});
+        const boot=await ctx.authority.run({type:'boot'});
+        if(!owns(ctx)||!boot?.ok||!boot.state){close();return {...unavailable(),code:boot?.code==='storage-damaged'||boot?.code==='storage-unsupported'?'account-storage-unavailable':'workspace-unavailable'};}
         const next=newSelection('account');
         await selectionRepository.save(next);selection=next;
-        if(!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
-        open('account',repo,scope,key);
+        if(!owns(ctx)){close();return locked();}
+        ctx.preparing=false;ctx.ready=true;
         return {ok:true,workspace:{mode:'account',epoch:next.epoch},partition:key};
-      }catch{faulted=true;close();return unavailable();}
+      }catch{close();return unavailable();}
       finally{pending--;}
     });
   }
@@ -194,6 +201,9 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       let result;
       try{result=await ctx.authority.run(message);}catch{return unavailable();}
       if(!isCurrent(ctx)){close();return changed();}
+      if(ctx.mode==='account'&&['boot','read'].includes(message.type)&&(!result?.ok||!result.state)){
+        close();return {...unavailable(),code:'account-storage-unavailable',workspace};
+      }
       return {...result,workspace};
     });
   }

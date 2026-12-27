@@ -138,3 +138,12 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   See [account qualification](ACCOUNT-QUALIFICATION.md#0190--provider-based-sign-in-and-explicit-verified-account-preview-2026-12-27).
 
 - **0.19.0 exact software qualification:** [CI 52153115200](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52153115200) passed; controlled package checked against the exact gateway/desktop commits and reproducible local archive. Live account selection, switching and persistence remain open; staging is suspended until the next scheduled test.
+
+- **0.20.0 lifecycle correction:** 0.19.0 initially passed operator checks in
+  both browsers but later switching locked the account workspace. Do not
+  qualify overall live identity on that report. Replace split confirmation/
+  attachment with one worker-owned sign-in/accept/hydrate/ready transaction,
+  close the owned successful provider-return tab, keep exact subject isolation
+  and show honest same-account/failure state. Local tests and gateway CI
+  passed; packaged Chromium and live retest remain distinct gates. Milestones
+  3, 9 and 10 remain open (7/10 qualified local checkpoints).

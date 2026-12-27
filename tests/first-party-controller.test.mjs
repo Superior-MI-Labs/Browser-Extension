@@ -23,7 +23,7 @@ function fixture(){
   const notifications=[];
   const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
   const rawCmd=(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full});
-  const cmd=async(op,fields={},full=true)=>{const r=await rawCmd(op,fields,full);if(op==='signIn'&&r.ok&&r.notice==='confirm-account'){const s=await rawCmd('status');return rawCmd('confirm',{confirmationId:s.confirmationId})}return r};
+  const cmd=rawCmd;
   return {session,router,controller,notifications,rawCmd,cmd,boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
  };
  return {disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
@@ -39,7 +39,7 @@ test('actual first-party controller and router: one remembered grant, A/B/A, loc
  assert.ok((await f.cmd('lock')).ok);assert.equal(f.disk.get(WORKSPACE_SELECTION_KEY).mode,'locked');
  const lock=f.worker();assert.equal((await lock.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);
  assert.ok((await lock.cmd('recheck')).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
- assert.equal((await lock.cmd('signIn')).notice,'verified');assert.equal((await lock.boot()).state.theme.preset,'forest');
+ assert.equal((await lock.cmd('signIn')).notice,'same-account');assert.equal((await lock.boot()).state.theme.preset,'forest');
  assert.equal((await lock.cmd('status')).accountLabel,'user_a@example.test');
  assert.ok(!JSON.stringify(f.disk.get(DURABLE_KEY)).includes('@example.test'));
  f.choose('user_B');assert.ok((await lock.cmd('signIn')).ok);const b=await lock.boot();assert.equal(b.state.theme.preset,'harbor');assert.ok((await theme(lock,b,'azure')).ok);
@@ -89,12 +89,23 @@ test('cancel during interactive login does not attach late response, and pending
  assert.equal((await login).notice,'cancelled');assert.equal((await f.boot()).code,'workspace-locked');assert.equal((await f.cmd('status')).canRetryRevocation,true);assert.equal(await f.session.acquireScope(),null);
 });
 
-test('unconfirmed identity never opens a workspace, stale confirmation fails, cancel clears preview',async()=>{
- const f=fixture();assert.equal((await f.rawCmd('signIn',{remember:true})).notice,'confirm-account');
- const p=await f.rawCmd('status');assert.equal(p.status,'confirmation-required');
- assert.equal((await f.boot()).code,'workspace-locked');assert.equal(await f.session.acquireScope(),null);
- const re=f.worker();assert.equal((await re.rawCmd('confirm',{confirmationId:crypto.randomUUID()})).ok,false);
- assert.equal((await re.rawCmd('status')).confirmationId,p.confirmationId);
- assert.ok((await re.rawCmd('cancel')).ok);assert.equal((await re.rawCmd('confirm',{confirmationId:p.confirmationId})).ok,false);
- assert.equal((await re.boot()).code,'workspace-locked');
+test('failed account hydration is not signed in; deliberate retry opens only that account',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
+ f.choose('user_B');
+ // B's partition is new; storage failure must be observed before readiness.
+ const bKey=ACCOUNT_STATE_PREFIX+Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([ORIGIN,'user_B'])))).toString('hex');
+ f.saveFault(bKey);assert.equal((await f.cmd('signIn')).ok,false);
+ assert.equal((await f.cmd('status')).status,'signed-out');
+ assert.equal((await f.boot()).code,'workspace-locked');
+ f.saveFault(null);assert.ok((await f.cmd('signIn')).ok);
+ assert.equal((await f.boot()).state.theme.preset,'harbor');
+ f.choose('user_A');assert.ok((await f.cmd('signIn')).ok);
+ assert.equal((await f.boot()).state.theme.preset,'forest');
+ assert.equal((await f.rawCmd('confirm',{confirmationId:crypto.randomUUID()})).ok,false);
+});
+test('same-provider selection returns a healthy existing workspace, not a stranded lock',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
+ assert.equal((await f.cmd('signIn')).notice,'same-account');
+ assert.equal((await f.cmd('status')).status,'signed-in');
+ assert.equal((await f.boot()).state.theme.preset,'forest');
 });

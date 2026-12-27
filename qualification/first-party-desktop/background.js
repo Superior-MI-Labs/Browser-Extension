@@ -36,7 +36,7 @@ const controller=createFirstPartyController({session,router,hasPermission,notify
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
  const full=sender.url===chrome.runtime.getURL('desktop.html');
- if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
+ if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full,source:full&&sender.tab?{tabId:sender.tab.id,windowId:sender.tab.windowId}:undefined}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
  if(message?.channel!=='smi.framework.v2'||message.type==='workspace.useLocal')return false;
  if(!validWorkspaceRequest(message)){reply({ok:false,message:'Invalid workspace request.'});return false}
  (async()=>{if(message.type==='boot')await controller.restoreForBoot();return router.run(message)})().then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;

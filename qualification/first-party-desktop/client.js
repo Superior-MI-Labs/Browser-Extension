@@ -51,7 +51,7 @@ function validAuthorize(v){
 }
 // Normal browser tab: use the profile's real cookie context, with no cookie,
  // identity, history, or broad tab permissions. Only this created tab is observed.
-export async function browserReturn(api,url,signal){
+export async function browserReturn(api,url,signal,source){
  let id,finish,fail,interval,timeout,done=false;
  const promise=new Promise((resolve,reject)=>{finish=resolve;fail=reject});
  // A rejection may precede the resolution of tabs.create.
@@ -72,12 +72,15 @@ export async function browserReturn(api,url,signal){
   api.tabs.onUpdated.addListener(update);api.tabs.onRemoved.addListener(remove);
   signal?.addEventListener('abort',abort,{once:true});
   timeout=setTimeout(()=>settle('timeout'),230000);
-  const tab=await api.tabs.create({url,active:true});id=tab.id;
+  const tab=await api.tabs.create({url,active:true,...(Number.isInteger(source?.tabId)&&Number.isInteger(source?.windowId)?{windowId:source.windowId,openerTabId:source.tabId}:{})});id=tab.id;
   if(!Number.isInteger(id))throw fault('unavailable');
   if(!done){inspect(tab.url);void check();}
   // Local browser API only, not a network poll; also keeps the bounded MV3 event alive.
   interval=setInterval(()=>void check(),10000);
   await promise;
+  // Only the tab created for this transaction and still on the exact success
+  // route may be closed. Never close a provider error or unrelated user tab.
+  return async()=>{try{if((await api.tabs.get(id)).url===CALLBACK)await api.tabs.remove(id)}catch{/* already closed or unavailable */}};
  }finally{
   done=true;clearTimeout(timeout);clearInterval(interval);
   api.tabs.onUpdated.removeListener(update);api.tabs.onRemoved.removeListener(remove);
@@ -110,7 +113,7 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
   };
   return {jwk,prove};
  }
- async function signIn({remember=false,signal}={}){
+ async function signIn({remember=false,signal,source}={}){
   if(signingIn)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   signingIn=true;
   try{
@@ -120,12 +123,12 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
    const {jwk,prove}=await key(true),state=random(),verifier=random(),challenge=await hash(verifier);
    const r=await request('start',{state,challenge,remember,key:jwk,proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y])});
    if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl))throw fault('denied');
-   await browserReturn(api,r.authorizationUrl,signal);
+   const closeReturn=await browserReturn(api,r.authorizationUrl,signal,source);
    if(signal?.aborted)throw fault('cancelled');
    const ticket=state;
    const receipt=validatePending(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
    if(receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
-   return receipt;
+   await closeReturn();return receipt;
   }finally{signingIn=false}
  }
  async function accept(handle){

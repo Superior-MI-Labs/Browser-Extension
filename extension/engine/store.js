@@ -25,7 +25,7 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
     try{result=await api.runtime.sendMessage({channel:'smi.framework.v2',...request,recoveryEpoch:state?.recoveryEpoch??null,workspaceEpoch:workspace?.epoch});received=typeof result?.ok==='boolean';}
     catch{result={ok:false,message:'Background service unavailable.'};}
     if(disposed)return {ok:false,message:'Desktop closed.'};
-    if(state&&(['workspace-changed','workspace-locked','workspace-unavailable'].includes(result?.code)||
+    if(state&&(['workspace-changed','workspace-locked','workspace-unavailable','account-storage-unavailable'].includes(result?.code)||
       (workspace&&result?.workspace&& (result.workspace.epoch!==workspace.epoch||result.workspace.mode!==workspace.mode))||
       (workspace?.mode==='account'&&(!received||!result?.state))))return invalidate();
     if(!workspace&&result?.workspace)workspace=Object.freeze({...result.workspace});
@@ -66,7 +66,7 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
   api.permissions?.onAdded?.addListener(permissionsChanged);api.permissions?.onRemoved?.addListener(permissionsChanged);
   // Re-read after listener registration to cover a write during boot.
   await send({type:'read'});
-  if(disposed)throw new Error('Desktop storage changed during startup.');
+  if(disposed)throw Object.assign(new Error('Workspace changed during startup.'),{code:'workspace-changed',workspace});
   return Object.freeze({
     get:()=>state,workspaceMode:()=>disposed?'unavailable':workspace?.mode??'local',isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
     inspectHealth:()=>send({type:'health.inspect'}),

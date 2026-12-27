@@ -8,7 +8,7 @@ const random=()=>randomBytes(32).toString('base64url');
 const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
 const receipt=(remember=true,subject='user_A',handle=random())=>({protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:at+300000,idleExpiresAt:at+86400000,absoluteExpiresAt:at+604800000});
 function fixture(){
- let p=null,start=null,active=null,ticket=random(),calls=[],flowPatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
+ let p=null,start=null,active=null,ticket=random(),calls=[],closed=[],flowPatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
  const prove=(op,b,fields)=>{
   assert.ok(verify('sha256',Buffer.from(JSON.stringify([PROTOCOL,ORIGIN,op,b.proof.issuedAt,b.proof.nonce,...fields])),{key:createPublicKey({key:start.key,format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(b.proof.signature,'base64url')));
  };
@@ -29,13 +29,14 @@ function fixture(){
  const onUpdated=event(),onRemoved=event();
  const api={runtime:{id:EXTENSION_ID},tabs:{onUpdated,onRemoved,
   create:async v=>{assert.equal(v.active,true);assert.equal(new URL(v.url).searchParams.get('prompt'),'select_account');return {id:42,url:v.url}},
+  remove:async id=>closed.push(id),
   get:async()=>{const url=flowPatch(CALLBACK);if(url!==CALLBACK&&!url.startsWith(CALLBACK+'-')){queueMicrotask(()=>onRemoved.emit(42));return {id:42,url}}return {id:42,url}}}};
  const keys={load:async()=>p,create:async()=>p??=await pair()};
- return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
+ return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,closed,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
 }
 test('fixed binding, real P-256 proof on all five operations, one interactive window only',async()=>{
  const f=fixture(),r=await f.client.signIn({remember:true});
- assert.equal(r.subject,'user_A');assert.equal(r.remember,true);assert.equal(r.confirmation,true);assert.equal((await f.client.accept(r.handle)).handle,r.handle);
+ assert.equal(r.subject,'user_A');assert.equal(r.remember,true);assert.equal(r.confirmation,true);assert.deepEqual(f.closed,[42]);assert.equal((await f.client.accept(r.handle)).handle,r.handle);
  assert.equal((await f.client.renew(r.handle)).handle,r.handle);
  assert.equal((await f.client.revoke(r.handle)).providerRevoked,true);
  assert.deepEqual(f.calls,['metadata','start','complete','accept','renew','revoke']);
@@ -63,7 +64,7 @@ function sessions(){
  return {durable,get volatile(){return volatile},client,calls,newBrowser:()=>volatile=port(),
   session:()=>createFirstPartySession({client,durable,volatile,now:clock}),down:v=>down=v,pending:v=>pending=v,subject:v=>subject=v,renewPatch:f=>renewPatch=f};
 }
-const enterSession=async(s,options)=>{const p=await s.signIn(options);return (await s.confirm(p.confirmationId)).scope};
+const enterSession=(s,options)=>s.signIn(options);
 test('remember requires deliberate commit; browser restart renews, never opens OAuth; nonremember expires locally',async()=>{
  const f=sessions(),s=f.session();await enterSession(s,{remember:true});
  assert.equal((await f.durable.load()).kind,'disabled'); 
@@ -123,7 +124,7 @@ test('new session port drives existing workspace router: A/B/A themes persist in
 test('provider denial from browser return denies without redeeming; cancellation releases listeners',async()=>{
  const f=fixture();f.flow(()=>CALLBACK+'-denied');
  await assert.rejects(f.client.signIn({}),{code:'denied'});
- assert.deepEqual(f.calls,['metadata','start']);
+ assert.deepEqual(f.calls,['metadata','start']);assert.deepEqual(f.closed,[]);
  f.flow(()=>CALLBACK);
  assert.equal((await f.client.signIn({})).email,'user_a@example.test');
  const g=fixture();
@@ -131,15 +132,14 @@ test('provider denial from browser return denies without redeeming; cancellation
  await assert.rejects(g.client.signIn({signal:abort.signal}),{code:'cancelled'});
 });
 
-test('verified preview is non-authorizing until matching confirmation; lost browser preview is revoke-only',async()=>{
- const f=sessions(),s=f.session(),p=await s.signIn({remember:true});
- assert.equal((await s.status()).status,'confirmation-required');
- assert.equal(await s.acquireScope(),null);assert.equal((await f.durable.load()).kind,'revoke');
- assert.ok(!JSON.stringify(await f.durable.load()).includes('@'));
- const next=f.session();await assert.rejects(next.confirm(crypto.randomUUID()),{code:'denied'});
- assert.equal(await next.acquireScope(),null);
- assert.equal((await next.confirm(p.confirmationId)).scope.subject,'user_A');
- await next.signOut();await next.signIn({remember:true});f.newBrowser();
- const re=f.session();assert.equal((await re.status()).revocationPending,true);
- assert.equal(await re.acquireScope(),null);assert.equal(await re.retryRevocation(),true);
+test('pending candidate cannot restore after worker loss; acceptance failure revokes without authority',async()=>{
+ const f=sessions(),durable=f.durable,volatile=f.volatile;
+ let release,entered;const waiting=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+ const client={...f.client,accept:async()=>{entered();await waiting;throw fault('denied')}};
+ const s=createFirstPartySession({client,durable,volatile,now:clock});
+ const login=s.signIn({remember:true});const denied=assert.rejects(login,{code:'denied'});await started;
+ assert.equal((await durable.load()).kind,'revoke');assert.ok(!JSON.stringify(await durable.load()).includes('@'));
+ const re=f.session();assert.equal(await re.acquireScope(),null);assert.equal((await re.status()).revocationPending,true);
+ release();await denied;assert.equal(await s.acquireScope(),null);
+ assert.equal((await durable.load()).kind,'disabled');
 });

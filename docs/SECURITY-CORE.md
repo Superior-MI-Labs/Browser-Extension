@@ -46,10 +46,10 @@ URLs, cross-origin fetch, browser automation or shell commands is added.
 
 Sign-in/switch, lock, cancel, sign-out, restore operate on the one worker
 controller. An explicit switch fences the prior scope before opening provider
-UI; a same-account SSO response is rejected before any account repository is opened, not switching success.
+UI; for current first-party candidates, a same-account SSO response reopens the same verified workspace with a no-switch notice (not switching success).
 Explicit interactive sign-in and switching request the standard OpenID Connect `prompt=select_account`; silent remembered login retains its previously tested path. WorkOS Connect’s documented authorize endpoint does not list this parameter, so honoring it and post-logout choice remain a real-provider qualification gate, not a guaranteed behavior or an excuse to clear provider cookies globally. A matching email is not proof
 of subject, and a local browser UUID is not a registered device. The UI must
-not display a success label while the workspace is detached. Recovery is
+not display a success label while the workspace is detached. From 0.20.0 the worker accepts a verified candidate only during the explicit sign-in/switch transaction and the router hydrates its scoped desktop before reporting ready. No renderer confirmation or identity authority is required. See ACCOUNT-QUALIFICATION.md for the current first-party session and continuation contract; earlier Connect restoration below is historical. Recovery is
 limited to an independently verified canonical subject.
 
 ### Remember this browser
