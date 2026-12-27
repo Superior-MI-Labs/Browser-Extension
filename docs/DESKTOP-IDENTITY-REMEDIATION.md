@@ -36,7 +36,7 @@ seven days maximum (604800 seconds), one day inactivity (86400 seconds),
 five-minute access token (300 seconds). Existing staging AuthKit applications
 compare unchanged on read-back. No production configuration changes.
 The existing free staging gateway is suspended and activation disabled;
-the new route is **not implemented/deployed**. No new hosting or paid service.
+the new route is implemented in an isolated source branch but **not deployed**. No new hosting or paid service.
 
 ## First-party session boundary — implementation contract, not live claims
 
@@ -129,3 +129,38 @@ Do not use a provider session from the Hub or legacy extension.
 0.16.5's local controller changes improve failure containment and clarity;
 they do not replace or qualify the provider/session flow. No second live
 qualification of the old Connect flow is requested.
+
+
+## 2026-12-27 first-party implementation checkpoint
+
+Platform owns the isolated service experiment at
+[qualification/desktop-first-party](https://github.com/Superior-MI-Labs/Superior-MI-Platform/tree/qualification/desktop-first-party);
+exact commit `6905717640a89fe319ca089dcfae9948c98d78de` passed
+[service qualification 52138840188](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52138840188).
+It contains the separate AuthKit binding, PKCE plus one-use handoff, encrypted
+transactional ledger, signed installation proofs, verification, renewal and
+precise revocation. No Platform main change, production configuration or new
+hosting. The original staging gateway remains closed.
+
+On this rebuild branch `qualification/first-party-desktop/` now contains:
+
+- A fixed-origin, exact-binding worker-only client. No provider token reaches
+  the browser; each operation signs its exact inputs with a profile key.
+- A dedicated IndexedDB nonextractable P-256 key store with atomic first
+  creation and a corruption check. Existing fixture scopes stay separate.
+- A session port with a single durable restoration/revocation record,
+  browser-lifetime volatile record, short in-memory verified lease, explicit
+  Remember commit, silent credential renewal (no provider chooser on
+  restart), profile/subject continuity, synchronous fencing and retryable
+  non-authorizing logout journal. A late login cannot attach after logout.
+
+These modules are intentionally **not imported by a packaged extension yet**.
+The local tests use real WebCrypto proof signing and a synthetic endpoint;
+they are not real AuthKit tests. The existing package remains unchanged. The
+service is not yet production-ready: same-profile grant replacement after
+nonremembered restart, actual provider discovery/claim qualification, and
+durable production service storage are open. The worker integration must use
+the existing controller and workspace router rather than a second identity
+or app state system. The real IndexedDB/worker, live switching in Chrome and
+Vivaldi, persistence, explicit lock/revoke and account-scoped settings
+qualification remain required. No new user test is requested yet.

@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPublicKey,verify,createHash,randomBytes} from 'node:crypto';
+import {createFirstPartyClient,ORIGIN,PROTOCOL,EXTENSION_ID,CALLBACK,CLIENT_ID,fault,validatePair} from '../qualification/first-party-desktop/client.js';
+import {createFirstPartySession} from '../qualification/first-party-desktop/session.js';
+const at=Date.now(),clock=()=>at;
+const random=()=>randomBytes(32).toString('base64url');
+const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+const receipt=(remember=true,subject='user_A',handle=random())=>({protocol:PROTOCOL,issuer:ORIGIN,subject,handle,remember,expiresAt:at+300000,idleExpiresAt:at+86400000,absoluteExpiresAt:at+604800000});
+function fixture(){
+ let p=null,start=null,active=null,ticket=random(),calls=[],flowPatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
+ const prove=(op,b,fields)=>{
+  assert.ok(verify('sha256',Buffer.from(JSON.stringify([PROTOCOL,ORIGIN,op,b.proof.issuedAt,b.proof.nonce,...fields])),{key:createPublicKey({key:start.key,format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(b.proof.signature,'base64url')));
+ };
+ const fetchImpl=async(url,init)=>{
+  assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.ok(url.startsWith(ORIGIN+'/desktop-auth/'));
+  const op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;calls.push(op);
+  if(op==='metadata')return Response.json(metaPatch({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'}));
+  if(op==='start'){
+   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]);
+   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in'});
+   return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+params});
+  }
+  if(op==='complete'){assert.equal(b.ticket,ticket);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json(active)}
+  prove(op,b,[b.handle]);assert.equal(b.handle,active.handle);
+  return Response.json(op==='renew'?renewPatch(active):{protocol:PROTOCOL,revoked:true,providerRevoked:true});
+ };
+ const api={runtime:{id:EXTENSION_ID},identity:{getRedirectURL:()=>CALLBACK,launchWebAuthFlow:async v=>{
+  assert.equal(v.interactive,true);assert.equal(new URL(v.url).searchParams.get('max_age'),'0');
+  return flowPatch(CALLBACK+'?'+new URLSearchParams({ticket,state:start.state}));
+ }}};
+ const keys={load:async()=>p,create:async()=>p??=await pair()};
+ return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
+}
+test('fixed binding, real P-256 proof on all four operations, one interactive window only',async()=>{
+ const f=fixture(),r=await f.client.signIn({remember:true});
+ assert.equal(r.subject,'user_A');assert.equal(r.remember,true);
+ assert.equal((await f.client.renew(r.handle)).handle,r.handle);
+ assert.equal((await f.client.revoke(r.handle)).providerRevoked,true);
+ assert.deepEqual(f.calls,['metadata','start','complete','renew','revoke']);
+ assert.equal((await f.keys.load()).privateKey.extractable,false);
+});
+test('reject bad binding, callback origin, state, duplicate keys, receipt subject or handle',async()=>{
+ const f=fixture();f.meta(v=>({...v,clientId:'wrong'}));await assert.rejects(f.client.signIn(),{code:'denied'});assert.deepEqual(f.calls,['metadata']);
+ for(const patch of [v=>v.replace(EXTENSION_ID,'other'),v=>v+'&state='+random(),v=>v.replace(/state=[^&]+/,'state='+random()),v=>v+'&extra=1']){
+  const g=fixture();g.flow(patch);await assert.rejects(g.client.signIn(),{code:'denied'});assert.deepEqual(g.calls,['metadata','start']);
+ }
+ const g=fixture(),r=await g.client.signIn();g.renew(v=>({...v,handle:random()}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
+ g.renew(v=>({...v,subject:'invalid subject'}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
+ await assert.rejects(validatePair({privateKey:(await pair()).privateKey,publicKey:(await pair()).publicKey}),{code:'storage'});
+});
+const port=()=>{let v;return {load:async()=>structuredClone(v),save:async x=>{v=structuredClone(x)}}};
+function sessions(){
+ const durable=port();let volatile=port(),r=null,down=false,pending=false,subject='user_A',renewPatch=v=>v;
+ const calls=[];
+ const client={
+  signIn:async({remember})=>{calls.push('signIn');return r=receipt(remember,subject)},
+  renew:async h=>{calls.push('renew');assert.equal(h,r.handle);if(down)throw fault('unavailable');return renewPatch(r)},
+  revoke:async h=>{calls.push('revoke');assert.equal(h,r.handle);return {revoked:true,providerRevoked:!pending}}
+ };
+ return {durable,get volatile(){return volatile},client,calls,newBrowser:()=>volatile=port(),
+  session:()=>createFirstPartySession({client,durable,volatile,now:clock}),down:v=>down=v,pending:v=>pending=v,subject:v=>subject=v,renewPatch:f=>renewPatch=f};
+}
+test('remember requires deliberate commit; browser restart renews, never opens OAuth; nonremember expires locally',async()=>{
+ const f=sessions(),s=f.session();await s.signIn({remember:true});
+ assert.equal(await f.durable.load(),undefined); 
+ await s.remember();assert.equal((await f.durable.load()).kind,'active');
+ f.newBrowser();const re=f.session();assert.equal((await re.status()).status,'verification-required');assert.equal(await re.acquireScope(),null);
+ const scope=await re.restore();assert.equal(scope.subject,'user_A');assert.deepEqual(f.calls,['signIn','renew']);assert.equal(re.scopeIsCurrent(scope),true);
+ await re.signOut();f.newBrowser();assert.equal((await f.session().status()).status,'signed-out');
+ const no=f.session();await no.signIn({remember:false});await assert.rejects(no.remember(),{code:'denied'});
+ f.newBrowser();assert.equal((await f.session().status()).status,'signed-out');
+});
+test('temporary service failure retains a locked restoration record; subject mismatch and logout fence',async()=>{
+ const f=sessions(),s=f.session(),scope=await s.signIn({remember:true});await s.remember();s.lock();assert.equal(s.scopeIsCurrent(scope),false);
+ f.down(true);await assert.rejects(s.restore(),{code:'unavailable'});assert.equal((await s.status()).status,'verification-required');assert.equal(await s.acquireScope(),null);
+ f.down(false);await s.restore();f.renewPatch(r=>({...r,subject:'user_B'}));await assert.rejects(s.recheck(),{code:'denied'});assert.equal((await s.status()).status,'signed-out');
+});
+test('failed remote logout is non-authorizing and survives browser restart; retry only exact prior grant',async()=>{
+ const f=sessions(),s=f.session(),scope=await s.signIn({remember:true});await s.remember();
+ f.pending(true);const op=s.signOut();assert.equal(s.scopeIsCurrent(scope),false);assert.equal((await op).providerRevoked,false);
+ f.newBrowser();const re=f.session();assert.deepEqual(await re.status(),{status:'signed-out',revocationPending:true});await assert.rejects(re.restore(),{code:'denied'});
+ await assert.rejects(re.signIn({remember:true}),{code:'unavailable'});f.pending(false);assert.equal(await re.retryRevocation(),true);f.subject('user_B');assert.equal((await re.signIn({remember:false})).subject,'user_B');
+});
+test('logout during interactive sign-in cannot attach a late reply; failed cleanup stays revocation-only',async()=>{
+ const durable=port(),volatile=port(),r=receipt(true);
+ let finish,entered;const started=new Promise(resolve=>entered=resolve),waiting=new Promise(resolve=>finish=resolve);
+ const client={signIn:async()=>{entered();return waiting},renew:async()=>{throw Error('must not renew')},revoke:async h=>{assert.equal(h,r.handle);return {revoked:true,providerRevoked:false}}};
+ const s=createFirstPartySession({client,durable,volatile,now:clock});
+ const signin=s.signIn({remember:true});const rejected=assert.rejects(signin,{code:'cancelled'});await started;await s.signOut();finish(r);await rejected;
+ assert.equal(await s.acquireScope(),null);assert.equal((await durable.load()).kind,'revoke');assert.equal((await s.status()).revocationPending,true);
+});
+test('no restore or automatic repair of contradictory profile records',async()=>{
+ const f=sessions(),s=f.session();await s.signIn({remember:true});await s.remember();
+ await f.volatile.save({...await f.volatile.load(),subject:'user_B'});
+ const next=f.session();await assert.rejects(next.restore(),{code:'storage'});assert.equal(await next.acquireScope(),null);assert.deepEqual(f.calls,['signIn']);
+});

@@ -50,6 +50,20 @@ The user accepted the [Security Core decision record](SECURITY-CORE.md), themed 
 - **0.16.3 operator result (2026-12-27): failed live account-choice and persistence qualification.** Explicit switch returned the same account; no reciprocal switch could be established. Sign Out unavailable while signed out: pass. Chrome required another provider account choice after closing the browser; Vivaldi remembered login: inconsistent, not a cross-browser persistence pass. Settings did not appear to carry over, but because switching failed, this does not establish A/B/A isolation. Dedicated staging gateway suspended, activation disabled without deploy. No production service, existing provider application or consent changed.
 - **0.14.3 local / 0.16.5 internal controlled regression candidate:** reject a same-subject explicit switch before constructing an account repository, reject mismatched restoration with a distinct outcome, and offer deliberate clearing of a retained session or remembered preference without access to a locked workspace. No fake picker or persistent Connect credential. First-party AuthKit staging application reserved with exact callback and bounded session policy; see [desktop identity remediation](DESKTOP-IDENTITY-REMEDIATION.md). This is NOT a request to run another live test. Replace the Connect-based SSO restoration path with a qualified independent first-party session boundary before reopening testing. 135 Node unit and 3 Python packaging checks passed; local and two separate staging packages built reproducibly. Exact browser CI and first-party provider/session implementation are pending. Milestones 3, 9 and 10 remain open; the 7/10 earlier local checkpoint count is unchanged.
 
+
+- **First-party identity implementation checkpoint (2026-12-27):** 0.16.5 exact
+  [Chromium CI 52137265372](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52137265372)
+  passed; do not repeat the old Connect live test. The isolated Platform
+  service commit `6905717640a89fe319ca089dcfae9948c98d78de` passed
+  [service CI 52138840188](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52138840188).
+  The desktop's first-party client, key store and session port are isolated
+  qualification sources, not packaged runtime code. 142 local Node tests
+  passed. No new live authentication candidate, deployment or release.
+  Next: qualify exact paired protocol and real worker/controller integration,
+  resolve same-profile replacement and durable storage, then stage live
+  account tests. Milestones 3, 9 and 10 remain open; 7/10 standing local
+  checkpoints are unchanged.
+
 ## Post-V1 direction (separate development phases)
 
 1. Extend Security Core policy/threat model for privileged integrations.
