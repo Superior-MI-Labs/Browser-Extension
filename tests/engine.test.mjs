@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createRegistry} from '../extension/engine/registry.js';
 import {fitRect,toPixels,fromPixels,tiles,validRect} from '../extension/engine/geometry.js';
 import {emptyWorkspace,initialWorkspace,transition,decodeWorkspace} from '../extension/engine/windows.js';
-import {decodeTheme,patchTheme,presets} from '../extension/engine/theme.js';
+import {decodeTheme,patchTheme,presets,contrastRatio,contrastReport,improveInk,bestInk} from '../extension/engine/theme.js';
+import {decodeSettings,MAX_SAVED_THEMES} from '../extension/engine/settings.js';
 import {createAuthority,decodeState,trustedSender} from '../extension/engine/authority.js';
 import {createConnectionInventory} from '../extension/engine/connections.js';
 import {createStore} from '../extension/engine/store.js';
@@ -465,7 +466,7 @@ test('return to welcome disposes services, preserves local state and survives re
   assert.deepEqual(calls,['start']);
   f.block(false);r=await f.run({type:'session.exit'});
   assert.equal(r.state.session.entryRequired,true);assert.deepEqual(calls,['start','stop']);assert.equal(r.diagnostics.services[0].available,false);
-  for(const key of ['workspace','appData','theme','desktops','profiles','installed'])assert.deepEqual(structuredClone(r.state[key]),before[key]);
+  for(const key of ['workspace','appData','theme','settings','desktops','profiles','installed'])assert.deepEqual(structuredClone(r.state[key]),before[key]);
   const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage']}),services});
   assert.equal((await restarted.run({type:'read'})).state.session.entryRequired,true);
   assert.equal((await restarted.run({type:'service.probe',app:'lab'})).ok,false);
@@ -490,4 +491,66 @@ test('window cycle uses stable visible task order; tiling does not depend on sta
   s=step(s,'focus','appearance');assert.deepEqual(positions(step(s,'tile')),tiled);
   s=step(s,'show');assert.equal(s.active,null);
   const hidden=step(s,'next');assert.deepEqual(hidden,s);
+});
+
+test('display settings decode safely, persist across views and are gated by local session',async()=>{
+  assert.deepEqual(decodeSettings(null),{display:{desktopIcons:'regular',taskbar:'labels',clock:'24h'},savedThemes:[]});
+  assert.deepEqual(decodeSettings({display:{desktopIcons:'hidden',taskbar:'url(x)',clock:'12h'},savedThemes:[{name:'bad',theme:null}]}),
+    {display:{desktopIcons:'hidden',taskbar:'labels',clock:'12h'},savedThemes:[]});
+  const f=fixture();await start(f);
+  const original=f.get();
+  for(const patch of [null,{clock:'external'},{unknown:true},{reset:true,clock:'12h'},{}]){
+    const result=await f.run({type:'settings.display',patch});assert.equal(result.ok,false);
+    assert.equal(f.get().revision,original.revision);
+  }
+  const results=await Promise.all([f.run({type:'settings.display',patch:{clock:'12h'}}),f.run({type:'settings.display',patch:{desktopIcons:'compact',taskbar:'icons'}})]);
+  assert.ok(results.every(r=>r.ok));assert.deepEqual(f.get().settings.display,{desktopIcons:'compact',taskbar:'icons',clock:'12h'});
+  f.block(true);assert.equal((await f.run({type:'settings.display',patch:{reset:true}})).ok,false);
+  assert.equal(f.get().settings.display.clock,'12h');f.block(false);
+  await f.run({type:'session.exit'});
+  assert.equal((await f.run({type:'settings.display',patch:{reset:true}})).ok,false);
+  const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage']})});
+  assert.equal((await restarted.run({type:'read'})).state.settings.display.desktopIcons,'compact');
+  await restarted.run({type:'session.enter',mode:'local'});
+  const reset=await restarted.run({type:'settings.display',patch:{reset:true}});
+  assert.deepEqual(reset.state.settings.display,original.settings.display);
+  assert.deepEqual(reset.state.workspace,original.workspace);
+  assert.throws(()=>createRegistry([{...desc('test'),capabilities:['settings']}]));
+});
+test('saved themes are named immutable snapshots, bounded, and apply without touching desktop settings',async()=>{
+  const f=fixture();await start(f);
+  await f.run({type:'settings.display',patch:{clock:'12h'}});
+  await f.run({type:'theme',patch:{preset:'forest'}});
+  await f.run({type:'theme',patch:{wall:'contours',accent:'#aabbcc',opacity:84}});
+  const theme=f.get().theme;
+  let r=await f.run({type:'theme.save',name:'Lake'});
+  assert.ok(r.ok);assert.deepEqual(r.state.settings.savedThemes,[{name:'Lake',theme}]);
+  assert.equal((await f.run({type:'theme.save',name:'lake'})).ok,false);
+  await f.run({type:'theme',patch:{preset:'azure'}});
+  r=await f.run({type:'theme.apply',name:'LAKE'});
+  assert.deepEqual(r.state.theme,theme);assert.equal(r.state.settings.display.clock,'12h');
+  await f.run({type:'theme',patch:{wall:'stars'}});
+  assert.equal(f.get().settings.savedThemes[0].theme.wall,'contours');
+  r=await f.run({type:'theme.save',name:'Lake',replace:true});assert.equal(r.state.settings.savedThemes[0].theme.wall,'stars');
+  for(let n=1;n<MAX_SAVED_THEMES;n++)assert.ok((await f.run({type:'theme.save',name:'Theme '+n})).ok);
+  assert.equal((await f.run({type:'theme.save',name:'Too many'})).ok,false);
+  assert.equal((await f.run({type:'theme.save',name:'bad\nname'})).ok,false);
+  const current=f.get().theme;
+  f.block(true);assert.equal((await f.run({type:'theme.delete',name:'Lake'})).ok,false);f.block(false);
+  r=await f.run({type:'theme.delete',name:'Lake'});assert.equal(r.state.settings.savedThemes.length,MAX_SAVED_THEMES-1);
+  assert.deepEqual(r.state.theme,current);
+  assert.equal((await f.run({type:'theme.apply',name:'missing'})).ok,false);
+  const malicious=decodeSettings({savedThemes:[{name:'Local',theme:{preset:'forest',wall:'https://test.invalid',back:'url(x)'}},{name:'local',theme:{preset:'azure'}}]});
+  assert.equal(malicious.savedThemes.length,1);assert.equal(malicious.savedThemes[0].theme.wall,'harbor');
+  assert.equal(malicious.savedThemes[0].theme.back,presets.forest.back);
+});
+test('base contrast scoring and correction never worsen the weakest tested pair',()=>{
+  assert.equal(contrastRatio('#000000','#ffffff'),21);
+  assert.equal(contrastRatio('#aabbcc','#aabbcc'),1);
+  assert.equal(bestInk('#000000'),'#ffffff');assert.equal(bestInk('#ffffff'),'#000000');
+  for(const preset of Object.keys(presets)){
+    const t=decodeTheme({preset}),fixed={...t,ink:improveInk(t)};
+    assert.ok(Math.min(...contrastReport(fixed).map(x=>x.ratio))>=Math.min(...contrastReport(t).map(x=>x.ratio)));
+  }
+  for(const wall of ['contours','stars','scanlines'])assert.equal(decodeTheme({wall}).wall,wall);
 });

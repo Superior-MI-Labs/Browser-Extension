@@ -205,3 +205,33 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .entry-expand:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 @media(max-width:420px){.entry-screen{padding:9px}.entry-body{padding:12px}.entry-brand{padding:9px 12px}.entry-choice{flex-wrap:wrap;gap:7px}.entry-unavailable{margin-left:39px}.entry-footer{padding:8px 12px;flex-wrap:wrap}}
 @media(forced-colors:active){.entry-backdrop{display:none}.entry-card,.entry-brand,.entry-choice{background:Canvas;color:CanvasText;border:1px solid CanvasText}.entry-primary{background:ButtonFace;color:ButtonText}}
+
+/* Shared wallpaper vocabulary across the desktop and welcome screen. */
+#desktop-app{--scene:var(--wallpaper);--scene-size:cover;--scene-filter:var(--wall-filter)}
+#desktop-app[data-wall="grid"]{--scene:linear-gradient(0deg,transparent 95%,color-mix(in srgb,var(--accent) 22%,transparent) 95%),linear-gradient(90deg,transparent 95%,color-mix(in srgb,var(--accent) 22%,transparent) 95%),radial-gradient(at 50% 110%,var(--title),var(--back) 65%);--scene-size:24px 24px,24px 24px,cover;--scene-filter:none}
+#desktop-app[data-wall="contours"]{--scene:repeating-radial-gradient(ellipse at 18% 80%,transparent 0 20px,color-mix(in srgb,var(--accent) 16%,transparent) 21px 22px,transparent 23px 37px),radial-gradient(ellipse at 20% 80%,var(--title),var(--back) 72%);--scene-size:cover;--scene-filter:none}
+#desktop-app[data-wall="stars"]{--scene:radial-gradient(circle at 16px 22px,color-mix(in srgb,var(--ink) 65%,transparent) 0 .75px,transparent 1.5px),radial-gradient(circle at 33px 13px,var(--accent) 0 .6px,transparent 1.2px),radial-gradient(ellipse at 72% 80%,var(--title),var(--back) 60%);--scene-size:67px 73px,113px 131px,cover;--scene-filter:none}
+#desktop-app[data-wall="scanlines"]{--scene:repeating-linear-gradient(0deg,color-mix(in srgb,var(--accent) 8%,transparent) 0 1px,transparent 1px 4px),radial-gradient(ellipse at 50% 50%,var(--title),var(--back) 78%);--scene-size:cover;--scene-filter:none}
+#desktop-app[data-wall="solid"]{--scene:none;--scene-size:cover;--scene-filter:none}
+#desktop-app .area .wall,#desktop-app .entry-backdrop{background-image:var(--scene);background-size:var(--scene-size);filter:var(--scene-filter);background-color:var(--back)}
+#desktop-app .entry-backdrop{opacity:.6}
+#desktop-app[data-desktop-icons="compact"] .desktop-icons{width:66px;gap:3px}
+#desktop-app[data-desktop-icons="compact"] .shortcut{width:66px;height:46px;font-size:10px;gap:2px}
+#desktop-app[data-desktop-icons="compact"] .shortcut .sprite{width:23px;height:23px}
+#desktop-app[data-desktop-icons="hidden"] .desktop-icons{display:none}
+#desktop-app[data-taskbar="icons"] .task{flex:0 0 34px;min-width:34px;justify-content:center;padding:4px}
+#desktop-app[data-taskbar="icons"] .task span:last-child{display:none}
+#desktop-app[data-clock="hidden"] .clock{display:none}
+.appearance-tabs{flex-wrap:wrap}
+.appearance-tabs .btn{min-width:58px}
+.color-value{font:10px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appearance-status{border-left:2px solid var(--edge);padding:5px 7px;overflow-wrap:anywhere}
+.appearance-status:empty{display:none}
+.contrast-panel{margin-top:12px;padding:9px;border:1px solid var(--edge);background:color-mix(in srgb,var(--back) 35%,var(--surface))}
+.contrast-panel small{display:block;font-size:10px;color:var(--muted);margin-top:5px}
+.contrast-panel .contrast-report[data-low="true"]{color:var(--ink);border-left:2px solid var(--gold);padding-left:6px}
+.theme-library-row>strong{flex:1;min-width:80px;overflow-wrap:anywhere}
+.display-settings{grid-template-columns:1fr}
+.display-settings label{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);gap:6px;align-items:center}
+@media(max-width:380px){.display-settings label{grid-template-columns:1fr}}
+@media(forced-colors:active){#desktop-app .area .wall,#desktop-app .entry-backdrop{display:none}}

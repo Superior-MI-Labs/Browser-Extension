@@ -18,7 +18,7 @@ export function decodeTheme(raw){
   const preset=Object.hasOwn(presets,raw?.preset)?raw.preset:'harbor';
   const t={...presets[preset],preset,opacity:95,text:100};
   for(const k of colors)if(color(raw?.[k]))t[k]=raw[k];
-  t.wall=enumValue(raw?.wall,['harbor','grid','solid'],t.wall);
+  t.wall=enumValue(raw?.wall,['harbor','grid','contours','stars','scanlines','solid'],t.wall);
   t.frame=enumValue(raw?.frame,['bevel','flat','glass'],t.frame);
   if(Number.isFinite(raw?.opacity))t.opacity=clamp(raw.opacity,75,100);
   if(Number.isFinite(raw?.text))t.text=clamp(raw.text,90,125);
@@ -29,16 +29,32 @@ export function patchTheme(theme,patch){
   if(Object.hasOwn(presets,patch?.preset))return decodeTheme({preset:patch.preset});
   return decodeTheme({...theme,...patch,preset:theme.preset});
 }
+export function luminance(hex){
+  const [r,g,b]=hex.match(/[0-9a-f]{2}/gi).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  return .2126*r+.7152*g+.0722*b;
+}
+export function contrastRatio(a,b){
+  const l1=luminance(a),l2=luminance(b);
+  return (Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05);
+}
+export function bestInk(background){return contrastRatio('#000000',background)>=contrastRatio('#ffffff',background)?'#000000':'#ffffff';}
+export function contrastReport(theme){
+  const t=decodeTheme(theme);
+  return ['back','surface','title'].map(key=>({key,ratio:contrastRatio(t.ink,t[key])}));
+}
+export function improveInk(theme){
+  const t=decodeTheme(theme),score=ink=>Math.min(...contrastReport({...t,ink}).map(x=>x.ratio));
+  const candidate=score('#000000')>=score('#ffffff')?'#000000':'#ffffff';
+  return score(candidate)>score(t.ink)?candidate:t.ink;
+}
 export function applyTheme(root,area,t){
   for(const k of colors)root.style.setProperty('--'+k,t[k]);
-  const [r,g,b]=t.accent.match(/[0-9a-f]{2}/gi).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-  const luminance=.2126*r+.7152*g+.0722*b;
-  root.style.setProperty('--accent-ink',luminance>.179?'#000000':'#ffffff');
+  root.style.setProperty('--accent-ink',bestInk(t.accent));
   // Title bars and tray can have light independent palettes.
   root.style.setProperty('--muted','color-mix(in srgb,var(--ink) 76%,var(--surface))');
   root.style.setProperty('--wall-filter',t.filter);
   root.style.setProperty('--transparency',t.opacity+'%');
   root.style.setProperty('--text-zoom',String(t.text/100));
-  root.dataset.frame=t.frame;area.dataset.wall=t.wall;
+  root.dataset.frame=t.frame;root.dataset.wall=t.wall;area.dataset.wall=t.wall;
 }
 export {colors};

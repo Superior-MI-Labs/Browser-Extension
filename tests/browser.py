@@ -116,6 +116,37 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(fsettings.get_by_role("button",name="Neon Boardwalk")).to_have_attribute("aria-pressed","true")
         fsettings.get_by_role("button",name="Forest Quest").click()
         expect(settings.get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
+        # Custom themes and display preferences remain one durable cross-view state.
+        fsettings.get_by_role("combobox",name="Wallpaper").select_option("contours")
+        for page in (full,p):expect(page.locator("#desktop-app")).to_have_attribute("data-wall","contours")
+        fsettings.get_by_role("button",name="My themes",exact=True).click()
+        fsettings.get_by_role("textbox",name="Theme name").fill("Qualification theme")
+        fsettings.get_by_role("button",name="Save current theme").click()
+        expect(fsettings.get_by_role("button",name="Apply theme Qualification theme")).to_be_visible()
+        settings.get_by_role("button",name="My themes",exact=True).click()
+        expect(settings.get_by_role("button",name="Apply theme Qualification theme")).to_be_visible()
+        fsettings.get_by_role("button",name="Themes",exact=True).click()
+        fsettings.get_by_role("button",name="Neon Boardwalk").click()
+        expect(full.locator("#desktop-app")).to_have_attribute("data-wall","harbor")
+        settings.get_by_role("button",name="Apply theme Qualification theme").click()
+        expect(fsettings.get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
+        expect(full.locator("#desktop-app")).to_have_attribute("data-wall","contours")
+        settings.get_by_role("button",name="Desktop",exact=True).click()
+        settings.get_by_role("combobox",name="Desktop shortcuts").select_option("compact")
+        settings.get_by_role("combobox",name="Taskbar buttons").select_option("icons")
+        settings.get_by_role("combobox",name="Taskbar clock").select_option("12h")
+        for page in (full,p):
+            expect(page.locator("#desktop-app")).to_have_attribute("data-desktop-icons","compact")
+            expect(page.locator("#desktop-app")).to_have_attribute("data-taskbar","icons")
+            expect(page.locator("#desktop-app")).to_have_attribute("data-clock","12h")
+        fsettings.get_by_role("button",name="Desktop",exact=True).click()
+        expect(fsettings.get_by_role("combobox",name="Taskbar clock")).to_have_value("12h")
+        fsettings.get_by_role("button",name="Restore default display settings").click()
+        for page in (full,p):
+            expect(page.locator("#desktop-app")).to_have_attribute("data-desktop-icons","regular")
+            expect(page.locator("#desktop-app")).to_have_attribute("data-taskbar","labels")
+            expect(page.locator("#desktop-app")).to_have_attribute("data-clock","24h")
+        for panel in (fsettings,settings):panel.get_by_role("button",name="Themes",exact=True).click()
         fsettings.get_by_role("button",name="Restore size of Appearance").click()
         expect(fsettings).to_have_attribute("data-maximized","false")
         full.get_by_role("button",name="Tile open windows").click()
@@ -144,6 +175,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             full.get_by_role("button",name="Command palette").click()
             full.get_by_role("searchbox",name="Search commands").fill(command)
             full.get_by_role("searchbox",name="Search commands").press("Enter")
+            expect(full.get_by_role("region",name="Start menu")).to_be_hidden()
             expect(full.locator(f".task[data-task='{target}']")).to_have_attribute("data-state","active")
             assert_tasks(full);assert_tasks(p)
         # Reload both surfaces: ordering and current active state must survive.
@@ -317,6 +349,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert data["theme"]["preset"]=="frost" and "lab" in data["installed"]
         assert reopened.evaluate("async()=>(await chrome.storage.local.get('smi.connections.installation.v1'))['smi.connections.installation.v1'].id")==installation
         assert any(x["name"]=="Concurrent" for x in data["profiles"])
+        assert any(x["name"]=="Qualification theme" and x["theme"]["wall"]=="contours" for x in data["settings"]["savedThemes"])
+        assert data["settings"]["display"]=={"desktopIcons":"regular","taskbar":"labels","clock":"24h"}
         assert data["desktops"]["active"]["id"]=="main" and data["desktops"]["inactive"][0]["name"]=="Qualification desktop"
         assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")

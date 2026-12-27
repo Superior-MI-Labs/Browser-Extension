@@ -15,7 +15,7 @@ export function mountDesktop(mount,registry,store,surface){
   area.append(wall,shortcuts,layer);
   const tasks=el('div',{class:'tasks','aria-label':'Running applications'});
   const tray=el('div',{class:'tray'});
-  const start=button('Start menu',()=>setMenu(menu.hidden),{glyph:'apps',className:'start-btn',text:'Start'});
+  const start=button('Start menu',()=>setMenu(menu.hidden||commandMode),{glyph:'apps',className:'start-btn',text:'Start'});
   start.setAttribute('aria-expanded','false');start.setAttribute('aria-controls','launcher');
   const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',text:'Local',title:'Local framework build'});
   const tile=button('Tile open windows',()=>dispatch({type:'tile'}),{className:'tray-button',text:'▦'});
@@ -38,7 +38,8 @@ export function mountDesktop(mount,registry,store,surface){
     desktopPicker.disabled=false;
   });
   header.append(desktopPicker);
-  header.append(button('Command palette',()=>setMenu(menu.hidden,false,true),{className:'chrome-action',text:'Ctrl+K'}));
+  const paletteButton=button('Command palette',()=>setMenu(true,false,true),{className:'chrome-action',text:'Ctrl+K'});
+  paletteButton.setAttribute('aria-controls','launcher');paletteButton.setAttribute('aria-expanded','false');header.append(paletteButton);
   header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
   if(surface==='popup'){
     const expand=el('a',{class:'chrome-action expand','aria-label':'Expand to full desktop',title:'Open the same workspace in a full browser tab',href:'desktop.html',target:'_blank',rel:'noopener'},'↗',el('span',{text:'Expand'}));
@@ -64,23 +65,24 @@ export function mountDesktop(mount,registry,store,surface){
       button(c.title,()=>runCommand(c.action),{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
   }
   async function runCommand(action){
-    const desktopId=store.get().desktops.active.id;
-    setMenu(false,true);
+    const desktopId=store.get().desktops.active.id,prior=document.activeElement;
+    setMenu(false);
     if(action==='pause')return store.pause();
     if(action==='exit')return store.exitLocal();
     const result=await store.dispatch({type:action},bounds(),desktopId);
     if(result.ok&&['next','previous'].includes(action)&&desktopAvailable(store.get().session)&&
-      store.get().desktops.active.id===desktopId&&document.activeElement===start)views.get(store.get().workspace.active)?.focusTitle();
+      store.get().desktops.active.id===desktopId&&(document.activeElement===prior||document.activeElement===document.body))views.get(store.get().workspace.active)?.focusTitle();
   }
-  function setMenu(open,restore=false,palette=false){if(open&&!desktopAvailable(store.get().session))return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
+  function setMenu(open,restore=false,palette=false){if(open&&!desktopAvailable(store.get().session))return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open&&!palette));paletteButton.setAttribute('aria-expanded',String(open&&palette));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
   search.addEventListener('input',renderMenu);
-  search.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=list.querySelector('button');if(b)b.click();}});
-  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true,true);}});
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const b=list.querySelector('button');if(b)b.click();}});
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(true,false,true);}});
   root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!e.target.closest('[aria-label="Command palette"]'))setMenu(false);});
   function render(state,persistent=store.isPersistent()){
-    const {workspace:s,theme,desktops}=state;
+    const {workspace:s,theme,desktops,settings}=state;
     const priorFocus=document.activeElement,focusedWindow=layer.contains(priorFocus)?priorFocus.closest('[data-window]')?.dataset.window:null;
     applyTheme(root,area,theme);
+    root.dataset.desktopIcons=settings.display.desktopIcons;root.dataset.taskbar=settings.display.taskbar;root.dataset.clock=settings.display.clock;tick();
     const desktopId=desktops.active.id;
     const list=desktopList(desktops),desktopKey=JSON.stringify(list.map(({id,name})=>[id,name]));
     if(desktopKey!==previousDesktops){
@@ -123,7 +125,10 @@ export function mountDesktop(mount,registry,store,surface){
       if(caps.has('catalog'))c.apps=()=>active?installedApps().map(({id,title,description,icon})=>({id,title,description,icon})):[];
       if(caps.has('launch'))c.open=id=>{if(active)open(id);};
       if(caps.has('arrange'))c.arrange=type=>{if(active&&['tile','cascade','show','reset'].includes(type))dispatch({type});};
-      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>active&&store.theme(patch),getTheme:()=>({...store.get().theme})});
+      if(caps.has('appearance'))Object.assign(c,{setTheme:patch=>active?store.theme(patch):unavailable,getTheme:()=>active?({...store.get().theme}):null});
+      if(caps.has('settings'))c.settings=Object.freeze({get:()=>active?store.settings():null,
+        display:patch=>active?store.display(patch):unavailable,
+        theme:(type,name,replace)=>active?store.savedTheme(type,name,replace):unavailable});
       if(caps.has('manage-apps'))Object.assign(c,{
         catalog:()=>active?store.catalog():[],
         installation:(id,install,options)=>active?store.installation(id,install,options):unavailable
@@ -149,7 +154,7 @@ export function mountDesktop(mount,registry,store,surface){
         refresh:()=>active?store.refresh():unavailable
       });
       if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
-      if(['appearance','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
+      if(['appearance','settings','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
         if(!active)return ()=>{};
         const off=store.subscribe((...args)=>{if(active)fn(...args);});
         subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};
@@ -196,7 +201,7 @@ export function mountDesktop(mount,registry,store,surface){
       }
     }
   }
-  const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});clock.dateTime=date.toISOString();};
+  const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:store.get().settings.display.clock==='12h'});clock.dateTime=date.toISOString();};
   tick();timer=setInterval(tick,15000);
   const resize=()=>render(store.get());
   const off=store.subscribe(render), observer=new ResizeObserver(resize);

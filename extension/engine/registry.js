@@ -1,7 +1,7 @@
 /** All executable applications are trusted, packaged descriptors. Never remote modules. */
 const idPattern=/^[a-z][a-z0-9-]{0,31}$/;
 const versionPattern=/^\d+\.\d+\.\d+$/;
-const allowed=new Set(['catalog','launch','arrange','appearance','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','service-probe','connection-view']);
+const allowed=new Set(['catalog','launch','arrange','appearance','settings','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','service-probe','connection-view']);
 export function createRegistry(descriptors) {
   const map=new Map();
   for(const d of descriptors){
@@ -12,6 +12,7 @@ export function createRegistry(descriptors) {
       !Array.isArray(d.requires)||!d.requires.every(id=>typeof id==='string'&&idPattern.test(id))||
       !Array.isArray(d.capabilities)||!d.capabilities.every(c=>allowed.has(c))||
       !Array.isArray(d.min)||d.min.length!==2||!d.min.every(n=>Number.isFinite(n)&&n>0)||
+      (d.capabilities.includes('settings')&&(!d.system||d.id!=='appearance'))||
       (d.capabilities.includes('manage-apps')&&(!d.system||d.id!=='apps'))||
       (d.capabilities.includes('system-view')&&(!d.system||d.id!=='system'))||
       (d.capabilities.includes('connection-view')&&(!d.system||d.id!=='connections'))||

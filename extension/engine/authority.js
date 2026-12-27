@@ -1,5 +1,6 @@
 import {decodeWorkspace,initialWorkspace,transition,samePlacement} from './windows.js';
 import {decodeTheme,patchTheme} from './theme.js';
+import {decodeSettings,updateDisplay,changeSavedTheme} from './settings.js';
 import {decodeInstalled,installedRegistry,changeInstallation} from './applications.js';
 import {decodeAppData,encodeAppData} from './app-data.js';
 import {decodeProfiles,changeProfile} from './workspaces.js';
@@ -20,7 +21,7 @@ export function decodeState(raw,registry,{fresh=false}={}){
   const active=installedRegistry(registry,installed);
   return {schema:2,revision:raw?.schema===2&&Number.isSafeInteger(raw.revision)&&raw.revision>=0?raw.revision:0,
     installed,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
-    theme:decodeTheme(raw?.theme),profiles:decodeProfiles(raw?.profiles,active),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
+    theme:decodeTheme(raw?.theme),settings:decodeSettings(raw?.settings),profiles:decodeProfiles(raw?.profiles,active),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
     session:decodeSession(raw?.schema===2?raw.session:null,{fresh})};
 }
 function importLegacy(value,registry){
@@ -75,6 +76,12 @@ export function createAuthority({registry,repository,readGrants,services=createS
         case 'theme':
           if(!plain(message.patch))return respond(error('Invalid theme.'));
           next={...state,theme:patchTheme(state.theme,message.patch)};break;
+        case 'settings.display':{
+          const result=updateDisplay(state,message.patch);if(!result.ok)return respond(result);next=result.state;break;
+        }
+        case 'theme.save':case 'theme.apply':case 'theme.delete':{
+          const result=changeSavedTheme(state,message);if(!result.ok)return respond(result);next=result.state;break;
+        }
         case 'installation':{
           if(typeof message.install!=='boolean'||typeof message.id!=='string')return respond(error('Invalid installation request.'));
           const result=changeInstallation(state.installed,registry,message.id,message.install);
