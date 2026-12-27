@@ -40,7 +40,7 @@ regression. There is no need to test actual login in this package.
 
 Operator submitted all seven checks in the chat checklist as checked, with no reported defects. The submission is recorded against the requested 0.13.0 candidate in [release qualification](RELEASE-QUALIFICATION.md); it did not provide independent artifact/version confirmation or a dedicated accessibility assessment. Remaining detailed items are reserved for final integrated acceptance, not a reason to ask the operator to repeat the local pass.
 
-## B. Isolated live identity window (not ready to run yet)
+## B. Isolated live identity window (setup complete; activation pending)
 
 Read-only inventory reconciled after the 0.13.0 evidence checkpoint:
 
@@ -88,19 +88,24 @@ Sources: [WorkOS client secrets](https://workos.com/docs/reference/workos-connec
 
 Credential setup follow-up (operator authorized): Render Billing showed 142.67/750 included free instance hours, 3.76/5 GB included bandwidth and 45/500 build pipeline minutes used. This leaves approximately 607.33 hours, 1.24 GB and 455 minutes as of the check. The workspace has existing unbilled service charges, so this is quota headroom, not a promise of zero cost. The isolated free service remains suspended and auto-deploy is off.
 
-A dedicated WorkOS Staging verifier credential was generated and saved directly into the isolated service under `SMI_REBUILD_INTROSPECTION_CLIENT_SECRET`. The configured field was matched to the provider-generated value before save; Render read-back now lists that key, the verifier ID and origin. No secret value was printed, committed or included in evidence. An initial clipboard-copy attempt generated an unused credential; it was never saved or used. The connector requires separate confirmation to revoke that exact unused credential. Keep only the successfully configured credential when cleanup is approved. The staging protected-resource list is unchanged. No deployment, live provider verification, user consent change or production modification occurred.
+A dedicated WorkOS Staging verifier credential was generated and saved directly into the isolated service under `SMI_REBUILD_INTROSPECTION_CLIENT_SECRET`. The configured field was matched to the provider-generated value before save; Render read-back now lists that key, the verifier ID and origin. No secret value was printed, committed or included in evidence. An initial clipboard-copy attempt generated an unused credential; it was never saved or used. The unused credential was subsequently revoked with operator approval; read-back shows exactly one credential, the successfully configured replacement. No deployment, live provider verification, user consent change or production modification occurred during credential setup.
 
-Next: confirm unused-credential cleanup, independent disposable account assignments and coordinated test readiness before bounded activation. The safe credential setup and quota preflight are complete; actual provider verification remains open.
+Follow-up staging preparation: registered only the exact resource `https://superior-mi-rebuild-qualification.onrender.com/companion-rebuild-qualification`, with the two original protected resources and default unchanged on read-back. Confirmed the public client still has exactly the registered callback, no credentials and no app permissions. Matched two distinct previously used, email-verified staging user records to canonical provider subjects; saved their case A/B bindings only in the dedicated service, plus `SMI_REBUILD_QUALIFICATION_ENABLED=disabled`, with no deploy. Case labels are independent of fixture claims; account names and email addresses are not proof of authentication. No raw subject values are retained in the repository. The service still reports suspended, free and auto-deploy disabled.
+
+The standalone operator fixture was built from the exact qualified 0.13.0 source (all eight build inputs matched the Git blobs at `f877f60ffbfef09edb2ceaf31c62ce204a1dd610`). It contains only the seven audited fixture files and no credentials. SHA-256: `2e3192cccf328b412000abe2f4064b038f13b8a4aecf1a7398b56e5302483b6c`. The archive is a private operator artifact, not the desktop package or a V1 release.
+
+Preparation only: extract the fixture into its own folder, load unpacked in two separate new normal browser profiles, and confirm its identity-ready page. The same fixture ID is expected but storage and provider sessions must be independent. Keep both old and development desktop extensions disabled in these test profiles; do not uninstall them from any real profile. Do not click Run until the developer explicitly confirms the test window is open. After a verified deployment, choose the assigned A/B case in each profile and sign in using only the corresponding controlled account. Send only the displayed case-match/mismatch outcome (or error); no token, subject ID, secret or provider page screenshot.
+
+Next: coordinate the prepared profiles, recheck quota and exact configuration, then open the bounded live window. The actual provider verification remains open; no token or consent was created in this preparation.
 
 ### Developer activation (after those prerequisites)
 
 Recheck exact configuration without pulling credential values into logs.
-Register only the exact resource, preserving all existing resources/defaults.
-Establish the intended two staging subjects offline; configure a bounded
+Read back the already registered exact resource and confirm original resource IDs/default.
+Confirm the two pre-mapped staging subjects are the intended accounts; configure a bounded
 deadline and explicit enablement for the pinned gateway revision. Verify
 service metadata, unauthenticated and wrong-binding denial and independent
-account assignments. Supply the separately built exact qualification fixture
-and a coordinated A/B operator runbook only after the window is ready.
+account assignments. Supply the coordinated A/B activation instruction only after the window is ready; the fixture may be installed independently beforehand with no network activity.
 Do not reuse old credentials, require a private window, enroll devices, or
 change global login/consent. Close/suspend the test service promptly when done
 or on failure. Follow [account qualification](ACCOUNT-QUALIFICATION.md)
