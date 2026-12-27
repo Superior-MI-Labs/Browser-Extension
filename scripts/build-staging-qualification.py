@@ -26,7 +26,7 @@ def build(out):
     files={"manifest.json":json.dumps(manifest,indent=2).encode()}
     for name in ("fixture.html","fixture.js","fixture.css","background.js"):
         files[name]=(QUAL/"live-fixture"/name).read_bytes()
-    for name in ("oauth-transaction.js","rebuild-account-check.js"):
+    for name in ("oauth-core.js","oauth-transaction.js","rebuild-account-check.js"):
         files[name]=(QUAL/name).read_bytes()
     out.parent.mkdir(parents=True,exist_ok=True)
     with ZipFile(out,"w",compression=ZIP_DEFLATED,compresslevel=9) as archive:

@@ -21,6 +21,7 @@ jobs:
       - run: npm run build
       # Test-only build is never uploaded as the desktop artifact.
       - run: python3 scripts/build-staging-qualification.py
+      - run: python3 scripts/build-personal-desktop.py
       - run: python3 -m pip install playwright==1.65.2
       - run: python3 -m playwright install --with-deps chromium
       - run: python3 tests/browser.py

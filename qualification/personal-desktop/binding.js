@@ -1,0 +1,2 @@
+// Public staging coordinates only; checked against the registration receipt by the builder.
+export const binding=Object.freeze({"issuer":"https://organic-school-43-staging.authkit.app","clientId":"client_01MAV6W283MZVA5DB5DSFJNKYA","resource":"https://superior-mi-desktop-account-staging.onrender.com/personal-account","scope":"openid","extensionId":"koibgedlmiccjjjoccjeabhppokdhkpo","redirectPath":"oauth/personal-desktop","status":"pending-gateway","redirect":"https://koibgedlmiccjjjoccjeabhppokdhkpo.chromiumapp.org/oauth/personal-desktop"});

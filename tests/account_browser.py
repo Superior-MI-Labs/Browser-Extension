@@ -100,7 +100,7 @@ def qualify_account_session(pw, config):
         (package / "manifest.json").write_text(json.dumps(manifest))
         (package / "fixture.html").write_text("<!doctype html><title>Isolated account qualification</title>")
         (package / "worker.js").write_text(WORKER)
-        for module in ("account-session.js", "account-installation-worker.js",
+        for module in ("account-session.js", "session-core.js", "personal-session.js", "account-installation-worker.js",
                        "installation-proof.js", "installation-store.js", "installation-qualification.js"):
             shutil.copyfile(ROOT / "qualification" / module, package / module)
         extid = binding["extensionId"]

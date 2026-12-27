@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "track": "account-enabled-desktop-staging",
+  "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyvcDh9a0lzWzUHswNx3N3bEP883fQQA/TlCV/SfUEMCDWBgfY04aDr49cauXBTNonr/D0uWXf8Wiw809/sMnN6dZQpGoX/AAnB67Snt4kpE83If073nGiPegLknYV3mnMnkFqTxitm0+XyEF1ITEcgloGtIu1mY7w+U46vQta6M5VFcBjBuWi86zjF+gV15ddlaLcAs7ZWNYDmzCTNsg8r3Nf5oh79y3TDx9eTLliGrMUskB9DTGrAslmNPJVhWJTkH0eEn4juXLmo33q4AirtdKQH65H4SJkcLpVTqvf/OLaEI/NkmSMXV1m2TEs4/Qh67YQVNN5QA01vXuhjEdwIDAQAB",
+  "extensionId": "koibgedlmiccjjjoccjeabhppokdhkpo",
+  "redirectPath": "oauth/personal-desktop",
+  "redirectUri": "https://koibgedlmiccjjjoccjeabhppokdhkpo.chromiumapp.org/oauth/personal-desktop",
+  "issuer": "https://organic-school-43-staging.authkit.app",
+  "clientApplicationId": "app_01MAV6W283W3FS352099DT6TA1",
+  "clientId": "client_01MAV6W283MZVA5DB5DSFJNKYA",
+  "verifierApplicationId": "app_01MAV6WGMVRS0TMYNR6HH57FRW",
+  "verifierClientId": "client_01MAV6WGMV9S63PMTMH1BGFWXM",
+  "resource": "https://superior-mi-desktop-account-staging.onrender.com/personal-account",
+  "scope": "openid",
+  "status": "pending-gateway"
+}

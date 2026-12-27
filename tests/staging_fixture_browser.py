@@ -13,7 +13,7 @@ def qualify_staging_fixture(pw,config):
     with TemporaryDirectory(prefix="smi-staging-fixture-") as directory:
         root=Path(directory);package=root/"extension";package.mkdir()
         with ZipFile(ROOT/"dist/superior-mi-staging-qualification.zip") as archive:
-            assert set(archive.namelist())=={"manifest.json","background.js","fixture.html","fixture.css","fixture.js","oauth-transaction.js","rebuild-account-check.js"}
+            assert set(archive.namelist())=={"manifest.json","background.js","fixture.html","fixture.css","fixture.js","oauth-core.js","oauth-transaction.js","rebuild-account-check.js"}
             archive.extractall(package)
         args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server"]
         ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,args=args,**config)
