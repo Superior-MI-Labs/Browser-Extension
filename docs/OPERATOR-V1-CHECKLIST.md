@@ -4,7 +4,7 @@ This runbook is for the approved standalone desktop engine. It does not
 activate the account fixture, change a production account or qualify live sign-in.
 The legacy extension, Hub and existing plugin remain independent and untouched.
 
-## A. Manual desktop usability (ready now)
+## A. Manual desktop usability (operator checklist submitted)
 
 Use the exact 0.13.0 local development candidate:
 [CI artifact 17954776977](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52056424138/artifacts/17954776977).
@@ -37,6 +37,8 @@ Return individual pass/fail/observations, browser/version and anything that
 feels awkward. No account details, private backup, raw logs or credentials.
 A successful manual desktop pass does not qualify account or final release
 regression. There is no need to test actual login in this package.
+
+Operator submitted all seven checks in the chat checklist as checked, with no reported defects. The submission is recorded against the requested 0.13.0 candidate in [release qualification](RELEASE-QUALIFICATION.md); it did not provide independent artifact/version confirmation or a dedicated accessibility assessment. Remaining detailed items are reserved for final integrated acceptance, not a reason to ask the operator to repeat the local pass.
 
 ## B. Isolated live identity window (not ready to run yet)
 
@@ -83,6 +85,8 @@ Read-only inventory reconciled after the 0.13.0 evidence checkpoint:
 Sources: [WorkOS client secrets](https://workos.com/docs/reference/workos-connect/applications/client-secrets),
 [Render environment variables](https://render.com/docs/configure-environment-variables),
 [Render billing usage](https://render.com/docs/render-dashboard#manage-billing).
+
+Follow-up read-only service check: still suspended, free plan, auto-deploy disabled, and the only direct environment-variable names are the origin and verifier client ID. The dedicated secret field is still absent; quota headroom and controlled account readiness are unconfirmed. No deploy or credential read occurred.
 
 ### Developer activation (after those prerequisites)
 
