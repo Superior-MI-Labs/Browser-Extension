@@ -8,12 +8,14 @@ Start with [architecture](ARCHITECTURE.md), [master roadmap](ROADMAP.md) and [se
 - `extension/catalog.js`: explicitly register each packaged descriptor. An installed app is activation of reviewed packaged code, never downloaded executable code.
 - `extension/engine/registry.js`: validate the descriptor, dependencies and capability contract. New privileged capabilities require a reviewed boundary; do not add generic dispatch.
 - `extension/engine/authority.js`: fixed worker operations, validation, serialization and durable commit; `store.js` is the view proxy. The shell manages window and application lifecycle, not domain policy.
+- `extension/engine/desktops.js`: virtual desktop descriptors and parked normalized layouts. Keep layout-scoped operations on the active desktop; do not duplicate the active workspace.
+- `extension/engine/geometry.js`, `windows.js`, `window-view.js`: normalized geometry, snap/restore and view gestures; commands carry desktop scope and pointer commits carry prior placement.
 - `extension/engine/services.js`: synchronous, event-driven local service lifecycle; current probe is non-privileged. A future privileged/asynchronous service needs its own reviewed cancellation/recovery protocol.
 - `tests/engine.test.mjs`: deterministic behavior, rejected input, lifecycle and faults. `tests/browser.py`: actual packaged MV3 runtime, popup/full desktop, relaunch and persistence.
 
 ## Application contract
 
-Use the existing Window Lab as a representative optional app. Provide stable ID, title, icon, description, version, category, minimum dimensions, explicit installation policy, packaged dependency IDs, required framework capabilities, and `mount(body, ctx)`. Register only capabilities the app needs. A storage consumer declares a versioned data decoder; keep its data bounded, non-sensitive and separate from credentials. Return a cleanup function for listeners/resources. A closed/uninstalled/paused app loses its UI context; do not retain callbacks that bypass lifecycle. Hide/minimize preserves live view state; close disposes it.
+Use the existing Window Lab as a representative optional app. Provide stable ID, title, icon, description, version, category, minimum dimensions, explicit installation policy, packaged dependency IDs, required framework capabilities, and `mount(body, ctx)`. Register only capabilities the app needs. A storage consumer declares a versioned data decoder; keep its data bounded, non-sensitive and separate from credentials. Return a cleanup function for listeners/resources. A closed/uninstalled/paused app, or a view switched away from its virtual desktop, loses its UI context; do not retain callbacks that bypass lifecycle. Hide/minimize preserves live view state; close disposes it.
 
 Use DOM helpers and text content for user-provided strings. Reuse theme tokens, standard window chrome and command/launcher infrastructure. Verify keyboard operation and the compact popup as well as the full tab.
 
@@ -25,4 +27,4 @@ Test startup, install/uninstall and data retention, concurrent views, restart, l
 
 ## Qualification
 
-Run `npm test`, `npm run build`, and `python3 tests/browser.py` using an isolated Playwright Chromium. Do not modify the user's real browser profile or stable extension. The branch CI produces an unpackable artifact only and checks the storage-only manifest; additions to privileges or network access require review and their own live qualification. Record exact source and evidence, including any skipped/unavailable test. Use a separately approved production migration and browser distribution path.
+Batch related changes; run `npm test` and `npm run build`, and retain `python3 tests/browser.py` qualification using an isolated Playwright Chromium. Local iteration can defer expensive live/interactive checks but release acceptance must not. Do not modify the user's real browser profile or stable extension. The branch CI produces an unpackable artifact only and checks the storage-only manifest; additions to privileges or network access require review and their own live qualification. Record exact source and evidence, including any skipped/unavailable test. Use a separately approved production migration and distribution path; manual installation of a verified development archive is supported.

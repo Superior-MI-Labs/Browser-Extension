@@ -1,5 +1,8 @@
 # Account integration — qualification handoff
 
+> **2026-12-26 scope update:** The [core V1 roadmap](ROADMAP.md) now governs development. These exact live identity safeguards and evidence remain binding before enabling real login; they do not block independent local desktop-engine work. Remote enrollment is deferred.
+
+
 Priority 2 of the [master roadmap](ROADMAP.md), elaborating the verified account gate of [Connections](CONNECTIONS.md). No change to the approved product scope. Live identity, enrollment, delegation and transport remain disabled in the rebuild.
 
 ## Current evidence (2026-12-23)

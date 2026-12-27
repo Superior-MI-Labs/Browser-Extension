@@ -1,7 +1,7 @@
 /** All executable applications are trusted, packaged descriptors. Never remote modules. */
 const idPattern=/^[a-z][a-z0-9-]{0,31}$/;
 const versionPattern=/^\d+\.\d+\.\d+$/;
-const allowed=new Set(['catalog','launch','arrange','appearance','manage-apps','app-storage','workspace-profiles','system-view','service-probe','connection-view']);
+const allowed=new Set(['catalog','launch','arrange','appearance','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','service-probe','connection-view']);
 export function createRegistry(descriptors) {
   const map=new Map();
   for(const d of descriptors){
@@ -15,7 +15,7 @@ export function createRegistry(descriptors) {
       (d.capabilities.includes('manage-apps')&&(!d.system||d.id!=='apps'))||
       (d.capabilities.includes('system-view')&&(!d.system||d.id!=='system'))||
       (d.capabilities.includes('connection-view')&&(!d.system||d.id!=='connections'))||
-      (d.capabilities.includes('workspace-profiles')&&(!d.system||d.id!=='workspace'))||
+      ((d.capabilities.includes('workspace-profiles')||d.capabilities.includes('workspace-desktops'))&&(!d.system||d.id!=='workspace'))||
       (d.capabilities.includes('app-storage')!==Boolean(d.data))||
       (d.data&&(!Number.isSafeInteger(d.data.version)||d.data.version<1||typeof d.data.decode!=='function')))
       throw new Error('Invalid or duplicate application descriptor');

@@ -3,6 +3,7 @@ import {icon} from './icons.js';
 import {applyTheme} from './theme.js';
 import {createWindowView} from './window-view.js';
 import {commands} from './commands.js';
+import {desktopList} from './desktops.js';
 export function mountDesktop(mount,registry,store,surface){
   const root=el('div',{id:'desktop-app','data-frame':'bevel'});
   const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
@@ -34,6 +35,15 @@ export function mountDesktop(mount,registry,store,surface){
   const curtain=el('section',{class:'privacy-curtain',hidden:true,'aria-label':'Paused workspace'},
     icon('harbor'),el('h2',{text:'Workspace paused'}),el('p',{text:'Local privacy screen · not an account lock'}),resume,resumeStatus);
   root.append(header,area,footer,menu,curtain);mount.append(root);
+  const desktopPicker=el('select',{class:'desktop-picker','aria-label':'Virtual desktop',title:'Switch virtual desktop'});
+  desktopPicker.addEventListener('change',async()=>{
+    desktopPicker.disabled=true;
+    const result=await store.desktop('switch',desktopPicker.value);
+    desktopPicker.value=store.get().desktops.active.id;
+    desktopPicker.title=result.ok?'Switch virtual desktop':result.message;
+    desktopPicker.disabled=false;
+  });
+  header.append(desktopPicker);
   header.append(button('Command palette',()=>setMenu(menu.hidden,false,true),{className:'chrome-action',text:'Ctrl+K'}));
   header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
   if(surface==='popup'){
@@ -42,7 +52,7 @@ export function mountDesktop(mount,registry,store,surface){
   }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
   const views=new Map();
   const taskButtons=new Map();
-  let timer,previousInstalled='',commandMode=false;
+  let timer,previousInstalled='',previousDesktops='',renderedDesktop=null,commandMode=false;
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
   function open(id){dispatch({type:'open',id});setMenu(false);}
@@ -59,7 +69,24 @@ export function mountDesktop(mount,registry,store,surface){
   root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true,true);}});
   root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!e.target.closest('[aria-label="Command palette"]'))setMenu(false);});
   function render(state,persistent=store.isPersistent()){
-    const {workspace:s,theme}=state;applyTheme(root,area,theme);
+    const {workspace:s,theme,desktops}=state;applyTheme(root,area,theme);
+    const desktopId=desktops.active.id;
+    const list=desktopList(desktops),desktopKey=JSON.stringify(list.map(({id,name})=>[id,name]));
+    if(desktopKey!==previousDesktops){
+      previousDesktops=desktopKey;
+      desktopPicker.replaceChildren(...list.map(d=>el('option',{value:d.id,text:d.name})));
+    }
+    if(desktopPicker.value!==desktopId)desktopPicker.value=desktopId;
+    // Open application instances are scoped to one virtual desktop. Same app
+    // ID in another workspace must never inherit a live view or pending gesture.
+    if(renderedDesktop!==null&&renderedDesktop!==desktopId){
+      setMenu(false);
+      for(const view of views.values())view.dispose();
+      views.clear();
+      for(const b of taskButtons.values())b.remove();
+      taskButtons.clear();
+    }
+    renderedDesktop=desktopId;
     status.textContent=persistent?'Local':'Not saved';
     notices.textContent='System'+(state.notices.some(n=>!n.read)?' '+state.notices.filter(n=>!n.read).length:'');
     const paused=state.session.paused;
@@ -98,6 +125,10 @@ export function mountDesktop(mount,registry,store,surface){
       if(caps.has('workspace-profiles'))c.profiles=Object.freeze({
         list:()=>active?structuredClone(store.get().profiles):[],action:(type,name,replace)=>active?store.profile(type,name,replace):unavailable
       });
+      if(caps.has('workspace-desktops'))c.desktops=Object.freeze({
+        list:()=>active?desktopList(store.get().desktops):[],
+        action:(type,id,name)=>active?store.desktop(type,id,name,desktopId):unavailable
+      });
       if(caps.has('system-view'))c.system=Object.freeze({
         get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
           apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,capabilities:[...capabilities]}))}),
@@ -108,7 +139,7 @@ export function mountDesktop(mount,registry,store,surface){
         refresh:()=>active?store.refresh():unavailable
       });
       if(caps.has('service-probe'))c.probe=()=>active?store.probe(app.id):unavailable;
-      if(['appearance','manage-apps','app-storage','workspace-profiles','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
+      if(['appearance','manage-apps','app-storage','workspace-profiles','workspace-desktops','system-view','connection-view'].some(cap=>caps.has(cap)))c.onChange=fn=>{
         if(!active)return ()=>{};
         const off=store.subscribe((...args)=>{if(active)fn(...args);});
         subscriptions.add(off);return ()=>{off();subscriptions.delete(off);};
@@ -119,7 +150,7 @@ export function mountDesktop(mount,registry,store,surface){
       if(!views.has(w.id)){
         const app=registry.get(w.id);
         const scope=contextFor(app);
-        const view=createWindowView({app,layer,dispatch,bounds,context:scope.context,stateFor:()=>store.get().workspace});
+        const view=createWindowView({app,layer,dispatch:action=>store.dispatch(action,bounds(),desktopId),bounds,context:scope.context,stateFor:()=>store.get().workspace});
         views.set(w.id,{...view,dispose(){scope.revoke();view.dispose();}});
       }
       views.get(w.id).render(w,s.active===w.id,i+1);
@@ -134,7 +165,7 @@ export function mountDesktop(mount,registry,store,surface){
       const label=(w.min?'Restore ':s.active===id?'Minimize ':'Activate ')+a.title;
       let b=taskButtons.get(id);
       if(!b){
-        b=button(label,()=>dispatch({type:'task',id}),{glyph:a.icon,text:a.title,className:'task',title:a.title});
+        b=button(label,()=>store.dispatch({type:'task',id},bounds(),desktopId),{glyph:a.icon,text:a.title,className:'task',title:a.title});
         b.dataset.task=id;taskButtons.set(id,b);
       }
       const activity=w.min?'minimized':s.active===id?'active':'open';

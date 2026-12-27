@@ -1,5 +1,8 @@
 # Connections foundation — approved next focus (2026-12-23)
 
+> **2026-12-26 scope update:** The [core V1 roadmap](ROADMAP.md) now governs development. This integration plan is preserved for later remote authority and remains binding before any relevant live feature is enabled; do not activate enrollment, delegation or browser/device capabilities as part of core work.
+
+
 This is a subordinate plan for priorities 2–4 of the [master roadmap](ROADMAP.md). Local inventory is an early foundation, not acceptance of the Connection Center or authorization milestones.
 
 ## Mission lock

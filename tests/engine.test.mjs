@@ -99,7 +99,7 @@ function fixture({initial=undefined,services,connections,readGrants=async()=>({p
   const authority=createAuthority({registry:productionRegistry,repository,readGrants,services,connections,clock:()=>1700000000000});
   return {authority,repository,block:value=>blocked=value,run:message=>authority.run(message),get:()=>data};
 }
-const w=(type,id,rect)=>({type:'window',action:{type,id,rect},bounds:B});
+const w=(type,id,rect)=>({type:'window',desktopId:'main',action:{type,id,rect},bounds:B});
 const install=(id='lab',value=true,erase=false)=>({type:'installation',id,install:value,erase});
 const boot={type:'boot',legacy:null};
 test('worker boot is exclusive and migrates old snapshots exactly once',async()=>{
@@ -128,7 +128,7 @@ test('installation gates launch, protected apps, saved layouts and scoped data',
   assert.equal((await f.run(install('apps',false))).ok,false);
   assert.ok((await f.run(install())).ok);
   await f.run(w('open','lab'));await f.run(w('open','appearance'));
-  r=await f.run({type:'profile.save',name:'Test'});assert.ok(r.ok);
+  r=await f.run({type:'profile.save',desktopId:'main',name:'Test'});assert.ok(r.ok);
   assert.deepEqual(r.state.profiles[0].workspace.taskOrder,['workspace','apps','lab','appearance']);
   assert.ok((await f.run({type:'app.data',id:'lab',value:{label:'retained',extra:'ignored'}})).ok);
   r=await f.run(install('lab',false));assert.ok(r.ok);
@@ -160,15 +160,15 @@ test('storage failures do not acknowledge or apply a mutation',async()=>{
 });
 test('layout save, replace, restore, delete and limits preserve normalized state',async()=>{
   const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
-  const saved=(await f.run({type:'profile.save',name:'Focus'})).state.workspace;
-  assert.equal((await f.run({type:'profile.save',name:'focus'})).ok,false);
-  await f.run(w('close','lab'));const restored=await f.run({type:'profile.restore',name:'Focus'});
+  const saved=(await f.run({type:'profile.save',desktopId:'main',name:'Focus'})).state.workspace;
+  assert.equal((await f.run({type:'profile.save',desktopId:'main',name:'focus'})).ok,false);
+  await f.run(w('close','lab'));const restored=await f.run({type:'profile.restore',desktopId:'main',name:'Focus'});
   assert.deepEqual(restored.state.workspace,saved);
-  await f.run(w('close','lab'));assert.ok((await f.run({type:'profile.save',name:'Focus',replace:true})).ok);
-  let r=await f.run({type:'profile.restore',name:'Focus'});assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
-  for(let i=0;i<7;i++)assert.ok((await f.run({type:'profile.save',name:'Layout '+i})).ok);
-  assert.equal((await f.run({type:'profile.save',name:'Overflow'})).ok,false);
-  r=await f.run({type:'profile.delete',name:'Focus'});assert.equal(r.state.profiles.length,7);
+  await f.run(w('close','lab'));assert.ok((await f.run({type:'profile.save',desktopId:'main',name:'Focus',replace:true})).ok);
+  let r=await f.run({type:'profile.restore',desktopId:'main',name:'Focus'});assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  for(let i=0;i<7;i++)assert.ok((await f.run({type:'profile.save',desktopId:'main',name:'Layout '+i})).ok);
+  assert.equal((await f.run({type:'profile.save',desktopId:'main',name:'Overflow'})).ok,false);
+  r=await f.run({type:'profile.delete',desktopId:'main',name:'Focus'});assert.equal(r.state.profiles.length,7);
 });
 test('notifications are bounded, read, dismissed and persisted; no generic event injection',async()=>{
   const f=fixture();await f.run(boot);await f.run(install());
@@ -217,7 +217,7 @@ test('bad persisted app data, installation IDs and profile contents are sanitize
 test('rapid relative keyboard moves are applied against the latest geometry',async()=>{
   const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
   const initial=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
-  const action={type:'window',action:{type:'nudge',id:'lab',dx:12,dy:0,resize:false},bounds:B};
+  const action={type:'window',desktopId:'main',action:{type:'nudge',id:'lab',dx:12,dy:0,resize:false},bounds:B};
   await Promise.all([f.run(action),f.run(action),f.run(action)]);
   const final=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
   assert.ok(final-initial>30/B.w);
@@ -344,4 +344,87 @@ test('renderer drops stale diagnostic claims on worker loss without destroying l
   fail=true;assert.equal((await store.refresh()).ok,false);assert.equal(store.diagnostics(),undefined);
   assert.equal(store.get(),original);assert.equal(store.isPersistent(),false);
   fail=false;assert.ok((await store.refresh()).ok);assert.equal(store.diagnostics().grants.available,true);store.dispose();
+});
+
+test('snap intent preserves floating placement, task order and adaptive geometry across surfaces',async()=>{
+  const {windowPixels,snapAtPoint,snapPixels}=await import('../extension/engine/geometry.js');
+  let s=step(initialWorkspace(registry),'open','lab');
+  const original=s.windows.at(-1).rect,order=s.taskOrder;
+  s=transition(s,{type:'snap',id:'lab',zone:'left'},registry,B);
+  let win=s.windows.at(-1);
+  assert.equal(win.snap,'left');assert.deepEqual(win.rect,original);assert.deepEqual(s.taskOrder,order);
+  const full=windowPixels(win,{w:1280,h:800},[225,140]);
+  assert.ok(full.w<640&&full.x<10);
+  // Tiny popup fallback keeps the window usable without changing snap intent.
+  const compact=windowPixels(win,{w:300,h:220},[225,140]);
+  assert.ok(compact.w>=225&&compact.x+compact.w<=300);
+  assert.equal(decodeWorkspace(s,registry).windows.at(-1).snap,'left');
+  s=step(s,'maximize','lab');assert.equal(s.windows.at(-1).max,true);
+  s=step(s,'maximize','lab');assert.equal(s.windows.at(-1).snap,'left');
+  s=step(s,'unsnap','lab');assert.equal(s.windows.at(-1).snap,null);assert.deepEqual(s.windows.at(-1).rect,original);
+  assert.equal(snapAtPoint(1,1,B),'top-left');assert.equal(snapAtPoint(B.w-1,B.h-1,B),'bottom-right');
+  assert.equal(snapAtPoint(B.w/2,1,B),'maximize');assert.equal(snapAtPoint(B.w/2,B.h/2,B),null);
+  const slots=['top-left','top-right','bottom-left','bottom-right'].map(zone=>snapPixels(zone,B,[225,140]));
+  for(const r of slots)assert.ok(r.x+r.w<=B.w-2&&r.y+r.h<=B.h-2);
+  s=transition(s,{type:'snap',id:'lab',zone:'right'},registry,B);
+  s=step(s,'tile');assert.ok(s.windows.every(w=>w.snap===null));
+});
+
+test('worker snap denial and placement fencing preserve newer geometry',async()=>{
+  const f=fixture();let r=await f.run(boot);
+  const before=r.state.workspace.windows.find(w=>w.id==='workspace');
+  const from={rect:before.rect,max:before.max,snap:before.snap};
+  const act=action=>f.run({type:'window',desktopId:'main',action:{id:'workspace',...action},bounds:B});
+  assert.equal((await act({type:'snap',zone:'unknown'})).ok,false);
+  r=await act({type:'snap',zone:'right',from});
+  assert.equal(r.state.workspace.windows.at(-1).snap,'right');
+  assert.equal((await act({type:'rect',rect:{x:.1,y:.1,w:.5,h:.5},from})).ok,false);
+  assert.equal(f.get().workspace.windows.at(-1).snap,'right');
+  r=await act({type:'unsnap'});assert.deepEqual(r.state.workspace.windows.at(-1).rect,before.rect);
+});
+
+test('virtual desktop switching preserves exact parked layouts and rejects stale requests',async()=>{
+  const {desktopList}=await import('../extension/engine/desktops.js');
+  const f=fixture();await f.run(boot);await f.run(install());
+  await f.run(w('open','lab'));await f.run({type:'app.data',id:'lab',value:{label:'shared'}});
+  const original=f.get().workspace;
+  let r=await f.run({type:'desktop.create',desktopId:'main',name:'Development'});
+  assert.ok(r.ok);const id=r.state.desktops.active.id;
+  assert.equal(r.state.workspace.windows.length,0);assert.deepEqual(r.state.desktops.inactive[0].workspace,original);
+  assert.deepEqual(desktopList(r.state.desktops).map(d=>d.name),['Desktop 1','Development']);
+  assert.equal((await f.run({...w('open','appearance'),desktopId:'main'})).ok,false);
+  const {desktopId:ignored,...missing}=w('open','appearance');assert.equal((await f.run(missing)).ok,false);
+  assert.equal((await f.run({type:'profile.save',desktopId:'main',name:'stale'})).ok,false);
+  await f.run({...w('open','appearance'),desktopId:id});
+  const second=f.get().workspace;
+  r=await f.run({type:'desktop.switch',desktopId:id,id:'main'});
+  assert.deepEqual(r.state.workspace,original);assert.deepEqual(r.state.desktops.inactive[0].workspace,second);
+  assert.equal(r.state.appData.lab.value.label,'shared');
+  assert.deepEqual(desktopList(r.state.desktops).map(d=>d.name),['Desktop 1','Development']);
+  r=await f.run({type:'desktop.switch',desktopId:'main',id});
+  assert.deepEqual(r.state.workspace,second);
+  // Global app activation removes references from every desktop, not only the active one.
+  await f.run(install('lab',false));assert.ok(!f.get().desktops.inactive[0].workspace.windows.some(w=>w.id==='lab'));
+  const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage'],origins:[]})});
+  r=await restarted.run({type:'read'});assert.equal(r.state.desktops.active.id,id);
+  assert.equal(r.state.workspace.windows[0].id,'appearance');
+});
+
+test('virtual desktops enforce stable slots, name and count bounds, non-destructive deletion and write failure',async()=>{
+  const f=fixture();await f.run(boot);
+  const action=(type,id,name)=>f.run({type:'desktop.'+type,id,name,desktopId:f.get().desktops.active.id});
+  assert.equal((await action('create',null,'desktop 1')).ok,false);
+  assert.equal((await action('create',null,'')).ok,false);
+  let r=await action('create',null,'Two');const two=r.state.desktops.active.id;
+  assert.equal((await action('delete',two)).ok,false);
+  assert.equal((await action('rename',two,'Desktop 1')).ok,false);
+  r=await action('rename',two,'Secondary');assert.equal(r.state.desktops.active.name,'Secondary');
+  for(let i=3;i<=6;i++)assert.ok((await action('create',null,'Desk '+i)).ok);
+  assert.equal((await action('create',null,'Overflow')).ok,false);
+  const before=f.get();f.block(true);assert.equal((await action('switch','main')).ok,false);assert.deepEqual(f.get(),before);
+  f.block(false);assert.ok((await action('switch','main')).ok);
+  assert.ok((await action('delete',two)).ok);
+  r=await action('create',null,'Replacement');assert.equal(r.state.desktops.active.slot,2);
+  assert.notEqual(r.state.desktops.active.id,two);
+  assert.equal((await action('switch',two)).ok,false);
 });

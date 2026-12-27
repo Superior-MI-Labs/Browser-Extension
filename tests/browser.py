@@ -64,7 +64,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert lab.bounding_box()["height"]>before["height"]
         # Pointer drag, not just state transition.
         title=move.bounding_box();before=lab.bounding_box();p.mouse.move(title["x"]+20,title["y"]+8);p.mouse.down();p.mouse.move(title["x"]+42,title["y"]+23,steps=4);p.mouse.up()
+        p.wait_for_function("x=>document.querySelector('[data-window=lab]').getBoundingClientRect().x>x",arg=before["x"])
         assert lab.bounding_box()["x"]>before["x"]
+        lab.get_by_role("button",name="Arrange Window Lab").click()
+        lab.get_by_role("button",name="Left half",exact=True).click()
+        expect(lab).to_have_attribute("data-snap","left")
+        lab.get_by_role("button",name="Arrange Window Lab").click()
+        lab.get_by_role("button",name="Restore floating placement").click()
+        expect(lab).to_have_attribute("data-snap","floating")
         lab.get_by_role("button",name="Close Window Lab").click()
         expect(lab).to_have_count(0)
         shortcuts.get_by_role("button",name="Open Window Lab").click()
@@ -226,10 +233,32 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(conn.get_by_role("status")).to_have_text("Status refreshed.")
         full.screenshot(path=str(out/"connections.png"),animations="disabled")
         assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'connection.enroll',account:'claimed'}).then(r=>r.ok)")
+        # Both surfaces switch virtual desktops without importing each other's
+        # windows. Return to the original before existing restart assertions.
+        full.get_by_role("button",name="Command palette").click()
+        full.get_by_role("searchbox",name="Search commands").fill("open workspace")
+        full.get_by_role("searchbox",name="Search commands").press("Enter")
+        ws=full.get_by_role("region",name="Workspace")
+        ws.get_by_role("textbox",name="Desktop name").fill("Qualification desktop")
+        ws.get_by_role("button",name="Create virtual desktop").click()
+        for page in (full,p):
+            expect(page.get_by_role("combobox",name="Virtual desktop").locator("option:checked")).to_have_text("Qualification desktop")
+            expect(page.locator(".tasks .task")).to_have_count(0)
+        full.get_by_role("navigation",name="Desktop shortcuts").get_by_role("button",name="Open Appearance").click()
+        expect(p.get_by_role("region",name="Appearance")).to_be_visible()
+        full.get_by_role("combobox",name="Virtual desktop").select_option("main")
+        expect(p.get_by_role("combobox",name="Virtual desktop")).to_have_value("main")
+        expect(full.get_by_role("region",name="Connections")).to_have_count(1)
+        # A stale gesture from the second desktop cannot affect the first.
+        assert not full.evaluate("""async()=>{
+          const d=(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2'];
+          return (await chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'window',
+            desktopId:d.desktops.inactive[0].id,action:{type:'reset'},bounds:{w:780,h:502}})).ok
+        }""")
         # A burst of two durable writes must both survive rather than clobber each other.
         results=full.evaluate("""async()=>Promise.all([
           chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'frost'}}),
-          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'profile.save',name:'Concurrent'})
+          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'profile.save',name:'Concurrent',desktopId:'main'})
         ])""")
         assert all(r["ok"] for r in results)
         assert abs(results[0]["state"]["revision"]-results[1]["state"]["revision"])==1
@@ -252,6 +281,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert data["theme"]["preset"]=="frost" and "lab" in data["installed"]
         assert reopened.evaluate("async()=>(await chrome.storage.local.get('smi.connections.installation.v1'))['smi.connections.installation.v1'].id")==installation
         assert any(x["name"]=="Concurrent" for x in data["profiles"])
+        assert data["desktops"]["active"]["id"]=="main" and data["desktops"]["inactive"][0]["name"]=="Qualification desktop"
         assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")
         # Fault injection exclusively in the disposable test profile: a present

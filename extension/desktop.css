@@ -164,3 +164,13 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 
 /* Read-only local installation identifier; wraps even in the compact popup. */
 .installation-id{font-family:monospace;overflow-wrap:anywhere;user-select:text;margin:6px 0}
+
+/* Virtual desktop selection retains stable slots across workspace changes. */
+.desktop-picker{height:24px;max-width:132px;min-width:0;width:116px;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius);font:11px var(--mono);padding:2px 4px;text-overflow:ellipsis}
+.snap-preview{position:absolute;pointer-events:none;z-index:100;box-shadow:inset 0 0 0 2px var(--accent);border:1px dashed var(--accent);background:color-mix(in srgb,var(--accent) 19%,transparent);border-radius:var(--radius)}
+.snap-menu{position:absolute;top:29px;right:3px;z-index:5;display:grid;width:min(184px,calc(100% - 6px));max-height:calc(100% - 33px);overflow:auto;grid-template-columns:1fr 1fr;gap:4px;padding:5px;background:var(--surface);border:1px solid var(--accent);box-shadow:0 4px 12px #0009}
+.snap-option{min-width:0;font-size:11px;padding:7px 3px;text-align:center}
+.snap-restore{grid-column:1/-1}
+@media(max-width:520px){.desktop-picker{width:80px;max-width:80px}.brandbar .brand{font-size:11px}}
+@media(max-width:360px){.brandbar .brand span,.surface-label{display:none}.desktop-picker{width:66px}.chrome-action{font-size:10px;padding:0 3px}.brandbar{gap:3px}}
+@media(forced-colors:active){.snap-preview{border:2px dashed Highlight;background:transparent}.snap-menu{background:Canvas;border:1px solid CanvasText;color:CanvasText}}
