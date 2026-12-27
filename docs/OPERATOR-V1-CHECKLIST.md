@@ -40,7 +40,7 @@ regression. There is no need to test actual login in this package.
 
 Operator submitted all seven checks in the chat checklist as checked, with no reported defects. The submission is recorded against the requested 0.13.0 candidate in [release qualification](RELEASE-QUALIFICATION.md); it did not provide independent artifact/version confirmation or a dedicated accessibility assessment. Remaining detailed items are reserved for final integrated acceptance, not a reason to ask the operator to repeat the local pass.
 
-## B. Isolated live identity window (setup complete; activation pending)
+## B. Isolated live identity window (historical activation runbook; operator pass recorded)
 
 Read-only inventory reconciled after the 0.13.0 evidence checkpoint:
 
@@ -111,3 +111,7 @@ change global login/consent. Close/suspend the test service promptly when done
 or on failure. Follow [account qualification](ACCOUNT-QUALIFICATION.md)
 and [gateway review](https://github.com/Superior-MI-Labs/OpenAI-Plugin/blob/23f0ed154f9a0c3e25642638f822f5a0f176ba09/docs/REBUILD-QUALIFICATION.md);
 no live account gate or V1 claim until independently verified both ways.
+
+### 2026-12-27 completion and cleanup
+
+The renewed bounded window was deployed on the exact gateway revision; the operator reported both A/B fixtures passed in Vivaldi and Chrome. The audited fixture verifies both the matching account case and explicit authenticated opposite-account denial. No individual browser receipt or matching Render request log was independently captured, so this is recorded as an operator-reported pass, not a server-observed event. The dedicated service was suspended, and its next startup is disabled. See the [account qualification checkpoint](ACCOUNT-QUALIFICATION.md#2026-12-27--isolated-live-account-qualification) for the exact deployment and remaining installed-desktop gate. No further operator fixture retry is needed absent contradictory evidence or an actual regression. This is not a V1 release acceptance.

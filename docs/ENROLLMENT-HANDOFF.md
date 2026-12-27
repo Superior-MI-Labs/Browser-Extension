@@ -38,7 +38,7 @@ The historical Platform R4 proposal suggests separately authenticated Hub confir
 
 ## Current blocking conditions
 
-- Reciprocal A/B denial under independently confirmed credentials in the new client's isolated test policy, followed by fresh test baseline restoration without restricting the primary client's access. Prior A/B match, B denial under A and live revocation/recovery observations remain valid historical categories; do not repeat destructive tests unnecessarily.
+- The 2026-12-27 operator-reported reciprocal A/B fixture pass is recorded in [account qualification](ACCOUNT-QUALIFICATION.md#2026-12-27--isolated-live-account-qualification); the gateway was suspended and disabled. It was isolated from primary policy and is not an installed-desktop or enrollment test. Prior A/B match, B denial under A and live revocation/recovery observations remain valid historical categories; do not repeat destructive tests unnecessarily.
 - Applicable organization membership/context and consent-record evidence before any organization-scoped authority. The existing storage/wire fixture is personal-context only and rejects organization claims; do not interpret synthetic denial as live membership qualification or silently add organization access.
 - Explicit approved exact rebuild binding, permissions review, supported approval contract, actual browser/worker account lifecycle and managed durable enrollment/revocation readiness. Do not move to live remote dispatch until these prerequisites qualify.
 

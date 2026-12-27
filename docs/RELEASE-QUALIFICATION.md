@@ -40,3 +40,7 @@ Remaining critical path:
 ## Efficient execution
 
 Run fast deterministic tests and build locally for each cohesive patch; let branch CI qualify the actual browser artifact. Batch manual usability and final regression at a stable candidate, record deferred tests explicitly, and do not repeatedly poll CI or re-run live account flow without a material reason. Real authorization, destructive recovery behavior, migration and release acceptance cannot be skipped. If authentication remains blocked, keep producing truthful local-only development milestones rather than implying full V1 completion.
+
+### 2026-12-27 account sub-gate
+
+The operator reported both isolated live A/B fixture tests passed following activation of the pinned staging gateway; the temporary service was suspended and disabled. This is progress on milestone 3, not final account-integrated artifact qualification. The exact fixture and gateway, limitations and remaining production-shaped runtime contract are in [account qualification](ACCOUNT-QUALIFICATION.md#2026-12-27--isolated-live-account-qualification). The packaged 0.13.0 desktop has no live login. Do not promote it to V1.0.
