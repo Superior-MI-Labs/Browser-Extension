@@ -69,13 +69,13 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   const e=++generation;job={kind};last='working';bootChecked=true;
   // Fence session and router before any asynchronous cleanup.
   session.lock();
-  const op=kind==='local'?router.returnLocal():router.signOutAccount();publish();
+  const op=kind==='local'?router.enterLocal():router.signOutAccount();publish();
   try{
    if(!(await op).ok)throw Error('Workspace unavailable');
    const s=await session.status();
    if(!current(e))return reply(false,'cancelled');
    last=s.revocationPending?'revocation-pending':'idle';
-   return reply(!s.revocationPending,last);
+   return reply(kind==='local'||!s.revocationPending,last);
   }catch{last='unavailable';return reply(false,last)}
   finally{if(current(e)){job=null;publish()}}
  }
@@ -100,8 +100,18 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    Object.keys(message).some(k=>!['channel','op',...(message.op==='signIn'?['remember']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
   if(message.op==='status')return status();
+  // A trusted popup can explicitly choose guest access, never account authority.
+  if(message.op==='useLocal'){
+   // A stale popup must not revoke an already attached account or interrupt a
+   // full-desktop authentication transaction. Guest entry is allowed only
+   // from a settled, non-authorizing surface.
+   if(!full){
+    const e=generation,s=await status();
+    if(!current(e)||job||!s.ok||s.status==='signed-in')return reply(false,'open-full');
+   }
+   return stop('local');
+  }
   if(!full)return reply(false,'open-full');
-  if(message.op==='useLocal')return stop('local');
   if(!enabled())return reply(false,'gateway-pending');
   switch(message.op){
    case 'signIn':return start('signIn',message.remember===true,source);

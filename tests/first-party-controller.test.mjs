@@ -109,3 +109,21 @@ test('same-provider selection returns a healthy existing workspace, not a strand
  assert.equal((await f.cmd('status')).status,'signed-in');
  assert.equal((await f.boot()).state.theme.preset,'forest');
 });
+
+test('explicit guest entry from either surface hydrates only local state in one transaction; prior account stays fenced',async()=>{
+ const f=fixture(),fresh=await f.boot();
+ assert.equal(fresh.state.session.entryRequired,true);
+ assert.ok((await f.cmd('useLocal',{},false)).ok);
+ const local=await f.boot();assert.equal(local.workspace.mode,'local');assert.equal(local.state.session.entryRequired,false);
+ assert.equal((await f.router.run({type:'session.pause',workspaceEpoch:local.workspace.epoch,recoveryEpoch:local.state.recoveryEpoch})).ok,true);
+ assert.ok((await f.cmd('useLocal')).ok);assert.equal((await f.boot()).state.session.paused,false);
+ assert.ok((await f.cmd('signIn',{remember:true})).ok);const a=await f.boot();await theme(f,a,'forest');
+ assert.equal((await f.cmd('useLocal',{},false)).notice,'open-full');
+ f.pending(true);const n=f.reads.length;
+ assert.deepEqual(await f.cmd('useLocal'),{ok:true,notice:'revocation-pending'});
+ const next=await f.boot();assert.equal(next.workspace.mode,'local');assert.equal(next.state.session.entryRequired,false);assert.equal(next.state.theme.preset,'harbor');
+ assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+ assert.equal((await f.router.run({type:'read',workspaceEpoch:a.workspace.epoch})).ok,false);
+ const status=await f.cmd('status');assert.equal(status.canRetryRevocation,true);assert.equal(status.canSignIn,false);
+ assert.equal((await f.cmd('signOut')).ok,false);
+});

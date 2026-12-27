@@ -1,3 +1,4 @@
+import {sessionStage} from './session.js';
 import {validWorkspaceRequest,workspaceOperationAllowed} from './permissions.js';
 /** Worker-owned workspace selection. No caller-selected principal, storage key,
  * authentication provider, or executable operation. Account activation is an
@@ -146,6 +147,35 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
   function returnLocal(){
     return transition('local',async()=>{if(accountSession)await accountSession.signOut();},{afterSave:true});
   }
+  // Explicit guest entry is one fenced operation. The selection is committed
+  // before revocation; only the local repository is hydrated, never an account.
+  function enterLocal(){
+    const epoch=fence();pending++;
+    return queue(async()=>{
+      try{
+        if(epoch!==generation||selectionInvalid)return unavailable();
+        await readSelection();
+        if(epoch!==generation)return changed();
+        faulted=false;
+        const next=newSelection('local');
+        await selectionRepository.save(next);selection=next;
+        if(accountSession)await accountSession.signOut();
+        if(epoch!==generation)return changed();
+        const ctx=open('local',localRepository,null,null,{prepare:true});
+        const boot=await ctx.authority.run({type:'boot'});
+        if(!owns(ctx)||!boot?.ok||!boot.state){close();return {...unavailable(),code:boot?.code??'workspace-unavailable'};}
+        const stage=sessionStage(boot.state.session);
+        if(stage!=='desktop'){
+          const entered=await ctx.authority.run({type:stage==='paused'?'session.resume':'session.enter',
+            ...(stage==='entry'?{mode:'local'}:{}),recoveryEpoch:boot.state.recoveryEpoch??null});
+          if(!owns(ctx)||!entered?.ok||sessionStage(entered.state?.session)!=='desktop'){close();return unavailable();}
+        }
+        ctx.preparing=false;ctx.ready=true;
+        return {ok:true,workspace:{mode:'local',epoch:next.epoch}};
+      }catch{faulted=true;close();return unavailable();}
+      finally{pending--;}
+    });
+  }
   function run(message){
     // Reject attempts to supply authority or scope through the renderer channel.
     if(!validWorkspaceRequest(message))
@@ -207,5 +237,5 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       return {...result,workspace};
     });
   }
-  return Object.freeze({run,beginAccount,attachAccount,lockAccount,signOutAccount,pauseAccount,returnLocal,inspectAccount,currentAccountPartition:()=>current?.mode==='account'&&isCurrent(current)?current.partition:null});
+  return Object.freeze({run,beginAccount,attachAccount,lockAccount,signOutAccount,pauseAccount,returnLocal,enterLocal,inspectAccount,currentAccountPartition:()=>current?.mode==='account'&&isCurrent(current)?current.partition:null});
 }

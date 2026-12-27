@@ -68,7 +68,7 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
   await send({type:'read'});
   if(disposed)throw Object.assign(new Error('Workspace changed during startup.'),{code:'workspace-changed',workspace});
   return Object.freeze({
-    get:()=>state,workspaceMode:()=>disposed?'unavailable':workspace?.mode??'local',isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
+    get:()=>state,workspaceEpoch:()=>disposed?null:workspace?.epoch??null,workspaceMode:()=>disposed?'unavailable':workspace?.mode??'local',isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
     inspectHealth:()=>send({type:'health.inspect'}),
     catalog:()=>catalog(registry,state.installed,state.disabled),
     enabled:()=>enabledIds(state.installed,state.disabled),

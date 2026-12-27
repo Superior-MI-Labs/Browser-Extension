@@ -7,7 +7,7 @@ import {desktopList} from './desktops.js';
 import {desktopAvailable} from './session.js';
 import {createSessionView} from './session-view.js';
 import {createAppContext} from './app-context.js';
-export function mountDesktop(mount,registry,store,surface){
+export function mountDesktop(mount,registry,store,surface,{managedEntry=false}={}){
   const root=el('div',{id:'desktop-app','data-frame':'bevel'});
   const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
   const header=el('header',{class:'brandbar'},brand,el('div',{class:'grow'}));
@@ -28,8 +28,8 @@ export function mountDesktop(mount,registry,store,surface){
   const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
   const list=el('div',{class:'launcher-list'});
   menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
-  const sessionView=createSessionView(store,surface);
-  root.append(header,area,footer,menu,sessionView.entry,sessionView.curtain);mount.append(root);
+  const sessionView=managedEntry?null:createSessionView(store,surface);
+  root.append(header,area,footer,menu,...(sessionView?[sessionView.entry,sessionView.curtain]:[]));mount.append(root);
   const desktopPicker=el('select',{class:'desktop-picker','aria-label':'Virtual desktop',title:'Switch virtual desktop'});
   desktopPicker.addEventListener('change',async()=>{
     desktopPicker.disabled=true;
@@ -172,7 +172,7 @@ export function mountDesktop(mount,registry,store,surface){
     });
     if(focused&&tasks.contains(focused)&&document.activeElement!==focused)focused.focus({preventScroll:true});
     root.dataset.session=blocked?(state.session.entryRequired?'entry':'paused'):'desktop';
-    const {stage,changed}=sessionView.render(state.session);
+    const {stage,changed}=sessionView?.render(state.session)??{stage:blocked?'entry':'desktop',changed:false};
     if(stage==='desktop'){
       if(changed&&priorFocus!==document.body&&!root.contains(priorFocus))start.focus({preventScroll:true});
       else if(changed&&priorFocus?.closest('.entry-screen,.privacy-curtain'))start.focus({preventScroll:true});

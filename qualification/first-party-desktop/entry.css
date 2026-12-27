@@ -1,0 +1,16 @@
+.auth-entry{background:radial-gradient(ellipse at 50% 42%,color-mix(in srgb,var(--title) 50%,var(--back)),var(--back) 72%)}
+.auth-entry .entry-card{max-width:400px}
+.auth-entry .entry-body{gap:13px;padding:20px}
+.auth-entry h1{font-size:21px;outline:none}
+.auth-actions{display:grid;gap:8px}
+.auth-actions .btn{min-height:34px;width:100%;white-space:normal}
+.auth-actions .entry-primary{min-height:42px;background:var(--accent);color:var(--back);font-weight:700}
+.auth-entry .account-remember{margin:0;font-size:12px}
+.auth-entry .account-remember input{width:16px;height:16px}
+.auth-entry .entry-status:not(:empty){padding:9px;border:1px solid var(--edge);overflow-wrap:anywhere}
+.auth-account-menu{position:absolute;top:30px;bottom:auto;right:4px;left:auto;z-index:9999;width:min(290px,95%);padding:12px}
+.auth-account-identity{margin:0 0 8px;overflow-wrap:anywhere}
+.auth-account-menu .entry-status{margin:8px 0 0;overflow-wrap:anywhere}
+.auth-actions button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media(max-width:420px){.auth-entry .entry-body{padding:14px}}
+@media(forced-colors:active){.auth-actions .entry-primary{background:ButtonFace;color:ButtonText}}

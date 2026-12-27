@@ -69,7 +69,7 @@ def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()==receipt["sha256"]
     with ZipFile(ARCHIVE) as z:
-        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js"}
+        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js"}
         assert not any("fixture" in n or "oauth-core" in n or "remembered.js" in n for n in z.namelist())
         z.extractall(package)
 
@@ -100,7 +100,7 @@ def signed_in(page):
     expect(page.get_by_role("button",name="Account · signed in")).to_be_visible(timeout=20000)
     assert status(page)["status"]=="signed-in"
     assert status(page)["accountLabel"] in ["user_fixturea@example.test","user_fixtureb@example.test"]
-def gate(page,heading="Account workspace locked"):
+def gate(page,heading="Sign in to Superior MI"):
     expect(page.get_by_role("heading",name=heading,exact=True)).to_be_visible(timeout=20000)
 def enter(page,remember=True):
     check=page.get_by_role("checkbox",name="Remember this browser (up to 7 days)")
@@ -117,10 +117,10 @@ def qualify_first_party_desktop(pw,config):
         ctx=launch(pw,config,root,package)
         try:
             page=ctx.new_page();page.goto(ORIGIN+"/desktop.html")
-            entry=page.get_by_role("region",name="Welcome to Superior MI")
+            entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.20.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.21.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -132,11 +132,18 @@ def qualify_first_party_desktop(pw,config):
             gate(page)
             expect(page.get_by_text("Account verification unavailable. No account workspace opened.")).to_be_visible(timeout=20000)
             assert status(page)["status"]=="signed-out"
-            page.get_by_role("button",name="Open local workspace").click()
-            expect(page.get_by_role("heading",name="Welcome to your workspace")).to_be_visible(timeout=20000)
             page.get_by_role("button",name="Continue locally").click()
             expect(page.get_by_role("button",name="Start menu")).to_be_visible()
-            print("PASS exact 0.20.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            expect(page.get_by_role("heading",name="Sign in to Superior MI")).to_have_count(0)
+            popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html")
+            expect(popup.get_by_role("button",name="Start menu")).to_be_visible()
+            page.get_by_role("button",name="Account · guest").click()
+            page.get_by_role("button",name="Return to sign-in").click()
+            gate(page);gate(popup)
+            popup.get_by_role("button",name="Continue locally").click()
+            expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
+            expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
+            print("PASS exact 0.21.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -155,10 +162,10 @@ def qualify_first_party_lifecycle(pw,config):
             assert page.evaluate("async()=>!!(await chrome.alarms.get('smi-first-party-account-expiry'))")
             popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html");signed_in(popup)
             assert popup.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut'})")["notice"]=="open-full"
-            panel(page).get_by_role("button",name="Lock desktop").click();gate(page,"Desktop locked");gate(popup,"Desktop locked")
-            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page,"Desktop locked")
+            panel(page).get_by_role("button",name="Lock desktop").click();gate(page);gate(popup)
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page)
             assert state(page)["calls"].count("renew")==0
-            page.get_by_role("button",name="Verify existing session").click();signed_in(page);signed_in(popup)
+            page.get_by_role("button",name="Unlock desktop").click();signed_in(page);signed_in(popup)
             assert state(page)["calls"].count("renew")==1
             popup.close()
             _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();signed_in(page)

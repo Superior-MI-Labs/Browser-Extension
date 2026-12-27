@@ -110,3 +110,12 @@ posture and advanced research remain separate qualified phases.
 
 No browsing history, passwords, passkeys, messages, payment credentials or
 arbitrary webpage contents are collected for generic security diagnostics.
+
+**First-party entry projection (0.21.0).** The account/session controller is
+the only authentication state source; the renderer presents one entry screen
+instead of a second workspace gate. A verified identity alone never opens
+the desktop. Explicit guest entry commits a local selection, fences account
+leases, then hydrates only local data before returning success. A stale popup
+may not revoke an attached account or interrupt authentication. The guest
+screen can report pending remote revocation without granting account access.
+No credential or partition identity is exposed to the entry renderer.

@@ -185,3 +185,26 @@ verified against CI receipt, artifact digest and independent build SHA-256
 `85f9893f97edbcc71e296dfee5af8aa7750138e6ca7f13adb69f126cfe0f8334`.
 This is synthetic provider transport qualification, not a new live account
 result. Staging must remain disabled until the operator installs 0.20.0.
+
+### 0.21.0 — one desktop entry experience
+
+Supersede the 0.20 renderer's separate workspace gate, nested account
+controls and local welcome/pause surfaces in the first-party package. One
+entry view handles initial sign-in, waiting, denial, locking, sign-out and
+explicit guest selection. Unlock is offered only for a retained session.
+Switch account starts the existing worker-controlled interactive transaction;
+the desktop is not mounted during a pending transition. Successful verified
+attachment navigates automatically to the desktop. The same entry screen is
+used in popup and full desktop; provider authentication opens the full
+desktop. Guest entry is an explicit worker-owned fenced transaction that
+hydrates and enters the local partition in one operation without accessing
+account data. A stale popup cannot revoke an attached account. Local storage
+repair remains a separately invoked recovery operation, not an authentication
+gate. No new permissions, identity keys, provider settings, credential types
+or production service changes. The storage-only package keeps its existing
+entry UX. The paired gateway commit and staging isolation remain unchanged.
+
+Automated qualification includes one-step guest entry, cross-surface guest
+entry and exit, lock and unlock, A/B/A switching, remembered restart,
+revocation-pending denial and stale scope rejection. Live Chrome/Vivaldi
+provider qualification remains open; do not infer it from synthetic CI.

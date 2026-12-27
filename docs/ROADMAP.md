@@ -149,3 +149,10 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   3, 9 and 10 remain open (7/10 qualified local checkpoints).
 
 - **0.20.0 exact software qualification:** [CI 52160532511](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52160532511) passed, controlled package verified against its paired commits and independent build. Repeated A/B/A and same-account selection exercised in actual Chromium with synthetic provider transport. Live regression test required; staging suspended.
+- **0.21.0 desktop entry consolidation:** single first-party sign-in screen
+  for entry, lock, denied verification and sign-out; explicit guest access is
+  one fenced worker operation. No separate account workspace UI or duplicate
+  local welcome/pause view. Existing account isolation and staging gateway
+  retained. Local automated tests pass; exact Chromium CI and live
+  Chrome/Vivaldi provider regression remain required. Milestones 3, 9 and 10
+  remain open (7/10 earlier checkpoints).

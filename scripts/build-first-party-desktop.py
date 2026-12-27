@@ -8,7 +8,7 @@ from build import package_sources, validate_manifest, write_archive, require
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.20.0"
+VERSION="0.21.0"
 def build(root=ROOT):
     q=root/"qualification"
     d=json.loads((q/"first-party-desktop-binding.json").read_text())
@@ -30,8 +30,9 @@ def build(root=ROOT):
     overlay=q/"first-party-desktop"
     files["main.js"]=(overlay/"main.js").read_bytes()
     files["background.js"]=(overlay/"background.js").read_bytes()
-    for name in ("client.js","profile-key.js","session.js","controller.js"):
+    for name in ("client.js","profile-key.js","session.js","controller.js","entry-view.js"):
         files["account/"+name]=(overlay/name).read_bytes()
+    files["desktop.css"]+=b"\n"+(overlay/"entry.css").read_bytes()
     client=files["account/client.js"].decode()
     for literal in (origin,ext,d["clientId"],d["protocol"],d["redirectPath"]):
         require(literal in client,"Runtime binding differs from review")
