@@ -89,8 +89,8 @@ def panel(page):
 def signed_in(page):
     expect(page.get_by_role("button",name="Account · signed in")).to_be_visible(timeout=20000)
     assert status(page)["status"]=="signed-in"
-def gate(page):
-    expect(page.get_by_role("heading",name="Account workspace locked")).to_be_visible(timeout=20000)
+def gate(page,heading="Account workspace locked"):
+    expect(page.get_by_role("heading",name=heading,exact=True)).to_be_visible(timeout=20000)
 def enter(page,remember=True):
     check=page.get_by_role("checkbox",name="Remember this browser (up to 7 days)")
     if remember:check.check()
@@ -141,8 +141,8 @@ def qualify_first_party_lifecycle(pw,config):
             assert page.evaluate("async()=>!!(await chrome.alarms.get('smi-first-party-account-expiry'))")
             popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html");signed_in(popup)
             assert popup.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut'})")["notice"]=="open-full"
-            panel(page).get_by_role("button",name="Lock desktop").click();gate(page);gate(popup)
-            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page)
+            panel(page).get_by_role("button",name="Lock desktop").click();gate(page,"Desktop locked");gate(popup,"Desktop locked")
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page,"Desktop locked")
             assert state(page)["calls"].count("renew")==0
             page.get_by_role("button",name="Verify existing session").click();signed_in(page);signed_in(popup)
             assert state(page)["calls"].count("renew")==1
@@ -166,7 +166,7 @@ def qualify_first_party_lifecycle(pw,config):
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
             assert len(keys)==2
             patch(page,{"pending":True})
-            panel(page).get_by_role("button",name="Sign out").click();gate(page)
+            panel(page).get_by_role("button",name="Sign out").click();gate(page,"Sign in to Superior MI")
             expect(page.get_by_text("Signed out locally. Server revocation has not been confirmed. Retry before signing in again.")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Sign out",exact=True)).to_have_count(0)
             expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_disabled()
