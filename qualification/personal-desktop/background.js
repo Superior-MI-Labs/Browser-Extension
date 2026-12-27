@@ -1,11 +1,13 @@
 import {registry} from './catalog.js';
 import {createAuthority,STATE_KEY,trustedSender} from './engine/authority.js';
 import {createConnectionInventory,INSTALLATION_KEY} from './engine/connections.js';
+import {validWorkspaceRequest} from './engine/permissions.js';
 import {RECOVERY_KEY} from './engine/recovery.js';
 import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './engine/workspace-router.js';
 import {createPersonalAccountSession} from './account/personal-session.js';
 import {binding} from './account/personal-desktop/binding.js';
 import {createProvider} from './account/personal-desktop/provider.js';
+import {createRememberedAccount,REMEMBERED_KEY,AUTO_ATTEMPT_KEY} from './account/personal-desktop/remembered.js';
 import {createAccountController,ACCOUNT_CHANNEL} from './account/personal-desktop/controller.js';
 const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const sessionRestricted=chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
@@ -32,7 +34,11 @@ const router=createWorkspaceRouter({
  },
  makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,connections,readGrants:()=>chrome.permissions.getAll()})
 });
-const controller=createAccountController({session,router,enabled:()=>binding.status==='controlled-test',notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{});}});
+const remembered=createRememberedAccount({
+ repository:{load:()=>read(REMEMBERED_KEY),save:value=>write(REMEMBERED_KEY,value)},
+ attempts:{load:async()=> (await storage.get(AUTO_ATTEMPT_KEY))[AUTO_ATTEMPT_KEY],mark:()=>storage.set({[AUTO_ATTEMPT_KEY]:true}),reset:()=>storage.remove(AUTO_ATTEMPT_KEY)}
+});
+const controller=createAccountController({session,router,remembered,enabled:()=>binding.status==='controlled-test',notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{});}});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
  const full=sender.url===chrome.runtime.getURL('desktop.html');
@@ -42,16 +48,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  // The integrated gate uses the account lane to cancel provider work before
  // returning local. Do not expose a second, racing return-local path.
  if(message?.channel!=='smi.framework.v2'||message.type==='workspace.useLocal')return false;
- router.run(message).then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;
+ if(!validWorkspaceRequest(message)){reply({ok:false,message:'Invalid workspace request.'});return false;}
+ (async()=>{if(message.type==='boot')await controller.restoreForBoot();return router.run(message);})().then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;
 });
-async function expire(){
- const selected=await read(WORKSPACE_SELECTION_KEY);
- if(selected?.mode!=='account')return;
- const status=await session.status();
- if(status.status==='signed-out'&&!status.busy)await controller.stop();
- else if(status.expiresAt!==null)await chrome.alarms.create(alarm,{when:status.expiresAt});
-}
-chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm)void expire().catch(()=>{});});
+chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm)void controller.expire().catch(()=>{});});
 chrome.permissions.onRemoved.addListener(()=>{void (async()=>{
  if((await read(WORKSPACE_SELECTION_KEY))?.mode==='account'&&!await provider.hasPermission())await controller.stop();
  })().catch(()=>{});});

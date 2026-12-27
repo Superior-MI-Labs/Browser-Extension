@@ -30,7 +30,7 @@ export function createProvider({api,fetchImpl=fetch,now=Date.now}){
   if(!await hasPermission()||signal?.aborted||credential.expiresAt<=now())throw Error('Account verification unavailable');
   return get(binding.resource,{token:credential.accessToken,until:credential.expiresAt,signal});
  }
- async function authenticate({signal}={}){
+ async function authenticate({signal,interactive=true}={}){
   if(!await hasPermission()||signal?.aborted)throw Error('Account binding unavailable');
   if(!metadataMatches(await get(metadataUrl,{signal})))throw Error('Account service not qualified');
   if(signal?.aborted)throw Error('Cancelled');
@@ -38,7 +38,7 @@ export function createProvider({api,fetchImpl=fetch,now=Date.now}){
   const cancel=()=>tx.close();signal?.addEventListener('abort',cancel,{once:true});
   try{
    if(signal?.aborted)throw Error('Cancelled');
-   const callback=await api.identity.launchWebAuthFlow({url:tx.authorizationUrl,interactive:true});
+   const callback=await api.identity.launchWebAuthFlow({url:tx.authorizationUrl,interactive, ...(interactive?{}:{abortOnLoadForNonInteractive:false,timeoutMsForNonInteractive:10000})});
    if(signal?.aborted)throw Error('Cancelled');
    const credential=await tx.exchange(callback,{fetchImpl,signal});
    const result=await verify(credential,{signal});

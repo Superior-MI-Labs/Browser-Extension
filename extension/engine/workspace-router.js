@@ -1,3 +1,4 @@
+import {validWorkspaceRequest,workspaceOperationAllowed} from './permissions.js';
 /** Worker-owned workspace selection. No caller-selected principal, storage key,
  * authentication provider, or executable operation. Account activation is an
  * INTERNAL adapter handoff; the storage-only build supplies no account adapter. */
@@ -14,7 +15,7 @@ const initial=Object.freeze({schema:1,mode:'local',epoch:DEFAULT_LOCAL_EPOCH});
 function decodeSelection(raw){
   if(raw===undefined)return initial;
   return plain(raw)&&Object.keys(raw).length===3&&raw.schema===1&&
-    ['local','account'].includes(raw.mode)&&typeof raw.epoch==='string'&&id.test(raw.epoch)?
+    ['local','account','locked','signed-out'].includes(raw.mode)&&typeof raw.epoch==='string'&&id.test(raw.epoch)?
     Object.freeze({schema:1,mode:raw.mode,epoch:raw.epoch}):null;
 }
 const same=(a,b)=>!!a&&!!b&&a.mode===b.mode&&a.epoch===b.epoch;
@@ -29,7 +30,6 @@ async function accountPartition(scope){
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
   return ACCOUNT_STATE_PREFIX+digest;
 }
-const accountRestricted=type=>type.startsWith('backup.')||type.startsWith('recovery.');
 const guardRepository=(repository,check)=>{
   const out={};
   for(const key of ['load','save','loadArchive','saveArchive'])if(typeof repository[key]==='function'){
@@ -63,29 +63,30 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
   }
   const isCurrent=ctx=>!!ctx&&current===ctx&&ctx.generation===generation&&pending===0&&!faulted&&
     (ctx.mode==='local'||accountSession?.scopeIsCurrent(ctx.scope)===true);
-  function open(mode,repo,scope=null){
-    const ctx={mode,generation,scope,authority:null};
+  function open(mode,repo,scope=null,partition=null){
+    const ctx={mode,generation,scope,partition,authority:null};
     current=ctx;
     const access=()=>isCurrent(ctx);
     try{ctx.authority=makeAuthority({repository:guardRepository(repo,access),access,mode});}
     catch(e){current=null;throw e;}
     return ctx;
   }
-  function transition(mode,fn){
+  function transition(mode,fn,{afterSave=false}={}){
     const epoch=fence();pending++;
     return queue(async()=>{
       try{
         // Multiple rapidly requested transitions do not race storage writes.
         if(epoch!==generation)return changed();
-        if(mode==='account'&&(!accountSession||typeof accountRepository!=='function'))return locked();
+        if(mode!=='local'&&(!accountSession||typeof accountRepository!=='function'))return locked();
         if(faulted)return unavailable();
         await readSelection();
         if(epoch!==generation)return changed();
-        await fn?.();
+        if(!afterSave)await fn?.();
         if(epoch!==generation)return changed();
         const next=newSelection(mode);
         await selectionRepository.save(next);
         selection=next;faulted=false;
+        if(afterSave)await fn?.();
         if(epoch!==generation)return changed();
         return {ok:true,workspace:{mode,epoch:next.epoch}};
       }catch{faulted=true;return unavailable();}
@@ -95,34 +96,48 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
   // Internal only. No message handler may invoke either account transition.
   function beginAccount(){return accountSession?transition('account',()=>accountSession.signOut()):Promise.resolve(locked());}
   function lockAccount(){return accountSession?transition('account',()=>accountSession.signOut()):Promise.resolve(locked());}
-  function attachAccount(){
+  // Explicit logout commits the non-restorable marker before credential cleanup.
+  // A storage cleanup failure is reported, never interpreted as successful logout.
+  function signOutAccount(){return accountSession?transition('signed-out',()=>accountSession.signOut(),{afterSave:true}):Promise.resolve(locked());}
+  // A deliberate lock is different from expiration: no implicit boot recovery.
+  function pauseAccount(){return accountSession?transition('locked'):Promise.resolve(locked());}
+  function attachAccount(expectedPartition=null){
     const epoch=fence();pending++;
     return queue(async()=>{
       try{
         if(epoch!==generation||faulted||!accountSession||typeof accountRepository!=='function')return locked();
         const selected=await readSelection();
-        if(selected.mode!=='account'||epoch!==generation)return locked();
+        if(!['account','locked'].includes(selected.mode)||epoch!==generation)return locked();
         const scope=await accountSession.acquireScope();
         if(!scope||!validPrincipal(scope)||!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
         const key=await accountPartition(scope);
+        if(expectedPartition!==null&&key!==expectedPartition)return locked();
         if(!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
         const repo=accountRepository(key);
         const next=newSelection('account');
         await selectionRepository.save(next);selection=next;
         if(!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
-        open('account',repo,scope);
-        return {ok:true,workspace:{mode:'account',epoch:next.epoch}};
+        open('account',repo,scope,key);
+        return {ok:true,workspace:{mode:'account',epoch:next.epoch},partition:key};
       }catch{faulted=true;close();return unavailable();}
       finally{pending--;}
     });
   }
+  // Internal status projection: a verified credential alone is not an attached workspace.
+  function inspectAccount(){
+    return queue(async()=>{
+      if(pending)return {mode:'transitioning',attached:false};
+      if(faulted)return {mode:'unavailable',attached:false};
+      try{const marker=await readSelection();return {mode:marker.mode,attached:marker.mode==='account'&&isCurrent(current),epoch:marker.epoch,partition:marker.mode==='account'&&isCurrent(current)?current.partition:null};}
+      catch{return {mode:'unavailable',attached:false};}
+    });
+  }
   function returnLocal(){
-    return transition('local',async()=>{if(accountSession)await accountSession.signOut();});
+    return transition('local',async()=>{if(accountSession)await accountSession.signOut();},{afterSave:true});
   }
   function run(message){
     // Reject attempts to supply authority or scope through the renderer channel.
-    if(!plain(message)||typeof message.type!=='string'||
-      ['principal','subject','issuer','partition','storageKey','accountKey'].some(key=>Object.hasOwn(message,key)))
+    if(!validWorkspaceRequest(message))
       return Promise.resolve({ok:false,message:'Invalid workspace request.'});
     // This explicit path is only for a verified-current locked-screen ticket.
     if(message.type==='workspace.useLocal'){
@@ -134,7 +149,7 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         if(faulted||pending||current||requestedGeneration!==generation)return false;
         try{
           const marker=await readSelection();
-          return marker.mode==='account'&&message.workspaceEpoch===marker.epoch&&
+          return marker.mode!=='local'&&message.workspaceEpoch===marker.epoch&&
             requestedGeneration===generation&&!pending&&!current;
         }catch{return false;}
       }).then(valid=>valid&&requestedGeneration===generation&&!pending&&!current?returnLocal():changed());
@@ -149,6 +164,7 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       const workspace={mode:chosen.mode,epoch:chosen.epoch};
       // A fresh worker MUST NOT implicitly open the former user's account
       // or show local workspace data. Only the trusted adapter may attach.
+      if(chosen.mode==='signed-out'||chosen.mode==='locked'){close();return {...locked(),workspace};}
       if(chosen.mode==='account'){
         if(!current||current.mode!=='account'||!isCurrent(current)){
           close();return {...locked(),workspace};
@@ -164,11 +180,8 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       // Boot and recovery inspection can discover the current ticket. Every
       // subsequent command/read, including recovery writes, must present it.
       if(!['boot','recovery.inspect'].includes(message.type)&&message.workspaceEpoch!==chosen.epoch)return changed();
-      if(chosen.mode==='account'&&accountRestricted(message.type))
-        return {ok:false,message:'Account backup and recovery are not enabled.',workspace};
-      // Account exit is handled by the separate identity lane, not local entry.
-      if(chosen.mode==='account'&&['session.enter','session.exit'].includes(message.type))
-        return {ok:false,message:'Use the account session controls.',workspace};
+      const denial=workspaceOperationAllowed(chosen.mode,message.type);
+      if(!denial.ok)return {...denial,workspace};
       if(!current){
         if(chosen.mode!=='local')return {...locked(),workspace};
         try{open('local',localRepository);}catch{return unavailable();}
@@ -180,5 +193,5 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       return {...result,workspace};
     });
   }
-  return Object.freeze({run,beginAccount,attachAccount,lockAccount,returnLocal});
+  return Object.freeze({run,beginAccount,attachAccount,lockAccount,signOutAccount,pauseAccount,returnLocal,inspectAccount,currentAccountPartition:()=>current?.mode==='account'&&isCurrent(current)?current.partition:null});
 }

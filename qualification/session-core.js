@@ -78,13 +78,13 @@ export function createSession({storage,hasPermission,authenticate,verify,now=Dat
   const active=()=>job===current&&epoch===current.epoch&&!current.controller.signal.aborted;
   // Queue removal synchronously at replacement start, before any permission
   // or provider await; subsequent status reads cannot observe the old session.
-  const replacing=kind==="signin"?enqueue(erase):null;
+  const replacing=["signin","restore"].includes(kind)?enqueue(erase):null;
   return (async()=>{
    try{
     if(replacing)await replacing;
     if(!await hasPermission()||!active())throw Error("Account permission unavailable");
-    if(kind==="signin"){
-     const credential=await authenticate({signal:current.controller.signal});
+    if(["signin","restore"].includes(kind)){
+     const credential=await authenticate({signal:current.controller.signal,interactive:kind==="signin"});
      if(!active())throw Error("Account check cancelled");
      const principal=policy.principal(credential?.result);
      if(!credential||!principal)throw Error("Account not verified");
@@ -117,5 +117,5 @@ export function createSession({storage,hasPermission,authenticate,verify,now=Dat
   const own=lease&&leases.get(lease);
   return !!own&&!job&&own.epoch===epoch&&own.record===verified&&valid(verified,now());
  }
- return Object.freeze({status,signIn:()=>execute("signin"),recheck:()=>execute("recheck"),signOut,cancel,...(policy.personal?{acquireScope,scopeIsCurrent}:{})});
+ return Object.freeze({status,signIn:()=>execute("signin"),recheck:()=>execute("recheck"),signOut,cancel,...(policy.personal?{acquireScope,scopeIsCurrent,restore:()=>execute("restore")}:{})});
 }

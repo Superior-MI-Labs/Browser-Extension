@@ -7,6 +7,7 @@ import {createTransaction} from '../qualification/oauth-core.js';
 const metadata={resource:binding.resource,authorization_servers:[binding.issuer],scopes_supported:['openid'],bearer_methods_supported:['header'],
  smi_personal_account:{version:1,client_id:binding.clientId,redirect_uri:binding.redirect}};
 const cmd=op=>({channel:ACCOUNT_CHANNEL,op});
+const remembered={read:async()=>null,forget:async()=>{},save:async()=>{},claimAutomatic:async()=>null,restored:async()=>{}};
 test('new desktop uses a distinct exact public binding; startup rejects legacy and fixture client substitutions',async()=>{
  assert.equal(binding.status,'pending-gateway');
  assert.equal(metadataMatches(metadata),true);
@@ -28,7 +29,7 @@ test('account controller blocks unqualified or popup sign-in without changing wo
  const fail=()=>assert.fail('unexpected session or workspace operation');
  const session={status:async()=>({status:'signed-out'}),signIn:fail};
  const router={beginAccount:fail,attachAccount:fail};
- const c=createAccountController({session,router,enabled:()=>false});
+ const c=createAccountController({session,router,remembered,enabled:()=>false});
  assert.equal((await c.run(cmd('signIn'),{full:true})).notice,'gateway-pending');
  assert.equal((await c.run(cmd('signIn'))).notice,'open-full');
  assert.equal((await c.run({...cmd('signIn'),subject:'caller-controlled'},{full:true})).notice,'invalid');
@@ -39,20 +40,20 @@ test('trusted lane attaches only after sign-in; cancellation fences a late provi
  const pending=new Promise(r=>resolve=r), ready=new Promise(r=>started=r);
  let attached=0,cleared=0;
  const session={signIn:async()=>{started();await pending;},signOut:async()=>{cleared++;},status:async()=>({status:'signed-out'})};
- const router={beginAccount:async()=>({ok:true}),attachAccount:async()=>{attached++;return {ok:true};},lockAccount:async()=>{await session.signOut();return {ok:true};}};
- const c=createAccountController({session,router});const job=c.run(cmd('signIn'),{full:true});await ready;
+ const router={currentAccountPartition:()=>null,inspectAccount:async()=>({mode:'local',attached:false}),beginAccount:async()=>({ok:true}),attachAccount:async()=>{attached++;return {ok:true};},signOutAccount:async()=>{await session.signOut();return {ok:true};}};
+ const c=createAccountController({session,router,remembered});const job=c.run(cmd('signIn'),{full:true});await ready;
  assert.equal((await c.run(cmd('signIn'),{full:true})).notice,'busy');
  assert.equal((await c.run(cmd('cancel'),{full:true})).ok,true);
- resolve();assert.equal((await job).notice,'cancelled');assert.equal(attached,0);assert.equal(cleared,1);
+ resolve();assert.equal((await job).notice,'cancelled');assert.equal(attached,0);assert.equal(cleared,2);
 });
 test('account controller verifies before attachment and redacts failures',async()=>{
  const order=[];
  const session={signIn:async()=>order.push('authenticate'),signOut:async()=>order.push('clear'),status:async()=>({status:'signed-in'})};
- const router={beginAccount:async()=>{order.push('lock');return {ok:true};},attachAccount:async()=>{order.push('attach');return {ok:true};}};
- const c=createAccountController({session,router});
+ const router={currentAccountPartition:()=>null,signOutAccount:async()=>({ok:true}),inspectAccount:async()=>({mode:'local',attached:true}),beginAccount:async()=>{order.push('lock');return {ok:true};},attachAccount:async()=>{order.push('attach');return {ok:true};}};
+ const c=createAccountController({session,router,remembered});
  assert.deepEqual(await c.run(cmd('signIn'),{full:true}),{ok:true,notice:'verified'});
  assert.deepEqual(order,['lock','authenticate','attach']);
- assert.deepEqual(await c.run(cmd('status')),{ok:true,status:'signed-in',busy:false,notice:'verified'});
+ assert.deepEqual(await c.run(cmd('status')),{ok:true,status:'signed-in',busy:false,notice:'verified',workspaceMode:'local',remembered:false});
  session.signIn=async()=>{throw Error('private diagnostic');};
  assert.deepEqual(await c.run(cmd('signIn'),{full:true}),{ok:false,notice:'unavailable'});
  assert.equal(order.at(-1),'clear');

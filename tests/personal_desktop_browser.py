@@ -28,7 +28,7 @@ def qualify_personal_desktop(pw,config):
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             entry=page.get_by_role("region",name="Welcome to Superior MI")
             expect(entry.get_by_text("Staging account service is not activated yet. Local access is available.")).to_be_visible()
-            entry.get_by_role("button",name="Sign in / switch account").click()
+            entry.get_by_role("button",name="Sign in").click()
             expect(entry.get_by_text("Staging account service is not activated yet. Local access is available.")).to_be_visible()
             entry.get_by_role("button",name="Continue locally").click()
             expect(page.get_by_role("button",name="Start menu")).to_be_visible()
@@ -56,9 +56,11 @@ def qualify_controlled_account_desktop(pw,config):
             expect(entry.get_by_role("heading",name="Welcome to your workspace")).to_be_visible()
             assert page.evaluate("()=>chrome.runtime.id")==d["extensionId"]
             assert page.evaluate("(p)=>chrome.identity.getRedirectURL(p)",d["redirectPath"])==d["redirectUri"]
-            assert page.evaluate("()=>chrome.runtime.getManifest().version")=="0.15.1"
+            assert page.evaluate("()=>chrome.runtime.getManifest().version")=="0.16.1"
             assert page.evaluate("async()=>{const r=await chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'status'});return r.notice}")=="idle"
-            entry.get_by_role("button",name="Sign in / switch account").click()
+            expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
+            expect(entry.get_by_role("checkbox",name="Remember this browser (up to 7 days)")).not_to_be_checked()
+            entry.get_by_role("button",name="Sign in").click()
             expect(page.get_by_role("heading",name="Account workspace locked")).to_be_visible(timeout=15000)
             expect(page.get_by_text("Account verification unavailable. No account workspace opened.")).to_be_visible(timeout=15000)
             assert page.evaluate("async()=>Object.keys(await chrome.storage.session.get(null)).length")==0

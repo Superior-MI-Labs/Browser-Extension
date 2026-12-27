@@ -2,19 +2,23 @@
 
 Focus approved 2026-12-26: finish a professional, standalone browser-extension desktop engine before adding product applications. The toolbar popup and expanded local tab are two views of one worker-owned framework. The website is independent. The clean rebuild branch is the sole development target; legacy main and its published package remain frozen.
 
+## Approved revision — 2026-12-27
+
+The user accepted the [Security Core decision record](SECURITY-CORE.md), themed login/guest entry, persistent session restoration and explicit lock/logout. Thorough completion and real qualification take priority over date or version targets. Extend the existing managers rather than duplicate them; do not ship additional product apps or revive legacy integration.
+
 ## Release scope and order
 
 | Milestone | Acceptance checkpoint |
 | --- | --- |
-| 1. Consolidate and audit foundation | One authoritative worker, stable app contracts and lifecycle, documented boundaries, deterministic durable state and a minimal package. Preserve qualified behavior and eliminate duplicated state. |
+| 1. Consolidate and audit foundation | One authoritative worker, stable app contracts and lifecycle, Security Core trust boundaries and policy contracts, deterministic durable state and a minimal package. Preserve qualified behavior and eliminate duplicated state. |
 | 2. Desktop and window experience | Popup/full-tab continuity, virtual desktops, independent task/focus order, snap/restore, predictable keyboard and pointer behavior, adaptive geometry and layout persistence. |
-| 3. Account and login | Honest local/offline entry and accounts, deliberate sign-in/out and switching, session recovery, account-scoped data isolation; only enable real Superior MI authentication after exact provider/client/resource and canonical subject qualification. Local pause is a privacy control, not authentication. |
+| 3. Account and login | Themed login and explicit local guest entry, coherent signed-in/locked/signed-out states, deliberate sign-in/out and switching, bounded opt-in remembered browser, fresh verified worker/browser-restart recovery, account-scoped data isolation; only enable real Superior MI authentication after exact provider/client/resource and canonical subject qualification. Local pause is a privacy control, not authentication. |
 | 4. Settings and personalization | Unified settings, accessible theme tokens, visual presets, custom colors, background and display preferences, sensible defaults and reset. |
 | 5. Application and service lifecycle | Packaged install/disable/uninstall, dependency validation, scoped context and data, disposal and service recovery. No arbitrary executable downloads. |
 | 6. Persistence and recovery | Versioned validation and migration, explicit local backup/export and restore, safe reset, bounded storage, corruption and interrupted-write recovery. Scope exports to permitted data; never export tokens or credentials. |
-| 7. Developer framework | Stable documented desktop APIs, shared components, app and service templates, declarative manifests, contract tests and predictable upgrade rules. |
+| 7. Developer framework | Stable documented desktop APIs, shared components, app and service templates, declarative manifests, Security Core capability/permission and lifecycle contracts, contract tests and predictable upgrade rules. |
 | 8. System utilities and diagnostics | Coherent settings, application catalog, workspace and notice utilities, permission inspection, transparent session and runtime health, actionable errors. |
-| 9. Qualification | Exact artifact regression, accessibility, compact/full desktop usability, security, performance, multiple views and profiles, browser restart, upgrade and recovery. Live account tests remain mandatory for real login. |
+| 9. Qualification | Exact artifact regression, accessibility, compact/full desktop usability, security, performance, multiple views and profiles, browser restart, upgrade and recovery. Live account tests remain mandatory for real login, including account choice, explicit lock/logout, provider denial/revocation, idle recovery and opt-in vs non-opt-in restart. Complete the Security Core threat matrix and release review. |
 | 10. Desktop Engine V1.0 | Versioned reproducible archive, integrity receipt, installation and rollback instructions, release notes and explicit release acceptance. Manual installation is supported; a store listing is not a V1 prerequisite. |
 
 ## Checkpoint
@@ -34,6 +38,25 @@ Focus approved 2026-12-26: finish a professional, standalone browser-extension d
 - 0.15.0 **account staging candidate**: exact separate desktop OAuth client and callback registered, confidential verifier application created without credentials, shared PKCE/session lifecycle, account controls in the assembled desktop and worker-owned session/router integration. The deliberately closed activation gate prevents provider contact while the separate resource/gateway is pending. The normal 0.14.0 package remains byte-identical. [Binding and remaining qualification](PERSONAL-DESKTOP-BINDING.md). Live account milestone and final release remain open (7/10 qualified).
 
 - 0.15.1 controlled account test preparation: gateway service-owner review branch passed exact CI, separate free staging host reserved/suspended, WorkOS resource and dedicated verifier credential configured, independently qualified two subjects privately mapped. Explicit controlled-test artifact and exact installed-desktop qualification checklist assembled while ordinary local and default closed builds remain isolated. [Live test](PERSONAL-DESKTOP-LIVE-TEST.md). No live account or distribution pass yet; 7/10 local milestones qualified.
+
+- **0.15.1 operator result (2026-12-27): failed/inconclusive installed-runtime qualification.** User observed account verified and workspace locked simultaneously in Chrome and Vivaldi, apparently transient account UI and uncertain selected subject. No observed distinct-account switch or isolation pass; earlier isolated fixture pass remains historical evidence only. The prior bounded staging window expired; dedicated gateway suspended and activation disabled with no deployment. No production or provider client change.
+- **0.16.1 controlled correction candidate / 0.14.1 local package:** worker status requires actual attached scope; locked view reconciles confirmed attachment; explicit signed-out and locked markers separate credential cleanup from access; verified browser-session recovery; opt-in seven-day noncredential preference and same-principal silent OAuth restoration candidate; same-account SSO is reported explicitly. Security Core workspace policy and failure/negative tests added. Full persistent login, provider account selection, actual browser restart, remote denial/revocation and release are not qualified by synthetic results. Milestone 3 remains open, and modified components must pass fresh integrated checks. Local evidence: 130 Node and 3 Python packaging checks passed; both candidates built deterministically. The local Chromium executable is unavailable, so packaged-browser qualification must run in exact-commit CI. See [Security Core](SECURITY-CORE.md).
+
+## Post-V1 direction (separate development phases)
+
+1. Extend Security Core policy/threat model for privileged integrations.
+2. Connection Center, verified installation/device enrollment and connection grants.
+3. AI capability authorization firewall, activity auditing and explicit consent.
+4. Migrate Shield as a self-contained browser protection application.
+5. Advanced account security, passkeys/MFA and revocation UI.
+6. Migrate individually authorized browser capabilities.
+7. Optional DCI/native integration and device posture.
+8. Extensible permission-aware application catalog and distribution.
+9. Separate experimental advanced threat research; no unqualified coverage claims.
+
+Each phase requires a scoped review, security regression and actual enforcement
+at the appropriate boundary. The historical integration priorities remain
+reference input, not a dependency on legacy code.
 
 ## Boundary and execution policy
 

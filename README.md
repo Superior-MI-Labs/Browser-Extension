@@ -21,3 +21,7 @@ The new storage-only background owner imports earlier development snapshots once
 ## Build and qualify
 
 Node 22+, Python 3. Run `npm test` and `npm run build`. The deterministic archive in dist is rooted at manifest.json, with a SHA-256 receipt. For isolated packaged Chromium: install Playwright 1.65.2 and its Chromium, then run `python3 tests/browser.py`. CI publishes a branch-only artifact after testing; it cannot deploy Pages. See [master roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [developer guide](docs/DEVELOPMENT.md), [Connections plan](docs/CONNECTIONS.md), [account qualification](docs/ACCOUNT-QUALIFICATION.md) and [security](SECURITY.md).
+
+## 2026-12-27 development direction
+
+[Security Core](docs/SECURITY-CORE.md) defines the security and login contracts for V1. The independent storage-only build remains local (0.14.1 development); the separate controlled 0.16.1 staging account correction is not a release and requires real provider/browser acceptance. Do not enable the old extension or shared website UI.

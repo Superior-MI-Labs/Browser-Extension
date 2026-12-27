@@ -1,0 +1,116 @@
+# Superior MI Desktop Engine — Security Core decision record
+
+Approved 2026-12-27. Governing scope: independent extension desktop V1.0.
+Security is intrinsic to the framework; Shield, DCI, AI integrations, remote
+enrollment, payment and wallet apps are deferred. Frozen legacy main and the
+independent website are not build/runtime dependencies. Existing platform identity
+may be used only through a reviewed, narrow protocol; do not share UI/runtime.
+This document supersedes historical plans where they conflict with the clean rebuild.
+
+## Responsibilities and trust boundaries
+
+| Contract | Authority and implementation |
+| --- | --- |
+| Identity | Provider + independent gateway validate issuer, client, resource, active consent, exact scope and canonical subject. Extension never trusts an email/alias or old boolean. |
+| Session | Worker owns verified credential and generation. Opening or closing a view is not logout. A credential alone is not a signed-in desktop. |
+| Workspace | Router owns immutable subject-derived partition selection, selection epoch and current scope. Stale operations cannot be redirected to a different partition. |
+| Permission | Registry, app context and permissions module restrict declared local capabilities and actual browser grants. Installation is not a grant. |
+| Authorization | Fixed worker operations and typed application/service handlers validate each request. Unknown operations and caller-supplied authority are denied. |
+| Storage | Trusted-context storage, namespace validation, explicit versioned data and backup allowlists; no credentials in app data, backup, export or telemetry. |
+| Consent | Explicit local user choice, scoped and bounded remembered-login preference, explicit backup/restore and app lifecycle decisions. No remote grants in V1. |
+| Security events | Existing bounded local notices/health are the UI substrate. Never record tokens, canonical subjects, browsing history or raw provider errors. Future privileged operation audit needs its own bounded event contract before activation. |
+| Revocation / containment | Worker fences selected workspace and disposes contexts/services before cleanup. Provider/remote services independently authorize/revoke; local sign-out is not global provider logout. |
+| Distribution | Deterministic verified archive, strict packaged source/CSP/permission policy, CI and exact artifact acceptance. No remotely executable application downloads. |
+
+These are logical contracts, not duplicated managers. Extend the existing
+engine permissions, workspace-router, authority, app registry,
+service lifecycle and account controller. The worker gate rejects caller authority
+fields; account backup/recovery and local entry/exit operations are denied at the
+account boundary. The fixed dispatch still performs operation-specific validation.
+The current app contexts are a programming boundary for trusted packaged apps,
+not strong isolation against malicious same-extension code. Untrusted third-party
+code needs a separately designed execution boundary. No API for arbitrary code,
+URLs, cross-origin fetch, browser automation or shell commands is added.
+
+## Account/login policy
+
+| Selection/state | Authority / entry behavior |
+| --- | --- |
+| Guest/local | Explicit local workspace; no account credential or delegated authority. |
+| Authenticating/restoring | Busy, account data hidden; cancel fences old operation; no credential exposed. |
+| Verified and attached | Account workspace ready, account actions enabled; both views project the worker. |
+| Retained credential, detached | Locked until fresh matching provider check and attachment; never report signed-in. |
+| Explicit lock | Durable locked marker; no automatic unlocking even on worker/browser restart. Unlock requires explicit fresh verification or a matching remembered provider restoration. |
+| Signed out | Durable signed-out marker committed before cleanup. No automatic restoration from a stale preference or surviving credential. Guest access is explicit. |
+| Expired/unavailable | Account data remains separate; fresh sign-in or authorized restore only. No automatic guest fallback. |
+
+Sign-in/switch, lock, cancel, sign-out, restore operate on the one worker
+controller. An explicit switch fences the prior scope before opening provider
+UI; a same-account SSO response is reported as such, not switching success.
+The provider picker is not guaranteed to appear. A matching email is not proof
+of subject, and a local browser UUID is not a registered device. The UI must
+not display a success label while the workspace is detached. Recovery is
+limited to an independently verified canonical subject.
+
+### Remember this browser
+
+The controlled candidate uses opt-in, seven-day, profile-local restoration
+preference (a derived partition name and expiry, not a token or login flag).
+Short-lived credentials stay in trusted browser-session storage. On worker
+restart within the browser session, a desktop boot can freshly recheck the
+surviving credential. After full browser restart or expiry, an opted-in desktop
+can attempt a bounded noninteractive OAuth/PKCE flow; one failed automatic
+attempt per browser session, then explicit user action. No timer/poll/keepalive,
+no hidden interactive window, no long-lived credential in durable browser
+storage. Reattach only when the newly verified canonical subject matches the
+remembered partition. A successful silent restoration does not extend the
+original seven-day consent. Explicit lock suppresses automatic recovery;
+sign-out or guest entry forgets it. Write failures are visibly reported and
+the signed-out/guest marker prevents implicit restoration where committed.
+
+This is a **staging candidate, not qualified persistent authentication**:
+provider SSO may require interaction, return the prior account, or refuse a
+noninteractive flow. WorkOS Connect's refresh tokens are independent of AuthKit
+session lifetime and currently lack automatic inactivity/maximum expiry
+([provider reference](https://workos.com/docs/reference/workos-connect/token/refresh-token-grant)).
+Do not persist one as a workaround. If the exact browser/provider path cannot
+meet predictable V1 restoration, design and qualify a dedicated bounded,
+revocable server-managed session before release; this may require a separate
+identity-service contract but must not introduce cross-repo build or website
+dependencies. OAuth security baseline: [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html);
+browser API: [identity](https://developer.chrome.com/docs/extensions/reference/api/identity).
+
+## Threat model and acceptance matrix
+
+| Threat / failure | V1 control and evidence required |
+| --- | --- |
+| Account confusion / stale views | Exact verified subject; stale epochs fail; A/B/A/B same-profile tests and independent profiles. |
+| Worker termination / popup close | Fresh worker recheck, user-selected state restoration; real Chromium termination and browser restart. |
+| Unwanted SSO or preference tampering | Same-account detection, fresh receipt matches remembered principal, bounded lifetime, no auto-open after explicit lock/logout. |
+| OAuth callback substitution | Fixed client, issuer, callback, resource/scope, PKCE/state/issuer, bounded nonredirecting exchange; exact real binding qualification. |
+| Token exposure | Trusted-context short-lived credential storage, no rendering/backup/logs; malformed/fault tests. Browser profile owner/OS compromise is outside the confidentiality guarantee. |
+| Stolen/revoked credential | Fresh provider introspection at admission/recheck, expiry/permission invalidation; validate provider denial/revocation in the exact isolated scope. No promise of instant remote revocation of every already-rendered local view. |
+| Malicious page / content script | No content scripts or external channel in V1; restrict sender URL and runtime identity. Treat future page data as untrusted. |
+| App permission escalation | Registered packaged capabilities, revocable context, actual grant checks, fixed dispatch, deny unreviewed authority; negative tests. |
+| Malformed storage/backup / write failure | Strict schemas, revision/scope fences, preserve recoverable records, no false logout or save acknowledgment. |
+| Supply chain / malicious update | Minimal permissions/CSP, deterministic archives and integrity receipts, dependency review, exact artifact test and rollback; production signing/provenance and release channel qualified before promotion. |
+| Cost / bandwidth | No persistent polling, no telemetry or remote code, on-demand bounded verification, staging only while needed. |
+
+## Future privileged application contract (not implemented grants)
+
+Before enabling any external integration, define a registered capability with
+operation schema, resource scope, allowed destination, sensitivity/risk,
+required authentication freshness, explicit grant/approval lifetime, retention
+and cancellation/revocation semantics. Bind an independently verified subject,
+registered installation/device and originating connection to each request.
+Default deny, verify at point of use, do not treat UI state or app packaging as
+authorization. Never let a page's instructions grant authority. A future
+operation approval must be bound to the actual action, scope and recipient, not
+merely an agent name. Gateway/native/device must independently enforce it, with
+audit and replay/cancellation rules. Emergency containment will suspend our
+own integrations, not claim to contain malware across an OS. Browser
+protection, AI firewall, payment transaction authorization, native security
+posture and advanced research remain separate qualified phases.
+
+No browsing history, passwords, passkeys, messages, payment credentials or
+arbitrary webpage contents are collected for generic security diagnostics.
