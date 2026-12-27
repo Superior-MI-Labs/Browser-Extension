@@ -7,6 +7,7 @@ Start with [architecture](ARCHITECTURE.md), [master roadmap](ROADMAP.md) and [se
 - `extension/apps/<id>.js`: the application descriptor and presentation. Use the provided context, not direct storage mutation or browser privileges.
 - `extension/catalog.js`: explicitly register each packaged descriptor. An installed app is activation of reviewed packaged code, never downloaded executable code.
 - `extension/engine/registry.js`: validate the descriptor, dependencies and capability contract. New privileged capabilities require a reviewed boundary; do not add generic dispatch.
+- `extension/engine/workspace-router.js`: worker-only selection, durable mode/epoch marker, private verified-scope partition selection, disposal and stale-work fence. No caller-selected principal, partition, or authentication adapter. The storage-only background leaves account attachment unconfigured; never expose the internal transition methods directly to app or renderer messages.
 - `extension/engine/authority.js`: fixed worker operations, validation, serialization and durable commit; `store.js` is the view proxy. The shell manages window and application lifecycle, not domain policy.
 - `extension/engine/desktops.js`: virtual desktop descriptors and parked normalized layouts. Keep layout-scoped operations on the active desktop; do not duplicate the active workspace.
 - `extension/engine/geometry.js`, `windows.js`, `window-view.js`: normalized geometry, snap/restore and view gestures; commands carry desktop scope and pointer commits carry prior placement.

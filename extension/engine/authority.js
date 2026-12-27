@@ -35,15 +35,17 @@ function importLegacy(value,registry){
 }
 /** The only writer. Each request reads the durable snapshot, validates, commits,
  * then reconciles event-driven services. Serialized even across concurrent views. */
-export function createAuthority({registry,repository,readGrants,services=createServiceManager(),connections,clock=Date.now}){
+export function createAuthority({registry,repository,readGrants,services=createServiceManager(),connections,clock=Date.now,access=()=>true,mode='local'}){
   let tail=Promise.resolve();
+  const revoked=()=>{services.suspend();return {...error('Workspace changed. Reload the desktop.'),code:'workspace-changed'};};
   const queue=fn=>{const job=tail.then(fn);tail=job.catch(()=>{});return job;};
   function run(message){
     return queue(async()=>{
+      if(!access())return revoked();
       if(!plain(message)||typeof message.type!=='string')return error('Invalid framework request.');
       let state,grants,inventory,raw;
       try{
-        raw=await repository.load();const status=storedStateStatus(raw);
+        raw=await repository.load();if(!access())return revoked();const status=storedStateStatus(raw);
         if(isRecoveryOperation(message.type)){
           if(status!=='ready')services.suspend();
           return await runRecovery({raw,message,registry,repository,makeState:(configuration,commit)=>{
@@ -56,7 +58,7 @@ export function createAuthority({registry,repository,readGrants,services=createS
         }
         if(raw===undefined){
           if(message.type!=='boot'){services.suspend();return error('Open the desktop to initialize its storage.');}
-          state=importLegacy(message.legacy,registry);await repository.save(state);
+          state=mode==='account'?decodeState(null,registry):importLegacy(message.legacy,registry);await repository.save(state);
         }else{
           if(status!=='ready'){
             services.suspend();return {...error('Invalid or unsupported storage record; no changes made.'),code:status==='unsupported'?'storage-unsupported':'storage-damaged'};
@@ -64,10 +66,12 @@ export function createAuthority({registry,repository,readGrants,services=createS
           state=decodeState(raw,registry);
         }
         try{grants=permissionReport(await readGrants());}catch{grants=permissionReport(null);}
+        if(!access())return revoked();
         services.reconcile(state,grants);
         inventory=connections?await connections.inspect():null;
+        if(!access())return revoked();
       }catch{services.suspend();return error('Framework storage or service unavailable. Try again.');}
-      const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
+      const respond=(result={ok:true})=>access()?({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}}):revoked();
       if(message.type==='boot'||message.type==='read')return respond();
       if((message.recoveryEpoch??null)!==state.recoveryEpoch)return respond({...error('Desktop storage was recovered. Reload the desktop.'),code:'storage-epoch-changed'});
       if(!desktopAvailable(state.session)&&!isSessionOperation(message.type))return respond(error(state.session.entryRequired?'Enter the local workspace first.':'Resume the local workspace first.'));
@@ -157,20 +161,23 @@ export function createAuthority({registry,repository,readGrants,services=createS
           next={...state,session:result.session};break;
         }
         case 'service.probe':
+          if(!access())return revoked();
           reply=services.probe(state,grants,message.app);if(!reply.ok)return respond(reply);
           next={...state};event='probe';detail=registry.get(message.app).title;break;
         default:return respond(error('Unknown framework operation.'));
       }
       if(event)next=addNotice(next,event,detail,clock());
       next={...next,revision:state.revision+1};
+      if(!access())return revoked();
       try{await repository.save(next);}
       catch{return respond({...error('Could not save the change. Try again.'),code:'storage-write-failed'});}
+      if(!access())return revoked();
       state=next;
       try{services.reconcile(state,grants);}catch{return respond({...error('Saved; local service reconciliation failed. Reopen the desktop.'),saved:true});}
       return respond({...reply,saved:true});
     });
   }
-  return {run};
+  return {run,suspend:()=>services.suspend()};
 }
 export function trustedSender(sender,id,url){
   return sender?.id===id&&[url('popup.html'),url('desktop.html')].includes(sender.url)&&

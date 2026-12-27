@@ -8,12 +8,14 @@ export async function mountRecovery(mount,api,reload=()=>location.reload()){
   const status=el('p',{role:'status',class:'recovery-status',text:'Checking storage…'});
   const controls=el('div',{hidden:true,'class':'recovery-controls'});
   const review=el('section',{class:'backup-summary',hidden:true,'aria-label':'Recovery review'});
-  let prepared=null,text=null,busy=false,selection=0;
+  let prepared=null,text=null,busy=false,selection=0,workspaceEpoch;
   const mode=el('select',{class:'field','aria-label':'Recovery source'},
     el('option',{value:'defaults',text:'Fresh desktop (defaults)'}),el('option',{value:'backup',text:'Restore compatible backup'}));
   const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Recovery backup file',hidden:true});
   const request=async message=>{
-    try{return await api.runtime.sendMessage({channel:'smi.framework.v2',...message});}
+    try{const result=await api.runtime.sendMessage({channel:'smi.framework.v2',...message,workspaceEpoch});
+      if(message.type==='recovery.inspect'&&result?.workspace)workspaceEpoch=result.workspace.epoch;
+      return result;}
     catch{return {ok:false,message:'Storage service unavailable. Retry when it is available.'};}
   };
   function clear(){prepared=null;review.hidden=true;review.replaceChildren();confirm.disabled=true;}

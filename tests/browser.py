@@ -30,7 +30,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(welcome.get_by_text("Sign-in is not available in this development build.")).to_be_visible()
         expect(welcome.get_by_role("textbox")).to_have_count(0)
         expect(p.locator(".win")).to_have_count(0)
-        assert not p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'session.resume'}).then(r=>r.ok)")
+        assert not p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'session.resume'}).then(r=>r.ok)")
         out=ROOT/"visual-evidence";out.mkdir(exist_ok=True)
         p.screenshot(path=str(out/"welcome.png"),animations="disabled")
         with ctx.expect_page() as entry_opened:
@@ -243,7 +243,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert full.evaluate("()=>document.activeElement.matches(':focus-visible')")
         full.screenshot(path=str(out/"compact-accessibility.png"),animations="disabled")
         full.emulate_media(forced_colors="none",reduced_motion="no-preference")
-        assert full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{text:100}}).then(r=>r.ok)")
+        assert full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'theme',patch:{text:100}}).then(r=>r.ok)")
         narrow.get_by_role("button",name="Restore size of Appearance").click()
         expect(narrow).to_have_attribute("data-maximized","false")
         full.locator(".task[data-task='apps']").click()
@@ -259,7 +259,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             expect(page.get_by_role("region",name="Window Lab")).to_have_count(0)
             expect(page.locator(".task[data-task='lab']")).to_have_count(0)
             expect(page.get_by_role("navigation",name="Desktop shortcuts").get_by_role("button",name="Open Window Lab")).to_have_count(0)
-        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
+        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         appcenter.get_by_role("button",name="Disabled",exact=True).click()
         expect(appcenter.get_by_role("button",name="Enable Window Lab")).to_be_visible()
         appcenter.get_by_role("button",name="Enable Window Lab").click()
@@ -363,7 +363,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         backup_doc=json.loads(backup_path.read_text())
         assert set(backup_doc["configuration"])=={"installed","disabled","workspace","desktops","profiles","theme","settings"}
         assert backup_doc["configuration"]["theme"]["wall"]=="contours"
-        assert p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'azure'}}).then(r=>r.ok)")
+        assert p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'theme',patch:{preset:'azure'}}).then(r=>r.ok)")
         expect(full.locator("#desktop-app")).to_have_attribute("data-wall","grid")
         expect(sys.get_by_role("button",name="Review desktop backup")).to_be_disabled()
         sys.get_by_label("Desktop backup file").set_input_files(str(backup_path))
@@ -411,7 +411,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         conn.get_by_role("button",name="Refresh connection status").click()
         expect(conn.get_by_role("status")).to_have_text("Status refreshed.")
         full.screenshot(path=str(out/"connections.png"),animations="disabled")
-        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'connection.enroll',account:'claimed'}).then(r=>r.ok)")
+        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'connection.enroll',account:'claimed'}).then(r=>r.ok)")
         # Both surfaces switch virtual desktops without importing each other's
         # windows. Return to the original before existing restart assertions.
         full.get_by_role("button",name="Command palette").click()
@@ -431,19 +431,19 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         # A stale gesture from the second desktop cannot affect the first.
         assert not full.evaluate("""async()=>{
           const d=(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2'];
-          return (await chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'window',
+          return (await chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'window',
             desktopId:d.desktops.inactive[0].id,action:{type:'reset'},bounds:{w:780,h:502}})).ok
         }""")
         # A burst of two durable writes must both survive rather than clobber each other.
         results=full.evaluate("""async()=>Promise.all([
-          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'frost'}}),
-          chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'profile.save',name:'Concurrent',desktopId:'main'})
+          chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'theme',patch:{preset:'frost'}}),
+          chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'profile.save',name:'Concurrent',desktopId:'main'})
         ])""")
         assert all(r["ok"] for r in results)
         assert abs(results[0]["state"]["revision"]-results[1]["state"]["revision"])==1
         durable=full.evaluate("async()=>(await chrome.storage.local.get('smi.framework.v2'))['smi.framework.v2']")
         assert durable["theme"]["preset"]=="frost" and any(x["name"]=="Concurrent" for x in durable["profiles"])
-        denied=full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'execute',code:'test'})")
+        denied=full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'execute',code:'test'})")
         assert not denied["ok"]
         assert not errors,errors
         assert not network,network
@@ -463,12 +463,12 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert any(x["name"]=="Qualification theme" and x["theme"]["wall"]=="contours" for x in data["settings"]["savedThemes"])
         assert data["settings"]["display"]=={"desktopIcons":"regular","taskbar":"labels","clock":"24h"}
         assert data["desktops"]["active"]["id"]=="main" and data["desktops"]["inactive"][0]["name"]=="Qualification desktop"
-        assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
+        assert reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'service.probe',app:'lab'}).then(r=>r.ok)")
         print("PASS browser restart preserves state and rehydrates the event-driven service")
         # Fault injection exclusively in the disposable test profile.
         # The worker target sets the test record so live renderer reloads do
         # not interrupt the injection itself.
-        backup=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'backup.export'}).then(r=>r.backup)")
+        backup=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'backup.export'}).then(r=>r.backup)")
         recovery_file=tmp/"recovery-configuration.json";recovery_file.write_text(backup)
         peer=restarted.new_page();peer.goto(origin+"/desktop.html")
         expect(peer.get_by_role("main",name="Desktop workspace")).to_be_visible()
@@ -499,12 +499,31 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert recovered["revision"]==1 and recovered["recoveryEpoch"] and recovered["appData"]=={}
         assert record["smi.connections.installation.v1"]["id"]==installation
         assert recovered["theme"]["preset"]=="frost"
-        stale=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'session.enter',mode:'local'})")
+        stale=reopened.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',type:'session.enter',mode:'local'})")
         assert not stale["ok"] and stale["code"]=="storage-epoch-changed"
         reopened.get_by_role("button",name="Continue locally").click()
         for page in (reopened,peer):expect(page.get_by_role("main",name="Desktop workspace")).to_be_visible()
         print("PASS unsupported records fail closed, confirmed recovery preserves damaged record, restores configuration, fences old views and retains installation identity")
+        # A future account-enabled build can leave an account selection marker.
+        # The current storage-only package must not read or show local data
+        # automatically when it encounters that marker after restart.
+        worker.evaluate("""()=>chrome.storage.local.set({'smi.framework.selection.v1':
+          {schema:1,mode:'account',epoch:'6507dbaa-cd14-4e66-878d-efbb8f4a12c8'}})""")
     finally:restarted.close()
+    locked_ctx=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server"],**config)
+    locked_ctx.set_default_timeout(12000)
+    locked_ctx.route("http://**/*",lambda r:r.abort());locked_ctx.route("https://**/*",lambda r:r.abort())
+    try:
+        locked_view=locked_ctx.new_page();locked_view.goto(origin+"/desktop.html")
+        expect(locked_view.get_by_role("region",name="Workspace locked")).to_be_visible()
+        expect(locked_view.get_by_role("main",name="Desktop workspace")).to_have_count(0)
+        denied=locked_view.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'read',workspaceEpoch:'local-v1'})")
+        assert not denied["ok"] and denied["code"]=="workspace-locked" and "state" not in denied
+        locked_view.get_by_role("button",name="Open local workspace").click()
+        expect(locked_view.get_by_role("main",name="Desktop workspace")).to_be_visible()
+        assert locked_view.evaluate("async()=>{const d=await chrome.storage.local.get('smi.framework.v2');return d['smi.framework.v2'].theme.preset}")=="frost"
+        print("PASS retained account selection locks installed desktop and explicit local entry preserves original state")
+    finally:locked_ctx.close()
     # Separate generated fixture; no test-only credential, alarm permission,
     # provider adapter or account module goes into the shipped archive.
     with ZipFile(ROOT/"dist/superior-mi-desktop-development.zip") as z:

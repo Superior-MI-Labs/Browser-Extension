@@ -69,3 +69,6 @@ test the previous candidate in a separate disposable profile first.
 
 No background updater, release signing, browser-store listing or automatic
 promotion to frozen main is configured.
+
+
+0.14.0 preserves the unpacked folder path and original local storage keys. Account login remains unavailable. If a previously retained account-selection marker is encountered, the separate locked screen will not expose any account or local data until you explicitly choose the local workspace. Do not downgrade a future account-enabled install to an older local-only build as a way to access account data; qualify the downgrade path first.

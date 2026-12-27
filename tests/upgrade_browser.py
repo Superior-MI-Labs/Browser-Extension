@@ -39,7 +39,7 @@ def extract(dist, target):
 
 
 def request(page, kind, **kwargs):
-    result = page.evaluate("""m=>chrome.runtime.sendMessage({channel:'smi.framework.v2',...m})""", {"type": kind, **kwargs})
+    result = page.evaluate("""m=>chrome.runtime.sendMessage({channel:'smi.framework.v2',workspaceEpoch:'local-v1',...m})""", {"type": kind, **kwargs})
     assert result["ok"], (kind, result.get("message"))
     return result
 
