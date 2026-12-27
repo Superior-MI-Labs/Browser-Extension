@@ -68,6 +68,17 @@ The user accepted the [Security Core decision record](SECURITY-CORE.md), themed 
   storage and live account tests. Milestones 3, 9 and 10 remain open; 7/10 standing local
   checkpoints are unchanged.
 
+- **0.17.0 first-party integrated staging candidate:** the actual desktop
+  worker now uses the reviewed HTTPS identity client, profile key store,
+  first-party session/controller and the existing workspace router. No
+  duplicate account engine, Connect credential, or provider UI token ships
+  in this artifact. An explicit lock, bounded remembered renewal, sign-out
+  pending/retry and account-specific settings isolation are integrated. 149
+  Node and 3 Python tests passed; local desktop archive unchanged. Exact
+  browser qualification and closed-service deployment verification must
+  precede the coordinated live test. No live release acceptance, no live
+  deployment in this checkpoint. Milestones 3, 9 and 10 remain open.
+
 ## Post-V1 direction (separate development phases)
 
 1. Extend Security Core policy/threat model for privileged integrations.

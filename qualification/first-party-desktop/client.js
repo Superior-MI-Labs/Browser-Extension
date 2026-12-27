@@ -1,4 +1,4 @@
-// Staging identity only. No runtime import, renderer message entrypoint,
+// Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
 export const PROTOCOL='smi.desktop-auth.v1';

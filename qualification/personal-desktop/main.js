@@ -8,7 +8,7 @@ const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
 const full=surface==='full';
 const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
-const messages={'gateway-pending':'Staging account service is not activated yet. Local access is available.',idle:'',working:'Waiting for account verification…',verified:'Signed in. Your account workspace is ready.', 'verification-required':'The workspace is locked. Verify the session again.', 'remember-failed':'Signed in, but the browser could not save the restoration preference.', 'same-account':'The provider returned your previous account. No switch was completed; sign in again to open a verified workspace.', 'restore-mismatch':'The provider returned a different account. Your remembered workspace was not opened.', 'restore-unavailable':'Automatic restoration was unavailable. Sign in again or retry restoring your remembered account.',unavailable:'Account verification unavailable. No account workspace opened.',busy:'An account check is already running.',cancelled:'Account check cancelled. Close the provider window if it is still open.', 'open-full':'Open the full desktop to manage your account.'};
+const messages={'gateway-pending':'Staging account service is not activated yet. Local access is available.',idle:'',working:'Waiting for account verification…',verified:'Signed in. Your account workspace is ready.', 'verification-required':'The workspace is locked. Verify the session again.', 'remember-failed':'Signed in, but the browser could not save the restoration preference.', 'same-account':'The provider returned your previous account. No switch was completed; sign in again to open a verified workspace.', 'restore-mismatch':'The provider returned a different account. Your remembered workspace was not opened.', 'restore-unavailable':'Session verification was unavailable. Retry verification or sign in again.',unavailable:'Account verification unavailable. No account workspace opened.',busy:'An account check is already running.',cancelled:'Account check cancelled. Close the provider window if it is still open.', 'open-full':'Open the full desktop to manage your account.','revocation-pending':'Signed out locally. Server revocation has not been confirmed. Retry before signing in again.','permission-required':'Account access permission is unavailable.'};
 function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}){
  if(!where)return;
  const status=el('p',{role:'status',class:'entry-status','aria-live':'polite'});
@@ -26,12 +26,12 @@ function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}
   }catch{status.textContent='Account service unavailable.';}
  },{className:'btn',text});
  const signIn=control('Sign in','signIn'),recheck=control('Verify existing session','recheck'),
- restore=control('Restore remembered account','restore'),cancel=control('Cancel account check','cancel'),signOut=control('Sign out','signOut'),lock=control('Lock desktop','lock'),local=control('Open local workspace','useLocal');
+ retry=control('Retry server sign-out','retryRevocation'),cancel=control('Cancel account check','cancel'),signOut=control('Sign out','signOut'),lock=control('Lock desktop','lock'),local=control('Open local workspace','useLocal');
  rememberRow.hidden=!full;
- for(const c of [recheck,restore,cancel,signOut,lock,local])c.hidden=true;
+ for(const c of [recheck,retry,cancel,signOut,lock,local])c.hidden=true;
  signIn.disabled=true;
  if(!full)actions.append(control('Manage account in full desktop','status'));
- else actions.append(signIn,recheck,restore,cancel,lock,signOut,local);
+ else actions.append(signIn,recheck,retry,cancel,lock,signOut,local);
  let sequence=0,navigating=false;
  async function refresh(){
   const n=++sequence;
@@ -42,17 +42,17 @@ function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}
    // A locked view must also reconcile the worker's actual ready state.
    if(locked&&!r.busy&&!navigating&&(r.status==='signed-in'||(['local','account','locked','signed-out'].includes(r.workspaceMode)&&r.workspaceMode!==lockedMode))){navigating=true;location.reload();return;}
    onStatus(r);
-   signIn.disabled=r.busy;signIn.hidden=r.busy;
+   signIn.disabled=r.busy||r.canSignIn===false;signIn.hidden=r.busy;
    const label=r.status==='signed-in'?'Switch account':'Sign in';
    signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
    rememberRow.hidden=!full||r.busy;remember.disabled=r.busy;
    recheck.hidden=r.canRecheck!==true||!locked||r.busy;
-   restore.hidden=!locked||!r.remembered||r.busy||r.status==='signed-in';
+   retry.hidden=!r.canRetryRevocation||r.busy;
    cancel.hidden=!r.busy||r.cancellable!==true;signOut.hidden=r.busy||r.canSignOut!==true;lock.hidden=r.busy||r.status!=='signed-in';
    local.hidden=!locked&&r.status!=='signed-in';
    status.textContent=r.busy?messages.working:messages[r.notice]??'';
    if(!r.busy&&r.notice==='idle'&&locked)status.textContent=r.workspaceMode==='signed-out'?'Sign in or continue locally.':'Verify your account or continue locally.';
-  }catch{if(n===sequence){status.textContent='Account service unavailable.';signIn.disabled=true;recheck.hidden=true;restore.hidden=true;signOut.hidden=true;lock.hidden=true;cancel.hidden=true;local.hidden=!locked;}}
+  }catch{if(n===sequence){status.textContent='Account service unavailable.';signIn.disabled=true;recheck.hidden=true;retry.hidden=true;signOut.hidden=true;lock.hidden=true;cancel.hidden=true;local.hidden=!locked;}}
  }
  where.append(group);
  const changed=message=>{if(message?.channel==='smi.personal-account.changed')void refresh();};
@@ -67,6 +67,8 @@ try{
  const dispose=mountDesktop(mount,registry,store,surface);
  const accountChanged=message=>{if(message?.channel==='smi.personal-account.changed')void store.refresh();};
  chrome.runtime.onMessage.addListener(accountChanged);
+ const accountStorageChanged=(changes,area)=>{if(area==='session'&&Object.hasOwn(changes,'smi.desktop-auth.browser-session.v1')&&store.workspaceMode()==='account')void store.refresh()};
+ chrome.storage.onChanged.addListener(accountStorageChanged);
  // The shell and app catalog are unchanged. Attach account controls to the
  // existing entry, desktop and pause surfaces only for this staging package.
  const row=mount.querySelector('.entry-choice');
@@ -76,13 +78,13 @@ try{
   const account=button('Account controls',()=>{panel.hidden=!panel.hidden;},{className:'chrome-action',text:'Account'});
   const panel=el('section',{class:'launcher','aria-label':'Account Center',hidden:true,style:'position:absolute;top:30px;bottom:auto;right:4px;left:auto;z-index:9999;max-width:95%;padding:8px;'});
   accountControls(panel,{onStatus:r=>{
-   const title=r.status==='signed-in'?'Account · signed in':r.busy?'Account · checking':'Account · guest';
+   const title=r.status==='signed-in'?'Account · signed in':r.busy?'Account · checking':r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
    account.querySelector('span').textContent=title;account.setAttribute('aria-label',title);
    if(['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
   }});header.append(account);header.append(panel);
  }
  accountControls(mount.querySelector('.privacy-curtain'));
- window.addEventListener('pagehide',e=>{chrome.runtime.onMessage.removeListener(accountChanged);if(!e.persisted)dispose();},{once:true});
+ window.addEventListener('pagehide',e=>{chrome.runtime.onMessage.removeListener(accountChanged);chrome.storage.onChanged.removeListener(accountStorageChanged);if(!e.persisted)dispose();},{once:true});
 }catch(error){
  if(['workspace-locked','workspace-unavailable','workspace-changed'].includes(error?.code)){
   mountWorkspaceGate(mount,chrome,error);

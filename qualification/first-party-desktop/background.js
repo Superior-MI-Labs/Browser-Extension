@@ -1,0 +1,45 @@
+import {registry} from './catalog.js';
+import {createAuthority,STATE_KEY,trustedSender} from './engine/authority.js';
+import {createConnectionInventory,INSTALLATION_KEY} from './engine/connections.js';
+import {validWorkspaceRequest} from './engine/permissions.js';
+import {RECOVERY_KEY} from './engine/recovery.js';
+import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './engine/workspace-router.js';
+import {createFirstPartyClient,ORIGIN} from './account/client.js';
+import {profileKeys} from './account/profile-key.js';
+import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
+import {createFirstPartyController,ACCOUNT_CHANNEL} from './account/controller.js';
+const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+const sessionRestricted=chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+const read=async key=>{await restricted;return (await chrome.storage.local.get(key))[key]};
+const write=async(key,value)=>{await restricted;await chrome.storage.local.set({[key]:value})};
+const durable={load:()=>read(DURABLE_KEY),save:v=>write(DURABLE_KEY,v)};
+const volatile={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(VOLATILE_KEY))[VOLATILE_KEY]},
+ save:async v=>{await sessionRestricted;await chrome.storage.session.set({[VOLATILE_KEY]:v})}};
+const alarm='smi-first-party-account-expiry';
+const hasPermission=()=>chrome.permissions.contains({permissions:['identity','storage','alarms'],origins:[ORIGIN+'/*']});
+const client=createFirstPartyClient({api:chrome,keys:profileKeys});
+const session=createFirstPartySession({client,durable,volatile,hasPermission,
+ onExpiry:async expires=>{if(expires===null)await chrome.alarms.clear(alarm);else await chrome.alarms.create(alarm,{when:expires})}});
+const connections=createConnectionInventory({repository:{load:()=>read(INSTALLATION_KEY),save:v=>write(INSTALLATION_KEY,v)}});
+const router=createWorkspaceRouter({
+ selectionRepository:{load:()=>read(WORKSPACE_SELECTION_KEY),save:v=>write(WORKSPACE_SELECTION_KEY,v)},
+ localRepository:{load:()=>read(STATE_KEY),save:v=>write(STATE_KEY,v),loadArchive:()=>read(RECOVERY_KEY),
+  async saveArchive(v){if(await read(RECOVERY_KEY)!==undefined)throw Error('Archive slot is occupied.');await write(RECOVERY_KEY,v);}},
+ accountSession:session,
+ accountRepository:key=>{
+  if(!key.startsWith(ACCOUNT_STATE_PREFIX)||!/^[a-f0-9]{64}$/.test(key.slice(ACCOUNT_STATE_PREFIX.length)))throw Error('Invalid account partition');
+  return {load:()=>read(key),save:v=>write(key,v)};
+ },
+ makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,connections,readGrants:()=>chrome.permissions.getAll()})
+});
+const controller=createFirstPartyController({session,router,hasPermission,notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{})}});
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
+ const full=sender.url===chrome.runtime.getURL('desktop.html');
+ if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
+ if(message?.channel!=='smi.framework.v2'||message.type==='workspace.useLocal')return false;
+ if(!validWorkspaceRequest(message)){reply({ok:false,message:'Invalid workspace request.'});return false}
+ (async()=>{if(message.type==='boot')await controller.restoreForBoot();return router.run(message)})().then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;
+});
+chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm)void controller.expire().catch(()=>{})});
+chrome.permissions.onRemoved.addListener(()=>{session.lock();void controller.permissionLost().catch(()=>{})});

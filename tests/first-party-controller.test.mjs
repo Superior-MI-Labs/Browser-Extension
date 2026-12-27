@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {registry} from '../extension/catalog.js';
+import {createAuthority,STATE_KEY} from '../extension/engine/authority.js';
+import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from '../extension/engine/workspace-router.js';
+import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from '../qualification/first-party-desktop/session.js';
+import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first-party-desktop/controller.js';
+import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
+function fixture(){
+ const disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
+ let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null;
+ const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
+ const client={
+  signIn:async({remember})=>{calls.push('interactive');if(offline)throw fault('unavailable');const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return r},
+  renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:now+300000,idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
+  revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
+ };
+ const worker=()=>{
+  const session=createFirstPartySession({client,durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,hasPermission:async()=>permission,onExpiry:async v=>alarms.push(v)});
+  const router=createWorkspaceRouter({selectionRepository:repo(disk,WORKSPACE_SELECTION_KEY),localRepository:repo(disk,STATE_KEY),accountRepository:k=>repo(disk,k),accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
+  const notifications=[];
+  const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
+  return {session,router,controller,notifications,cmd:(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full}),boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
+ };
+ return {disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
+}
+const theme=(w,b,preset)=>w.router.run({type:'theme',workspaceEpoch:b.workspace.epoch,patch:{preset}});
+test('actual first-party controller and router: one remembered grant, A/B/A, lock and stale scope fencing',async()=>{
+ const f=fixture();assert.equal((await f.cmd('signOut')).ok,false);
+ assert.equal((await f.cmd('signIn',{remember:true},false)).notice,'open-full');
+ assert.equal((await f.cmd('signIn',{subject:'user_B'})).notice,'invalid');
+ assert.ok((await f.cmd('signIn',{remember:true})).ok);const a=await f.boot();
+ assert.equal((await f.cmd('status')).status,'signed-in');assert.equal((await f.cmd('status')).remembered,true);
+ assert.ok((await theme(f,a,'forest')).ok);
+ assert.ok((await f.cmd('lock')).ok);assert.equal(f.disk.get(WORKSPACE_SELECTION_KEY).mode,'locked');
+ const lock=f.worker();assert.equal((await lock.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);
+ assert.ok((await lock.cmd('recheck')).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
+ assert.equal((await lock.cmd('signIn')).notice,'same-account');assert.equal((await lock.boot()).code,'workspace-locked');
+ f.choose('user_B');assert.ok((await lock.cmd('signIn')).ok);const b=await lock.boot();assert.equal(b.state.theme.preset,'harbor');assert.ok((await theme(lock,b,'azure')).ok);
+ assert.equal((await f.router.run({type:'read',workspaceEpoch:a.workspace.epoch})).ok,false);
+ f.choose('user_A');assert.ok((await lock.cmd('signIn',{remember:true})).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
+ assert.equal([...f.disk.keys()].filter(k=>k.startsWith(ACCOUNT_STATE_PREFIX)).length,2);
+ const status=JSON.stringify(await lock.cmd('status'));assert.ok(!status.includes('user_A')&&!status.includes('handle')&&!status.includes('partition'));
+});
+test('worker restart and browser restart renew exactly once on boot, not status, and without OAuth',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
+ for(const fullRestart of [false,true]){
+  if(fullRestart)f.volatile.clear();const next=f.worker(),n=f.calls.length;
+  assert.equal((await next.cmd('status')).status,'verification-required');assert.equal(f.calls.length,n);
+  const [a,b]=await Promise.all([next.boot(),next.boot()]);assert.equal(a.state.theme.preset,'forest');assert.equal(b.state.theme.preset,'forest');assert.deepEqual(f.calls.slice(n),['renew']);
+ }
+ const next=f.worker();await next.boot();assert.ok((await next.cmd('signOut')).ok);f.volatile.clear();const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');assert.equal((await w.cmd('status')).status,'signed-out');assert.equal((await w.cmd('signOut')).ok,false);
+});
+test('nonremembered restart does not restore, expiry fences and deliberate retry after outage preserves settings',async()=>{
+ const f=fixture();await f.cmd('signIn');await theme(f,await f.boot(),'forest');f.volatile.clear();
+ const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);assert.equal((await w.cmd('status')).status,'signed-out');
+ await w.cmd('signIn',{remember:true});assert.equal((await w.boot()).state.theme.preset,'forest');
+ const alarm=f.alarms.at(-1);assert.equal(typeof alarm,'number');f.advance(300001);const n=f.calls.length;
+ await w.controller.expire();assert.equal((await w.router.run({type:'boot'})).code,'workspace-locked');assert.equal(f.calls.length,n);
+ f.offline(true);assert.equal((await w.cmd('recheck')).ok,false);assert.equal((await w.cmd('status')).canRecheck,true);
+ f.offline(false);assert.ok((await w.cmd('recheck')).ok);assert.equal((await w.boot()).state.theme.preset,'forest');
+});
+test('remote logout pending is local denial and a dedicated retry, never a restoration or misleading sign-out',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();f.pending(true);
+ assert.deepEqual(await f.cmd('signOut'),{ok:false,notice:'revocation-pending'});const s=await f.cmd('status');assert.equal(s.status,'signed-out');assert.equal(s.canRetryRevocation,true);assert.equal(s.canSignOut,false);
+ f.volatile.clear();const next=f.worker();assert.equal((await next.boot()).code,'workspace-locked');assert.equal((await next.cmd('status')).canRecheck,false);assert.equal((await next.cmd('signIn')).ok,false);
+ f.pending(false);assert.ok((await next.cmd('retryRevocation')).ok);assert.equal((await next.cmd('status')).canRetryRevocation,false);assert.ok((await next.cmd('signIn')).ok);
+});
+test('permission removal, changed record and failed durable cleanup never open new account authority',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});const a=await f.boot();f.permission(false);
+ assert.equal((await f.router.run({type:'read',workspaceEpoch:a.workspace.epoch})).ok,false);await f.controller.permissionLost();assert.equal((await f.boot()).code,'workspace-locked');
+ f.permission(true);await f.cmd('signIn',{remember:true});const old=await f.boot();
+ f.volatile.set(VOLATILE_KEY,{...f.volatile.get(VOLATILE_KEY),subject:'user_B'});
+ assert.equal((await f.router.run({type:'read',workspaceEpoch:old.workspace.epoch})).ok,false);
+ const n=f.reads.length;assert.equal((await f.worker().boot()).code,'workspace-locked');assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+ const g=fixture();await g.cmd('signIn',{remember:true});await g.boot();g.saveFault(DURABLE_KEY);
+ assert.equal((await g.cmd('signOut')).ok,false);assert.equal(g.disk.get(WORKSPACE_SELECTION_KEY).mode,'signed-out');assert.equal((await g.worker().boot()).code,'workspace-locked');
+});
+test('cancel during interactive login does not attach late response, and pending revoke is visible',async()=>{
+ const f=fixture();let finish;f.block(new Promise(r=>finish=r));
+ const login=f.cmd('signIn',{remember:true});while(!f.calls.includes('interactive'))await new Promise(r=>setTimeout(r,1));
+ assert.ok((await f.cmd('cancel')).ok);f.pending(true);finish();
+ assert.equal((await login).notice,'cancelled');assert.equal((await f.boot()).code,'workspace-locked');assert.equal((await f.cmd('status')).canRetryRevocation,true);assert.equal(await f.session.acquireScope(),null);
+});

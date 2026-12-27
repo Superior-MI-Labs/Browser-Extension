@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "track": "first-party-desktop-staging",
+  "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyvcDh9a0lzWzUHswNx3N3bEP883fQQA/TlCV/SfUEMCDWBgfY04aDr49cauXBTNonr/D0uWXf8Wiw809/sMnN6dZQpGoX/AAnB67Snt4kpE83If073nGiPegLknYV3mnMnkFqTxitm0+XyEF1ITEcgloGtIu1mY7w+U46vQta6M5VFcBjBuWi86zjF+gV15ddlaLcAs7ZWNYDmzCTNsg8r3Nf5oh79y3TDx9eTLliGrMUskB9DTGrAslmNPJVhWJTkH0eEn4juXLmo33q4AirtdKQH65H4SJkcLpVTqvf/OLaEI/NkmSMXV1m2TEs4/Qh67YQVNN5QA01vXuhjEdwIDAQAB",
+  "extensionId": "koibgedlmiccjjjoccjeabhppokdhkpo",
+  "redirectPath": "oauth/desktop-auth-v1",
+  "redirectUri": "https://koibgedlmiccjjjoccjeabhppokdhkpo.chromiumapp.org/oauth/desktop-auth-v1",
+  "origin": "https://superior-mi-desktop-account-staging.onrender.com",
+  "clientId": "client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z",
+  "providerCallback": "https://superior-mi-desktop-account-staging.onrender.com/desktop-auth/callback",
+  "protocol": "smi.desktop-auth.v1",
+  "gatewayCommit": "dd5f14d4277eb2b5cea462ac095cd88db876bab6",
+  "gatewayCI": 52139469719
+}

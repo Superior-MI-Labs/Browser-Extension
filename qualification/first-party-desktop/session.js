@@ -1,4 +1,4 @@
-// Qualification session port. One record is the source of restoration intent;
+// First-party session port. One record is the source of restoration intent;
 // a fresh in-memory lease is the ONLY source of workspace authority.
 // The durable port must be worker-only, atomic per write, and exclude backups.
 import {ORIGIN,exact,opaque,subjectOk,validateReceipt,fault} from './client.js';
@@ -16,7 +16,7 @@ function decode(v){
 const record=r=>({schema:1,kind:'active',handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
 const revocation=r=>({...r,kind:'revoke'});
 const matches=(a,b)=>a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
-export function createFirstPartySession({client,durable,volatile,now=Date.now}){
+export function createFirstPartySession({client,durable,volatile,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
  let lease=null,epoch=0,tail=Promise.resolve(),working=false;
  const queue=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
  const fence=()=>{lease=null;return ++epoch};
@@ -39,7 +39,7 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now}){
  const check=e=>{if(e!==epoch)throw fault('cancelled')};
  async function install(r,e){
   const checked=validateReceipt(r,now());
-  check(e);await save(checked);check(e);
+  check(e);if(!await hasPermission())throw fault('denied');check(e);await onExpiry(checked.expiresAt);check(e);await save(checked);check(e);
   lease=Object.freeze({receipt:checked,scope:Object.freeze({issuer:ORIGIN,subject:checked.subject})});
   return lease.scope;
  }
@@ -55,17 +55,21 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now}){
  }
  async function retire(){
   const p=await read();
-  if(p.kind==='disabled'){await volatile.save(disabled);return {providerRevoked:true}}
+  if(p.kind==='disabled'){await volatile.save(disabled);await onExpiry(null);return {providerRevoked:true}}
+  // A bounded broker grant cannot be renewed beyond its absolute lifetime.
+  // Preserve truthful upstream uncertainty, but an expired grant must not
+  // permanently prevent a new explicitly authenticated session.
+  if(p.absoluteExpiresAt<=now()){await volatile.save(disabled);await durable.save(disabled);await onExpiry(null);return {providerRevoked:false,expired:true}}
   // Write revocation-only tombstone before removing any volatile credential.
   // A worker crash in either gap therefore cannot restore authority.
-  await durable.save(revocation(p));await volatile.save(disabled);
+  await durable.save(revocation(p));await volatile.save(disabled);await onExpiry(null);
   return {providerRevoked:await cleanupPending(p)};
  }
  async function signIn({remember=false}={}){
   if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   const e=fence();working=true;
   try{
-   await queue(async()=>{check(e);const previous=await retire();check(e);if(!previous.providerRevoked)throw fault('unavailable')});
+   await queue(async()=>{check(e);const previous=await retire();check(e);if(!previous.providerRevoked&&!previous.expired)throw fault('unavailable')});
    // Interactive browser work deliberately outside the storage queue.
    const r=validateReceipt(await client.signIn({remember}),now());
    return await queue(async()=>{
@@ -106,16 +110,26 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now}){
   }finally{working=false}
  }
  function signOut(){fence();return queue(retire)}
+ async function inspect(){
+  const e=epoch;
+  try{
+   const permitted=await hasPermission(),r=await read(),d=decode(await durable.load());
+   if(e!==epoch)return {record:disabled,remembered:false};
+   if(lease&&(!permitted||!fresh(r)||!matches(r,lease.receipt)||lease.receipt.expiresAt<=now()))fence();
+   return {record:r,remembered:d.kind==='active'&&fresh(d)};
+  }catch(error){fence();throw error}
+ }
  async function status(){
   return queue(async()=>{
-   if(lease&&lease.receipt.expiresAt>now())return {status:'signed-in'};
-   lease=null;const r=await read();return {status:fresh(r)?'verification-required':'signed-out',revocationPending:r.kind==='revoke'};
+   const {record:r,remembered}=await inspect();
+   if(lease)return {status:'signed-in',remembered,expiresAt:lease.receipt.expiresAt};
+   return {status:fresh(r)?'verification-required':'signed-out',revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }
- async function acquireScope(){return lease&&lease.receipt.expiresAt>now()?lease.scope:null}
+ async function acquireScope(){return queue(async()=>{try{await inspect();return lease?.scope??null}catch{return null}})}
  const scopeIsCurrent=scope=>!!lease&&scope===lease.scope&&lease.receipt.expiresAt>now();
  return Object.freeze({signIn,remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
   // A privacy lock preserves the server session, but never an active lease.
-  lock:()=>{fence()},retryRevocation:()=>queue(async()=>{const d=decode(await durable.load());if(d.kind!=='revoke')return false;await volatile.save(disabled);return cleanupPending(d)})
+  lock:()=>{fence()},retryRevocation:()=>queue(async()=>{const d=decode(await durable.load());if(d.kind!=='revoke')return false;await volatile.save(disabled);if(d.absoluteExpiresAt<=now()){await durable.save(disabled);return false}return cleanupPending(d)})
  });
 }

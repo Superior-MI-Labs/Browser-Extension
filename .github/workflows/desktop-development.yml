@@ -21,8 +21,7 @@ jobs:
       - run: npm run build
       # Test-only build is never uploaded as the desktop artifact.
       - run: python3 scripts/build-staging-qualification.py
-      - run: python3 scripts/build-personal-desktop.py
-      - run: python3 scripts/build-personal-desktop.py --controlled-test
+      - run: python3 scripts/build-first-party-desktop.py
       - run: python3 -m pip install playwright==1.65.2
       - run: python3 -m playwright install --with-deps chromium
       - run: python3 tests/browser.py
@@ -45,10 +44,10 @@ jobs:
       # Deliberately separate from the local desktop release candidate.
       - uses: actions/upload-artifact@v4
         with:
-          name: superior-mi-desktop-controlled-account-test-${{ github.sha }}
+          name: superior-mi-desktop-first-party-test-${{ github.sha }}
           path: |
-            dist/superior-mi-desktop-account-test.zip
-            dist/account-test-receipt.json
+            dist/superior-mi-desktop-first-party-test.zip
+            dist/first-party-test-receipt.json
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

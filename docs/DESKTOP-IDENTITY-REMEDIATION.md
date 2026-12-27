@@ -181,3 +181,45 @@ through switching/revocation. The follow-up desktop unit test now exercises
 the existing real workspace router and authority with the first-party session
 port, A/B/A theme isolation, stale view rejection, locked boot, and restoration.
 This is per-browser account partitioning, not cross-device settings sync.
+
+## 0.17.0 integrated staging candidate
+
+The first-party account controller, client, nonextractable profile key store
+and session port now assemble directly into the account-enabled desktop worker.
+The existing router, authority, desktop shell and app contracts remain the only
+workspace engine. The renderer uses the same fixed account channel and one
+verification action; no identity, proof, issuer, partition or grant is supplied
+by a renderer or application.
+
+The new package keeps the reviewed unpacked extension ID, but a distinct
+first-party callback and sole HTTPS gateway grant. Old Connect credentials and
+remembered hints are not imported or shipped. The new issuer namespace does
+not automatically migrate the historic Connect account partitions; guest data
+keeps its existing namespace. Account-specific settings remain browser-local.
+Explicit lock is durable and requires recheck. Browser restart without Remember
+does not renew; with Remember, fresh renewal uses the original profile key
+rather than opening OAuth. An expiry alarm fences and informs the views, never
+polls or silently renews. An expired lease requires an explicit recheck or a
+new deliberate eligible boot. Pending remote revocation is visible and offers
+a dedicated retry; it never grants account access. The finite staging
+activation and grant lifetime can be shorter than the displayed maximum
+seven days, so a staging restart must be tested within the active window.
+
+The new CI artifact is `superior-mi-desktop-first-party-test.zip`, not the
+retired Connect controlled-test ZIP. It is deterministic and explicitly
+marked staging-only. CI exercises the exact offline package and a disposable
+unpublished copy using an injected synthetic transport only. The latter
+exercises real Chromium, worker suspension, browser restart, actual
+nonextractable IndexedDB key, popup/full, logout pending and proof creation.
+Synthetic tests do not qualify actual AuthKit selection or server persistence.
+The ordinary storage-only development archive is unchanged.
+
+Local checks: 149 Node tests, 3 Python base-packaging tests and reproducible
+first-party archive SHA-256
+`8445d838b7709e97b6d4298b1a4fe163d79321e6d78176de94f9511ee634d1e6`.
+Local Chromium browser executable is unavailable; exact branch CI performs
+browser qualification. Do not use the new candidate for live account tests
+until that CI succeeds and the pinned isolated service is configured, deployed
+closed, verified, and activated for an operator-coordinated test window.
+The free service is intentionally ephemeral; persistent production-grade
+storage across service replacement is still a release gate. No paid resources.

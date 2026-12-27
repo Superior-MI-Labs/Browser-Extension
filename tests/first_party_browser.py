@@ -1,0 +1,186 @@
+"""Exact first-party package denial plus a disposable browser transport fixture.
+
+The fixture changes ONLY the client import in a temporary extracted archive.
+The worker, user interface, router, controller, session, IndexedDB key store and
+client protocol are the actual package code. No network or real provider tokens.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import json, hashlib
+from playwright.sync_api import expect
+from account_browser import _restart_worker
+
+ROOT=Path(__file__).resolve().parents[1]
+BINDING=json.loads((ROOT/"qualification/first-party-desktop-binding.json").read_text())
+EXT=BINDING["extensionId"]
+ORIGIN="chrome-extension://"+EXT
+ARCHIVE=ROOT/"dist/superior-mi-desktop-first-party-test.zip"
+STATE="smi.first-party.browser-fixture"
+FIXTURE=r"""
+import {createFirstPartyClient as actual,ORIGIN,PROTOCOL,CLIENT_ID,CALLBACK} from './client.js';
+export {ORIGIN};
+const KEY='smi.first-party.browser-fixture',utf8=new TextEncoder();
+const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
+const decode=v=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const hash=async v=>encode(new Uint8Array(await crypto.subtle.digest('SHA-256',utf8.encode(v))));
+const get=async()=> (await chrome.storage.local.get(KEY))[KEY]??{subject:'user_FixtureA',calls:[],grants:{}};
+const put=v=>chrome.storage.local.set({[KEY]:v});
+export function createFirstPartyClient({api,keys}){
+ let flow=null;
+ async function proof(key,op,b,fields){
+  const publicKey=await crypto.subtle.importKey('jwk',key,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,decode(b.proof.signature),utf8.encode(JSON.stringify([PROTOCOL,ORIGIN,op,b.proof.issuedAt,b.proof.nonce,...fields])));
+ }
+ const json=(v,status=200)=>Response.json(v,{status});
+ async function fetchImpl(url,init){
+  if(!url.startsWith(ORIGIN+'/desktop-auth/'))throw Error('Unexpected external request');
+  const s=await get(),op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;
+  s.calls.push(op);await put(s);
+  if(s.offline)return json({error:'unavailable'},503);
+  if(op==='metadata')return json({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'});
+  if(op==='start'){
+   if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]))return json({},401);
+   flow={...b,ticket:random()};
+   const query=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in'});
+   return json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+query});
+  }
+  if(op==='complete'){
+   if(!flow||b.ticket!==flow.ticket||await hash(b.verifier)!==flow.challenge||!await proof(flow.key,op,b,[b.ticket,b.verifier]))return json({},401);
+   const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,handle,remember:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};
+   s.grants[handle]={key:flow.key,r};flow=null;await put(s);return json(r);
+  }
+  const grant=s.grants[b.handle];
+  if(!grant||!await proof(grant.key,op,b,[b.handle]))return json({},401);
+  if(op==='renew')return grant.revoked?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
+  if(op==='revoke'){grant.revoked=true;await put(s);return json({protocol:PROTOCOL,revoked:true,providerRevoked:!s.pending})}
+  return json({},401);
+ }
+ const fakeApi={runtime:api.runtime,identity:{getRedirectURL:p=>api.identity.getRedirectURL(p),
+  launchWebAuthFlow:async v=>{if(!flow||!v.interactive)throw Error('Unexpected flow');const s=await get();s.calls.push('interactive');await put(s);return CALLBACK+'?'+new URLSearchParams({ticket:flow.ticket,state:flow.state})}}};
+ return actual({api:fakeApi,keys,fetchImpl});
+}
+"""
+def unpack(package):
+    receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
+    assert hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()==receipt["sha256"]
+    with ZipFile(ARCHIVE) as z:
+        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js"}
+        assert not any("fixture" in n or "oauth-core" in n or "remembered.js" in n for n in z.namelist())
+        z.extractall(package)
+
+def launch(pw,config,root,package):
+    ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,
+        args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"],**config)
+    ctx.set_offline(True)
+    ctx.route("http://**/*",lambda r:r.abort());ctx.route("https://**/*",lambda r:r.abort())
+    return ctx
+
+def status(page):
+    return page.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'status'})")
+def state(page):
+    return page.evaluate("async k=>(await chrome.storage.local.get(k))[k]",STATE)
+def patch(page,fields):
+    page.evaluate("async ([k,fields])=>{const s=(await chrome.storage.local.get(k))[k]??{subject:'user_FixtureA',calls:[],grants:{}};await chrome.storage.local.set({[k]:{...s,...fields}})}",[STATE,fields])
+def panel(page):
+    page.get_by_role("button",name="Account · signed in").click()
+    return page.get_by_role("region",name="Account Center")
+def signed_in(page):
+    expect(page.get_by_role("button",name="Account · signed in")).to_be_visible(timeout=20000)
+    assert status(page)["status"]=="signed-in"
+def gate(page):
+    expect(page.get_by_role("heading",name="Account workspace locked")).to_be_visible(timeout=20000)
+def enter(page,remember=True):
+    check=page.get_by_role("checkbox",name="Remember this browser (up to 7 days)")
+    if remember:check.check()
+    else:check.uncheck()
+    page.get_by_role("button",name="Sign in",exact=True).click()
+    signed_in(page)
+
+def qualify_first_party_desktop(pw,config):
+    with TemporaryDirectory(prefix="smi-first-party-exact-") as tmp:
+        root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
+        ctx=launch(pw,config,root,package)
+        try:
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html")
+            entry=page.get_by_role("region",name="Welcome to Superior MI")
+            expect(entry).to_be_visible()
+            manifest=page.evaluate("()=>chrome.runtime.getManifest()")
+            assert manifest["version"]=="0.17.0" and set(manifest["permissions"])=={"storage","identity","alarms"}
+            assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
+            assert "externally_connectable" not in manifest and "content_scripts" not in manifest
+            assert page.evaluate("()=>chrome.runtime.id")==EXT
+            assert page.evaluate("()=>chrome.identity.getRedirectURL('oauth/desktop-auth-v1')")==BINDING["redirectUri"]
+            expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
+            expect(entry.get_by_role("checkbox",name="Remember this browser (up to 7 days)")).not_to_be_checked()
+            entry.get_by_role("button",name="Sign in").click()
+            gate(page)
+            expect(page.get_by_text("Account verification unavailable. No account workspace opened.")).to_be_visible(timeout=20000)
+            assert status(page)["status"]=="signed-out"
+            page.get_by_role("button",name="Open local workspace").click()
+            expect(page.get_by_role("heading",name="Welcome to your workspace")).to_be_visible(timeout=20000)
+            page.get_by_role("button",name="Continue locally").click()
+            expect(page.get_by_role("button",name="Start menu")).to_be_visible()
+            print("PASS exact 0.17.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+        finally:ctx.close()
+
+def qualify_first_party_lifecycle(pw,config):
+    with TemporaryDirectory(prefix="smi-first-party-synthetic-") as tmp:
+        root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
+        (package/"account/fixture-client.js").write_text(FIXTURE)
+        worker=package/"background.js"
+        text=worker.read_text();assert text.count("'./account/client.js'")==1
+        worker.write_text(text.replace("'./account/client.js'","'./account/fixture-client.js'"))
+        ctx=launch(pw,config,root,package)
+        try:
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");enter(page)
+            assert state(page)["calls"].count("interactive")==1
+            # Actual alarms and actual IndexedDB non-extractable key; no explicit
+            # test-only operation exists on the real worker.
+            assert page.evaluate("async()=>!!(await chrome.alarms.get('smi-first-party-account-expiry'))")
+            popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html");signed_in(popup)
+            assert popup.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut'})")["notice"]=="open-full"
+            panel(page).get_by_role("button",name="Lock desktop").click();gate(page);gate(popup)
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page)
+            assert state(page)["calls"].count("renew")==0
+            page.get_by_role("button",name="Verify existing session").click();signed_in(page);signed_in(popup)
+            assert state(page)["calls"].count("renew")==1
+            popup.close()
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();signed_in(page)
+            assert state(page)["calls"].count("interactive")==1
+            assert state(page)["calls"].count("renew")==2
+            print("PASS actual worker stop/start, persistent key, explicit lock/recheck, concurrent popup/full")
+        finally:ctx.close()
+        # Real full browser restart; the durable opt-in grant renews with the
+        # same private key, without opening another provider window.
+        ctx=launch(pw,config,root,package)
+        try:
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");signed_in(page)
+            assert state(page)["calls"].count("interactive")==1
+            assert state(page)["calls"].count("renew")==3
+            patch(page,{"subject":"user_FixtureB"})
+            p=panel(page);p.get_by_role("checkbox",name="Remember this browser (up to 7 days)").uncheck()
+            p.get_by_role("button",name="Switch account").click();signed_in(page)
+            assert state(page)["calls"].count("interactive")==2
+            keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
+            assert len(keys)==2
+            patch(page,{"pending":True})
+            panel(page).get_by_role("button",name="Sign out").click();gate(page)
+            expect(page.get_by_text("Signed out locally. Server revocation has not been confirmed. Retry before signing in again.")).to_be_visible(timeout=20000)
+            expect(page.get_by_role("button",name="Sign out",exact=True)).to_have_count(0)
+            expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_disabled()
+            patch(page,{"pending":False})
+            page.get_by_role("button",name="Retry server sign-out").click()
+            expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled(timeout=20000)
+            enter(page,remember=False)
+            assert state(page)["calls"].count("interactive")==3
+        finally:ctx.close()
+        ctx=launch(pw,config,root,package)
+        try:
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page)
+            assert status(page)["status"]=="signed-out"
+            assert state(page)["calls"].count("interactive")==3
+            assert state(page)["calls"].count("renew")==3
+            print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
+        finally:ctx.close()
