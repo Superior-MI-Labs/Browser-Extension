@@ -16,9 +16,9 @@ export function mountDesktop(mount,registry,store,surface){
   area.append(wall,shortcuts,layer);
   const tasks=el('div',{class:'tasks','aria-label':'Running applications'});
   const tray=el('div',{class:'tray'});
-  const start=button('Start menu',()=>setMenu(menu.hidden||commandMode),{glyph:'apps',className:'start-btn',text:'Start'});
+  const start=button('Start menu',()=>setMenu(menu.hidden||commandMode,false,false,start),{glyph:'apps',className:'start-btn',text:'Start'});
   start.setAttribute('aria-expanded','false');start.setAttribute('aria-controls','launcher');
-  const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',text:'Local',title:'Local framework build'});
+  const clock=el('time',{class:'clock','aria-label':'Local time'}),status=el('span',{class:'desktop-status',role:'status',text:'Local',title:'Local framework build'});
   const tile=button('Tile open windows',()=>dispatch({type:'tile'}),{className:'tray-button',text:'▦'});
   const show=button('Show desktop or restore windows',()=>dispatch({type:'show'}),{className:'tray-button',text:'▱'});
   const notices=button('Open System center',()=>open('system'),{className:'tray-button',text:'System'});
@@ -39,7 +39,7 @@ export function mountDesktop(mount,registry,store,surface){
     desktopPicker.disabled=false;
   });
   header.append(desktopPicker);
-  const paletteButton=button('Command palette',()=>setMenu(true,false,true),{className:'chrome-action',text:'Ctrl+K'});
+  const paletteButton=button('Command palette',()=>setMenu(true,false,true,paletteButton),{className:'chrome-action',text:'Ctrl+K'});
   paletteButton.setAttribute('aria-controls','launcher');paletteButton.setAttribute('aria-expanded','false');header.append(paletteButton);
   header.append(button('Appearance settings',()=>open('appearance'),{glyph:'settings',className:'chrome-action',text:'Theme'}));
   if(surface==='popup'){
@@ -48,7 +48,7 @@ export function mountDesktop(mount,registry,store,surface){
   }else header.append(el('span',{class:'surface-label',text:'Full desktop'}));
   const views=new Map();
   const taskButtons=new Map();
-  let timer,previousInstalled='',previousDesktops='',renderedDesktop=null,commandMode=false;
+  let timer,previousInstalled='',previousDesktops='',renderedDesktop=null,commandMode=false,menuAnchor=null;
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
   async function open(id){
@@ -75,7 +75,28 @@ export function mountDesktop(mount,registry,store,surface){
     if(result.ok&&['next','previous'].includes(action)&&desktopAvailable(store.get().session)&&
       store.get().desktops.active.id===desktopId&&(document.activeElement===prior||document.activeElement===document.body))views.get(store.get().workspace.active)?.focusTitle();
   }
-  function setMenu(open,restore=false,palette=false){if(open&&!desktopAvailable(store.get().session))return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open&&!palette));paletteButton.setAttribute('aria-expanded',String(open&&palette));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
+  function setMenu(open,restore=false,palette=false,anchor=null){
+    if(open&&!desktopAvailable(store.get().session))return;
+    const wasOpen=!menu.hidden;
+    if(open){
+      const candidate=anchor??document.activeElement;
+      if(candidate&&candidate!==document.body&&!menu.contains(candidate))menuAnchor=candidate;
+      else if(!wasOpen)menuAnchor=palette?paletteButton:start;
+    }
+    commandMode=palette;menu.hidden=!open;
+    start.setAttribute('aria-expanded',String(open&&!palette));
+    paletteButton.setAttribute('aria-expanded',String(open&&palette));
+    if(open){
+      search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');
+      search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();
+    }else{
+      const target=menuAnchor;menuAnchor=null;
+      if(restore&&wasOpen){
+        const usable=target?.isConnected&&!target.closest('[hidden],[inert]')&&target.getClientRects().length>0;
+        (usable?target:start).focus({preventScroll:true});
+      }
+    }
+  }
   search.addEventListener('input',renderMenu);
   search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const b=list.querySelector('button');if(b)b.click();}});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(true,false,true);}});
@@ -103,7 +124,9 @@ export function mountDesktop(mount,registry,store,surface){
       taskButtons.clear();
     }
     renderedDesktop=desktopId;
-    status.textContent=persistent?'Local':'Not saved';
+    const statusText=persistent?'Local':'Not saved';
+    if(status.textContent!==statusText)status.textContent=statusText;
+    status.dataset.state=persistent?'normal':'warning';
     notices.textContent='System'+(state.notices.some(n=>!n.read)?' '+state.notices.filter(n=>!n.read).length:'');
     const blocked=!desktopAvailable(state.session);
     header.inert=area.inert=footer.inert=blocked;
@@ -116,7 +139,7 @@ export function mountDesktop(mount,registry,store,surface){
       shortcuts.replaceChildren(...installedApps().map(a=>{
         const b=appButton(a,'shortcut');b.dataset.shortcut=a.id;return b;
       }));
-      if(focused)[...shortcuts.children].find(b=>b.dataset.shortcut===focused)?.focus({preventScroll:true});
+      if(focused&&!blocked)([...shortcuts.children].find(b=>b.dataset.shortcut===focused)??start).focus({preventScroll:true});
       if(!menu.hidden)renderMenu();
     }
     for(const [id,v] of views)if(!visibleWindows.windows.some(w=>w.id===id)){v.dispose();views.delete(id);}
@@ -153,6 +176,9 @@ export function mountDesktop(mount,registry,store,surface){
     if(stage==='desktop'){
       if(changed&&priorFocus!==document.body&&!root.contains(priorFocus))start.focus({preventScroll:true});
       else if(changed&&priorFocus?.closest('.entry-screen,.privacy-curtain'))start.focus({preventScroll:true});
+      else if(priorFocus?.dataset.task&&!priorFocus.isConnected){
+        (taskButtons.get(s.active)??start).focus({preventScroll:true});
+      }
       else if(focusedWindow&&(!priorFocus.isConnected||priorFocus.closest('[hidden]'))){
         // Do not strand keyboard focus on a removed/minimized window.
         const target=switched?desktopPicker:taskButtons.get(focusedWindow)??taskButtons.get(s.active)??start;

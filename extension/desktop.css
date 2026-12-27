@@ -256,3 +256,30 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 
 .health-warning{border-color:var(--gold);color:var(--ink);box-shadow:inset 3px 0 var(--gold)}
 .health-row .catalog-tag{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+
+/* Core usability qualification: retain access to desktop controls in compact
+   or short windows and let enlarged text wrap instead of clipping labels. */
+.desktop-icons{max-height:calc(100% - 24px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.desktop-icons .shortcut,#desktop-app[data-desktop-icons="compact"] .shortcut{width:100%;flex-shrink:0}
+.winbody .btn,.winbody .toolbar button{max-width:100%;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.winbody .field,.winbody select{min-width:0;max-width:100%}
+.winbody select.field{font-size:calc(11px * var(--text-zoom))}
+.winbody .fine,.catalog-meta small,.catalog-tag,.winbody .color-value,.contrast-panel small{font-size:calc(10px * var(--text-zoom))}
+.winbody .catalog-meta{min-width:min(105px,100%);overflow-wrap:anywhere}
+.winbody .catalog-actions{min-width:0;max-width:100%}
+.theme-grid .theme-choice{min-height:33px;height:auto}
+.theme-choice .theme-name{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.theme-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+.theme-settings label{min-width:0;overflow-wrap:anywhere}
+.display-settings{grid-template-columns:1fr}
+.display-settings label{grid-template-columns:repeat(2,minmax(0,1fr))}
+.display-settings label .field{width:100%}
+@media(max-width:380px){.display-settings label{grid-template-columns:1fr}}
+.titlebar button:focus-visible,.task:focus-visible,.shortcut:focus-visible{outline-offset:-2px}
+.entry-screen{align-items:safe center}
+.privacy-curtain{overflow:auto;justify-content:safe center}
+.privacy-curtain>*{flex-shrink:0}
+.desktop-status[data-state="warning"]{color:var(--ink);border-left:2px solid var(--gold);padding-left:3px}
+@media(max-width:520px){.desktop-status[data-state="warning"]{display:inline;max-width:55px;white-space:normal;line-height:1.15}}
+@media(forced-colors:active){button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:Highlight}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}

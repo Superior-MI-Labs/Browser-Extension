@@ -37,6 +37,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             welcome.get_by_role("link",name="Open full desktop from welcome").click()
         entry_full=entry_opened.value
         expect(entry_full.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+        # A short full-tab viewport still exposes the top and bottom of welcome.
+        entry_full.set_viewport_size({"width": 320, "height": 250})
+        short_entry=entry_full.get_by_role("region",name="Welcome to Superior MI")
+        expect(short_entry).to_be_visible()
+        assert short_entry.evaluate("""e=>{e.scrollTop=0;return e.scrollHeight>e.clientHeight &&
+            e.querySelector('.entry-card').getBoundingClientRect().top>=e.getBoundingClientRect().top-1}""")
+        short_entry.get_by_role("button",name="Continue locally").scroll_into_view_if_needed()
+        expect(short_entry.get_by_role("button",name="Continue locally")).to_be_in_viewport()
         p.get_by_role("button",name="Continue locally").click()
         expect(welcome).to_be_hidden()
         expect(entry_full.get_by_role("main",name="Desktop workspace")).to_be_visible()
@@ -178,6 +186,25 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             expect(full.get_by_role("region",name="Start menu")).to_be_hidden()
             expect(full.locator(f".task[data-task='{target}']")).to_have_attribute("data-state","active")
             assert_tasks(full);assert_tasks(p)
+        # Dismissing either launcher restores the invoking control or the
+        # keyboard's prior focus instead of moving focus to an unrelated button.
+        palette=full.get_by_role("button",name="Command palette")
+        palette.press("Enter")
+        search=full.get_by_role("searchbox",name="Search commands")
+        expect(search).to_be_focused()
+        search.press("Escape")
+        expect(palette).to_be_focused()
+        start=full.get_by_role("button",name="Start menu")
+        start.press("Enter")
+        search=full.get_by_role("searchbox",name="Search applications")
+        expect(search).to_be_focused()
+        search.press("Escape")
+        expect(start).to_be_focused()
+        apps.focus()
+        full.keyboard.press("Control+k")
+        expect(full.get_by_role("searchbox",name="Search commands")).to_be_focused()
+        full.keyboard.press("Escape")
+        expect(apps).to_be_focused()
         # Reload both surfaces: ordering and current active state must survive.
         full.reload();assert_tasks(full)
         expect(full.locator(".task[data-task='apps']")).to_have_attribute("data-state","active")
@@ -197,6 +224,30 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             for w in full.locator(".win:not([hidden])").all():
                 b=w.bounding_box();a=full.locator(".area").bounding_box()
                 assert b["x"]>=a["x"]-1 and b["y"]>=a["y"]-1 and b["x"]+b["width"]<=a["x"]+a["width"]+1 and b["y"]+b["height"]<=a["y"]+a["height"]+1, (size,b,a)
+        # Compact content is scrollable rather than horizontally clipped,
+        # including the enlarged text setting and forced-colors/reduced-motion.
+        full.set_viewport_size({"width":360,"height":300})
+        full.get_by_role("button",name="Appearance settings").click()
+        narrow=full.get_by_role("region",name="Appearance")
+        narrow.get_by_role("button",name="Maximize Appearance").click()
+        expect(narrow).to_have_attribute("data-maximized","true")
+        size_control=narrow.get_by_role("slider",name="Text size")
+        size_control.press("End")
+        full.wait_for_function("()=>document.querySelector('#desktop-app').style.getPropertyValue('--text-zoom')==='1.25'")
+        assert narrow.locator(".winbody").evaluate("e=>e.scrollWidth<=e.clientWidth+2&&e.scrollHeight>e.clientHeight")
+        assert narrow.locator(".theme-name").evaluate_all("items=>items.every(e=>e.scrollWidth<=e.clientWidth+1)")
+        full.emulate_media(forced_colors="active",reduced_motion="reduce")
+        assert full.evaluate("matchMedia('(forced-colors: active)').matches && matchMedia('(prefers-reduced-motion: reduce)').matches")
+        assert full.locator(".wall").evaluate("e=>getComputedStyle(e).display==='none'")
+        size_control.press("Tab")
+        assert full.evaluate("()=>document.activeElement.matches(':focus-visible')")
+        full.screenshot(path=str(out/"compact-accessibility.png"),animations="disabled")
+        full.emulate_media(forced_colors="none",reduced_motion="no-preference")
+        assert full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{text:100}}).then(r=>r.ok)")
+        narrow.get_by_role("button",name="Restore size of Appearance").click()
+        expect(narrow).to_have_attribute("data-maximized","false")
+        full.locator(".task[data-task='apps']").click()
+        expect(full.locator(".task[data-task='apps']")).to_have_attribute("data-state","active")
         p.reload();assert_tasks(p);expect(p.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
         # Catalog activation/deactivation applies to both projections, including open windows.
         full.set_viewport_size({"width":1280,"height":800})
@@ -396,7 +447,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not denied["ok"]
         assert not errors,errors
         assert not network,network
-        print("PASS storage-only MV3 package, activation lifecycle, local configuration backup, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, redacted local health diagnostics, service probe, pause/resume, serialized storage and responsive bounds")
+        print("PASS storage-only MV3 package, activation lifecycle, local configuration backup, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, redacted local health diagnostics, service probe, pause/resume, serialized storage and responsive bounds, keyboard launcher focus, short welcome and compact enlarged-text/forced-colors checks")
     finally:ctx.close()
     # Reopen the same unpacked extension and browser profile, with a new worker.
     restarted=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},
