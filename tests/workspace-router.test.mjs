@@ -149,3 +149,25 @@ test('renderer store discards account state when workspace changes or background
   assert.equal((await store.theme({preset:'forest'})).ok,false);
  }
 });
+
+test('a locked-screen local choice survives worker suspension, without reopening account data',async()=>{
+ const f=harness();await enterLocal(f);const a=await switchAccount(f,'user_a');
+ await op(f.router,a.workspace,'theme',{patch:{preset:'forest'}});
+ const firstRestart=f.makeRouter(),gate=await boot(firstRestart.router);
+ assert.equal(gate.code,'workspace-locked');
+ // The next worker has never served boot; it independently reads the marker.
+ const idleRestart=f.makeRouter();
+ const choice=await op(idleRestart.router,gate.workspace,'workspace.useLocal');
+ assert.ok(choice.ok);
+ assert.equal((await boot(idleRestart.router)).workspace.mode,'local');
+ assert.equal(personalKeys(f).length,1);
+});
+
+test('selection read failure drops the attached account until a deliberate reattachment',async()=>{
+ const f=harness();await enterLocal(f);const a=await switchAccount(f,'user_a');
+ f.onLoad(key=>{if(key===WORKSPACE_SELECTION_KEY)throw Error('temporary storage unavailable')});
+ const failure=await op(f.router,a.workspace,'read');
+ assert.equal(failure.code,'workspace-unavailable');assert.equal(failure.state,undefined);
+ f.onLoad(null);
+ assert.equal((await boot(f.router)).code,'workspace-locked');
+});

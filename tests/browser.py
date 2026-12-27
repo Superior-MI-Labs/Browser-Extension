@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
-from account_browser import qualify_account_session
+from account_browser import qualify_account_session, _restart_worker
 from staging_fixture_browser import qualify_staging_fixture
 ROOT=Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -519,6 +519,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(locked_view.get_by_role("main",name="Desktop workspace")).to_have_count(0)
         denied=locked_view.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'read',workspaceEpoch:'local-v1'})")
         assert not denied["ok"] and denied["code"]=="workspace-locked" and "state" not in denied
+        # Recreate the worker while the user is looking at the locked gate.
+        _restart_worker(locked_ctx, locked_view, origin+"/background.js")
         locked_view.get_by_role("button",name="Open local workspace").click()
         expect(locked_view.get_by_role("main",name="Desktop workspace")).to_be_visible()
         assert locked_view.evaluate("async()=>{const d=await chrome.storage.local.get('smi.framework.v2');return d['smi.framework.v2'].theme.preset}")=="frost"

@@ -54,7 +54,10 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
   const close=()=>{const prior=current;current=null;prior?.authority.suspend();};
   function fence(){generation++;close();return generation;}
   async function readSelection(){
-    const next=decodeSelection(await selectionRepository.load());
+    let raw;
+    try{raw=await selectionRepository.load();}
+    catch(e){fence();throw e;} // A transient read failure must dispose the active account.
+    const next=decodeSelection(raw);
     if(!next||selection&&!same(selection,next)){fence();faulted=true;throw Error('Workspace selection changed unexpectedly');}
     selection=next;return next;
   }
@@ -123,9 +126,18 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
       return Promise.resolve({ok:false,message:'Invalid workspace request.'});
     // This explicit path is only for a verified-current locked-screen ticket.
     if(message.type==='workspace.useLocal'){
-      if(!selection||selection.mode!=='account'||faulted||current||pending||message.workspaceEpoch!==selection.epoch)
-        return Promise.resolve(changed());
-      return returnLocal();
+      const requestedGeneration=generation;
+      // The worker can be stopped while a user is viewing the locked screen.
+      // Re-read the durable marker rather than relying on a prior boot in this
+      // worker. No account partition is read during this check.
+      return queue(async()=>{
+        if(faulted||pending||current||requestedGeneration!==generation)return false;
+        try{
+          const marker=await readSelection();
+          return marker.mode==='account'&&message.workspaceEpoch===marker.epoch&&
+            requestedGeneration===generation&&!pending&&!current;
+        }catch{return false;}
+      }).then(valid=>valid&&requestedGeneration===generation&&!pending&&!current?returnLocal():changed());
     }
     const requestedGeneration=generation;
     return queue(async()=>{
