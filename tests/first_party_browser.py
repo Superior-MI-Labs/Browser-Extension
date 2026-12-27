@@ -182,9 +182,10 @@ def qualify_first_party_lifecycle(pw,config):
             assert status(page)["accountLabel"]=="user_fixtureb@example.test"
             patch(page,{"subject":"user_FixtureA"})
             panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
-            expect(page.get_by_text("Signed in as user_fixturea@example.test")).to_have_count(1)
-            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
-            assert status(page)["notice"]=="same-account"
+            expect(panel(page).get_by_text("Signed in as user_fixturea@example.test",exact=True)).to_be_visible()
+            panel(page).get_by_role("button",name="Switch account").click()
+            expect(page.get_by_text("Still signed in to the same account. Choose Switch account to select another.",exact=True)).to_be_visible(timeout=20000)
+            signed_in(page);assert status(page)["notice"]=="same-account"
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
             patch(page,{"pending":True})
             panel(page).get_by_role("button",name="Sign out").click();gate(page,"Sign in to Superior MI")

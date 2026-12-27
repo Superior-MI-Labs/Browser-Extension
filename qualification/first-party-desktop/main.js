@@ -9,7 +9,7 @@ const surface=document.documentElement.dataset.mode;
 const full=surface==='full';
 const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
 const messages={invalid:'This action is no longer available. Please try again.','account-storage-unavailable':'Your account was verified, but its desktop data could not be opened. No data was replaced. Retry or use local access.','already-signed-in':'This account is already signed in.','account-mismatch':'Account verification was not accepted. No account workspace was opened.',denied:'Sign-in was not accepted. Choose an account and try again.',timeout:'The sign-in tab timed out. Try again.','gateway-pending':'Staging account service is not activated yet. Local access is available.',idle:'',working:'Waiting for account verification…',verified:'Signed in. Your account workspace is ready.', 'verification-required':'The workspace is locked. Verify the session again.', 'remember-failed':'Signed in, but the browser could not save the restoration preference.', 'same-account':'Still signed in to the same account. Choose Switch account to select another.', 'restore-mismatch':'The provider returned a different account. Your remembered workspace was not opened.', 'restore-unavailable':'Session verification was unavailable. Retry verification or sign in again.',unavailable:'Account verification unavailable. No account workspace opened.',busy:'An account check is already running.',cancelled:'Account check cancelled. Close the sign-in tab if it is still open.', 'open-full':'Open the full desktop to manage your account.','revocation-pending':'Signed out locally. Server revocation has not been confirmed. Retry before signing in again.','permission-required':'Account access permission is unavailable.'};
-function accountControls(where,{locked=false,lockedMode=null,lockedEpoch=null,onStatus=()=>{}}={}){
+function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}){
  if(!where)return;
  const status=el('p',{role:'status',class:'entry-status','aria-live':'polite'});
  const actions=el('div',{class:'toolbar wrap'});
@@ -72,7 +72,7 @@ try{
  // The shell and app catalog are unchanged. Attach account controls to the
  // existing entry, desktop and pause surfaces only for this staging package.
  const row=mount.querySelector('.entry-choice');
- if(row){row.querySelector('.entry-choice-copy p').textContent='Sign in with your Superior MI account using the available provider options. Local guest access is also available.';row.querySelector('.entry-unavailable')?.remove();accountControls(row.querySelector('.entry-choice-copy'));}
+ if(row&&store.workspaceMode()==='local'){row.querySelector('.entry-choice-copy p').textContent='Sign in with your Superior MI account using the available provider options. Local guest access is also available.';row.querySelector('.entry-unavailable')?.remove();accountControls(row.querySelector('.entry-choice-copy'));}
  const header=mount.querySelector('.brandbar');
  if(header){
   const account=button('Account controls',()=>{panel.hidden=!panel.hidden;},{className:'chrome-action',text:'Account'});
@@ -83,13 +83,12 @@ try{
    if(['same-account','remember-failed','account-mismatch','denied','timeout'].includes(r.notice))panel.hidden=false;
   }});header.append(account);header.append(panel);
  }
- accountControls(mount.querySelector('.privacy-curtain'));
  window.addEventListener('pagehide',e=>{chrome.runtime.onMessage.removeListener(accountChanged);if(!e.persisted)dispose();},{once:true});
 }catch(error){
  if(['workspace-locked','workspace-unavailable','workspace-changed','account-storage-unavailable'].includes(error?.code)){
   mountWorkspaceGate(mount,chrome,error,()=>location.reload(),{observeSelection:false});
   // Use the dedicated worker account lane, never the storage-only fallback.
   mount.querySelector('button[aria-label="Open local workspace"]')?.remove();
-  accountControls(mount.querySelector('.recovery-screen'),{locked:true,lockedMode:error.workspace?.mode??null,lockedEpoch:error.workspace?.epoch??null});
+  accountControls(mount.querySelector('.recovery-screen'),{locked:true,lockedMode:error.workspace?.mode??null});
  }else await mountRecovery(mount,chrome);
 }
