@@ -41,25 +41,26 @@ export function createFirstPartyClient({api,keys}){
   if(s.offline)return json({error:'unavailable'},503);
   if(op==='metadata')return json({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'});
   if(op==='start'){
-   if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.email,b.key.x,b.key.y]))return json({},401);
+   if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]))return json({},401);
    flow={...b,ticket:b.state};
-   const query=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in',login_hint:b.email});
+   const query=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account'});
    return json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+query});
   }
   if(op==='complete'){
    if(!flow||b.ticket!==flow.ticket||await hash(b.verifier)!==flow.challenge||!await proof(flow.key,op,b,[b.ticket,b.verifier]))return json({},401);
    const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};
-   s.grants[handle]={key:flow.key,r};flow=null;await put(s);return json(r);
+   s.grants[handle]={key:flow.key,r,accepted:false};flow=null;await put(s);return json({...r,expiresAt:now+120000,confirmation:true});
   }
   const grant=s.grants[b.handle];
   if(!grant||!await proof(grant.key,op,b,[b.handle]))return json({},401);
-  if(op==='renew')return grant.revoked?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
+  if(op==='accept'){if(grant.revoked||grant.accepted)return json({},401);grant.accepted=true;await put(s);return json(grant.r)}
+  if(op==='renew')return grant.revoked||!grant.accepted?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
   if(op==='revoke'){grant.revoked=true;await put(s);return json({protocol:PROTOCOL,revoked:true,providerRevoked:!s.pending})}
   return json({},401);
  }
  // Real Chromium tabs, but a synthetic callback destination and fetch transport.
  const fakeApi={runtime:api.runtime,tabs:{onUpdated:api.tabs.onUpdated,onRemoved:api.tabs.onRemoved,
-  create:async v=>{if(!flow||!v.active)throw Error('Unexpected flow');const s=await get();s.calls.push('interactive');await put(s);const result=flow.email===s.subject.toLowerCase()+'@example.test'?CALLBACK:CALLBACK+'-mismatch';return api.tabs.create({url:result,active:true})},
+  create:async v=>{if(!flow||!v.active)throw Error('Unexpected flow');const s=await get();s.calls.push('interactive');await put(s);const result=CALLBACK;return api.tabs.create({url:result,active:true})},
   get:id=>api.tabs.get(id)}};
  return actual({api:fakeApi,keys,fetchImpl});
 }
@@ -104,8 +105,14 @@ def enter(page,remember=True):
     check=page.get_by_role("checkbox",name="Remember this browser (up to 7 days)")
     if remember:check.check()
     else:check.uncheck()
-    page.get_by_role("textbox",name="Account email").fill((state(page) or {}).get("subject","user_FixtureA").lower()+"@example.test")
     page.get_by_role("button",name="Sign in",exact=True).click()
+    confirm(page)
+
+def confirm(page):
+    expect(page.get_by_role("button",name="Continue with verified account")).to_be_visible(timeout=20000)
+    assert status(page)["status"]=="confirmation-required"
+    assert status(page)["canSignIn"]==False
+    page.get_by_role("button",name="Continue with verified account").click()
     signed_in(page)
 
 def qualify_first_party_desktop(pw,config):
@@ -117,14 +124,14 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Welcome to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.18.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.19.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
             assert "identity" not in manifest["permissions"] and "tabs" not in manifest["permissions"]
             expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
             expect(entry.get_by_role("checkbox",name="Remember this browser (up to 7 days)")).not_to_be_checked()
-            entry.get_by_role("textbox",name="Account email").fill("fixture@example.test")
+            expect(entry.get_by_role("textbox",name="Account email")).to_have_count(0)
             entry.get_by_role("button",name="Sign in").click()
             gate(page)
             expect(page.get_by_text("Account verification unavailable. No account workspace opened.")).to_be_visible(timeout=20000)
@@ -133,7 +140,7 @@ def qualify_first_party_desktop(pw,config):
             expect(page.get_by_role("heading",name="Welcome to your workspace")).to_be_visible(timeout=20000)
             page.get_by_role("button",name="Continue locally").click()
             expect(page.get_by_role("button",name="Start menu")).to_be_visible()
-            print("PASS exact 0.18.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.19.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -172,8 +179,7 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==3
             patch(page,{"subject":"user_FixtureB"})
             p=panel(page);p.get_by_role("checkbox",name="Remember this browser (up to 7 days)").uncheck()
-            p.get_by_role("textbox",name="Account email").fill("user_fixtureb@example.test")
-            p.get_by_role("button",name="Switch account").click();signed_in(page)
+            p.get_by_role("button",name="Switch account").click();confirm(page)
             assert state(page)["calls"].count("interactive")==2
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
             assert len(keys)==2

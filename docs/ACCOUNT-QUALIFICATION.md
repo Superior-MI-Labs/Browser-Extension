@@ -91,3 +91,35 @@ The v2 continuation and browser-session keys do not interpret v1 authority. The 
 Exact Platform commit `5c04c28243a66a951e92728fbc12511887cdd0e4` passed [CI 52147043301](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52147043301). Local extension checks: 150 Node tests and 3 packaging checks. Final exact Chromium CI, live two-account reciprocal switch, remembered/nonremembered restart, negative provider paths and release acceptance remain mandatory. Production durable ledger and account-inactive versus active session renewal design are still release gates; no broad deployment, app additions or changes to production identity policies.
 
 Exact Browser-Extension source `66f3dcadefaec701a130a75c835719faecfe9ffb` passed [CI 52147316916](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52147316916): 150 Node tests, 3 Python checks, actual packaged Chromium offline denial and fallback, actual worker stop/start and concurrent views, genuine tab transport with synthetic callback, remembered and nonremembered browser restart, switch and remote-logout retry. The pinned local-desktop upgrade and reproducible build also passed. [Controlled artifact 17991265947](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52147316916/artifacts/17991265947) was downloaded and verified against its outer digest, exact source and gateway commit receipt, and the independently built inner SHA-256 `4c038048cbed0ac2a49dfba9204ee2193b52711d1fdbe58a3dd0f2dc3e05f821`. The normal local-desktop archive remains byte-identical. This is software qualification, not live OAuth evidence. The exact free staging gateway remains suspended with activation disabled; to avoid redundant deploys and premature activation, deploy the qualified Platform revision when the operator has prepared 0.18.0 in both separate normal profiles. No production identity/service mutation.
+
+### 0.19.0 — provider-based sign-in and explicit verified account preview (2026-12-27)
+
+Live 0.18.0 sign-in rejected the requested account in both Chrome and Vivaldi.
+Autofill did not populate the typed-intent field. The callback's mismatch gate
+prevented both workspaces from opening; the exact upstream identity returned in
+those attempts was not independently established. Switching and persistence were
+therefore not tested. The staging service was disabled and suspended.
+
+**Supersedes the v2 login-intent design:** No manual account email field, login
+hint or typed-email equality gate. Use ordinary browser-tab WorkOS AuthKit with
+its configured sign-in options and a best-effort account-selection prompt.
+The provider verifies identity; the immutable subject and namespace identify
+the workspace. Complete yields a short-lived verified identity preview in the
+trusted full-desktop UI. Explicit account confirmation invokes key-bound
+accept, then attaches the workspace; before confirmation renewal and workspace
+access are denied. A nonauthorizing durable revocation marker and volatile
+preview survive worker suspension; full browser shutdown cannot restore an
+unconfirmed grant. Cancel, stale confirmation, timeout and superseded attempts
+fence access. No implicit global SSO logout or unrelated provider mutation.
+Ordinary authentication may reuse a valid provider session; fresh authentication
+for future sensitive operations is a separate policy. The actual hosted picker
+and provider choices must still be qualified in both real browsers. Personal
+workspace partition identities and local-only build remain unchanged; no
+production services or website changes. V3 continuation keys require fresh
+authentication rather than interpreting retired staging grants.
+
+Platform candidate `4f9469383e5b802f4b45b38c04b4b12c12b19bf9` passed
+[CI 52153001614](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52153001614).
+Local extension tests: 152 Node and 3 packaging checks passed, normal archive
+byte-identical. Exact packaged Chromium CI and real-provider testing remain
+separate gates; no live authorization has been granted by these tests.

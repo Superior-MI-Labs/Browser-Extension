@@ -128,3 +128,11 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
 - **0.18.0 controlled correction candidate:** audit 0.17.0's inconsistent Vivaldi post-logout account selection. Replace specialized OAuth window with ordinary tab, explicit requested-email binding, credential-free return, verified account label, cancellation/timeout, and separate v2 continuation storage preserving canonical account data. The account chooser itself remains provider controlled. Exact Platform CI passed; local extension 150 Node + 3 packaging tests passed. See [account qualification](ACCOUNT-QUALIFICATION.md#0180--account-selection-and-browser-transport-audit-2026-12-27). Milestones 3, 9 and 10 remain open (7/10 qualified local checkpoints). No production deployment.
 
 - **0.18.0 exact software qualification:** [CI 52147316916](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52147316916) passed at `66f3dcadefaec701a130a75c835719faecfe9ffb`; controlled archive verified against the CI receipt and local reproducible build. The normal local archive remains unchanged. Staging stays disabled pending the consolidated live account-choice, restart and sign-out test. See [account qualification](ACCOUNT-QUALIFICATION.md#0180--account-selection-and-browser-transport-audit-2026-12-27).
+
+- **0.19.0 provider-based correction:** failed live 0.18 sign-in in both browsers
+  supersedes the manual email-intent UX. WorkOS establishes identity; an explicit
+  verified account preview precedes workspace attachment and renewal authority.
+  The gateway is disabled until paired qualification. Platform exact CI passed;
+  extension exact browser CI and real-provider two-browser testing pending.
+  Remaining milestones 3, 9 and 10 stay open (7/10 local checkpoints qualified).
+  See [account qualification](ACCOUNT-QUALIFICATION.md#0190--provider-based-sign-in-and-explicit-verified-account-preview-2026-12-27).

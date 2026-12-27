@@ -8,7 +8,7 @@
   "origin": "https://superior-mi-desktop-account-staging.onrender.com",
   "clientId": "client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z",
   "providerCallback": "https://superior-mi-desktop-account-staging.onrender.com/desktop-auth/callback",
-  "protocol": "smi.desktop-auth.v2",
-  "gatewayCommit": "5c04c28243a66a951e92728fbc12511887cdd0e4",
-  "gatewayCI": 52147043301
+  "protocol": "smi.desktop-auth.v3",
+  "gatewayCommit": "4f9469383e5b802f4b45b38c04b4b12c12b19bf9",
+  "gatewayCI": 52153001614
 }

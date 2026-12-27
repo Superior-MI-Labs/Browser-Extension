@@ -17,36 +17,36 @@ function fixture(){
   const op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;calls.push(op);
   if(op==='metadata')return Response.json(metaPatch({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'}));
   if(op==='start'){
-   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.email,b.key.x,b.key.y]);
-   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in',login_hint:b.email});
+   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]);
+   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account'});
    return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+params});
   }
-  if(op==='complete'){assert.equal(b.ticket,start.state);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json(active)}
+  if(op==='complete'){assert.equal(b.ticket,start.state);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json({...active,expiresAt:at+120000,confirmation:true})}
   prove(op,b,[b.handle]);assert.equal(b.handle,active.handle);
-  return Response.json(op==='renew'?renewPatch(active):{protocol:PROTOCOL,revoked:true,providerRevoked:true});
+  return Response.json(op==='accept'?active:op==='renew'?renewPatch(active):{protocol:PROTOCOL,revoked:true,providerRevoked:true});
  };
  const event=()=>{const listeners=new Set();return {addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f),emit:(...args)=>{for(const f of listeners)f(...args)}}};
  const onUpdated=event(),onRemoved=event();
  const api={runtime:{id:EXTENSION_ID},tabs:{onUpdated,onRemoved,
-  create:async v=>{assert.equal(v.active,true);assert.equal(new URL(v.url).searchParams.get('max_age'),'0');return {id:42,url:v.url}},
+  create:async v=>{assert.equal(v.active,true);assert.equal(new URL(v.url).searchParams.get('prompt'),'select_account');return {id:42,url:v.url}},
   get:async()=>{const url=flowPatch(CALLBACK);if(url!==CALLBACK&&!url.startsWith(CALLBACK+'-')){queueMicrotask(()=>onRemoved.emit(42));return {id:42,url}}return {id:42,url}}}};
  const keys={load:async()=>p,create:async()=>p??=await pair()};
  return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
 }
-test('fixed binding, real P-256 proof on all four operations, one interactive window only',async()=>{
- const f=fixture(),r=await f.client.signIn({remember:true,email:"user_a@example.test"});
- assert.equal(r.subject,'user_A');assert.equal(r.remember,true);
+test('fixed binding, real P-256 proof on all five operations, one interactive window only',async()=>{
+ const f=fixture(),r=await f.client.signIn({remember:true});
+ assert.equal(r.subject,'user_A');assert.equal(r.remember,true);assert.equal(r.confirmation,true);assert.equal((await f.client.accept(r.handle)).handle,r.handle);
  assert.equal((await f.client.renew(r.handle)).handle,r.handle);
  assert.equal((await f.client.revoke(r.handle)).providerRevoked,true);
- assert.deepEqual(f.calls,['metadata','start','complete','renew','revoke']);
+ assert.deepEqual(f.calls,['metadata','start','complete','accept','renew','revoke']);
  assert.equal((await f.keys.load()).privateKey.extractable,false);
 });
 test('reject bad binding, callback origin, state, duplicate keys, receipt subject or handle',async()=>{
- const f=fixture();f.meta(v=>({...v,clientId:'wrong'}));await assert.rejects(f.client.signIn({email:"user_a@example.test"}),{code:'denied'});assert.deepEqual(f.calls,['metadata']);
+ const f=fixture();f.meta(v=>({...v,clientId:'wrong'}));await assert.rejects(f.client.signIn({}),{code:'denied'});assert.deepEqual(f.calls,['metadata']);
  for(const patch of [v=>v.replace(ORIGIN,'https://other.invalid'),v=>v+'?state='+random(),v=>v+'?extra=1']){
-  const g=fixture();g.flow(patch);await assert.rejects(g.client.signIn({email:"user_a@example.test"}),{code:'cancelled'});assert.deepEqual(g.calls,['metadata','start']);
+  const g=fixture();g.flow(patch);await assert.rejects(g.client.signIn({}),{code:'cancelled'});assert.deepEqual(g.calls,['metadata','start']);
  }
- const g=fixture(),r=await g.client.signIn({email:"user_a@example.test"});g.renew(v=>({...v,handle:random()}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
+ const g=fixture(),r=await g.client.signIn({});g.renew(v=>({...v,handle:random()}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
  g.renew(v=>({...v,subject:'invalid subject'}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
  await assert.rejects(validatePair({privateKey:(await pair()).privateKey,publicKey:(await pair()).publicKey}),{code:'storage'});
 });
@@ -55,44 +55,46 @@ function sessions(){
  const durable=port();let volatile=port(),r=null,down=false,pending=false,subject='user_A',renewPatch=v=>v;
  const calls=[];
  const client={
-  signIn:async({remember})=>{calls.push('signIn');return r=receipt(remember,subject)},
+  signIn:async({remember})=>{calls.push('signIn');r=receipt(remember,subject);return {...r,expiresAt:at+120000,confirmation:true}},
+  accept:async h=>{assert.equal(h,r.handle);return r},
   renew:async h=>{calls.push('renew');assert.equal(h,r.handle);if(down)throw fault('unavailable');return renewPatch(r)},
   revoke:async h=>{calls.push('revoke');assert.equal(h,r.handle);return {revoked:true,providerRevoked:!pending}}
  };
  return {durable,get volatile(){return volatile},client,calls,newBrowser:()=>volatile=port(),
   session:()=>createFirstPartySession({client,durable,volatile,now:clock}),down:v=>down=v,pending:v=>pending=v,subject:v=>subject=v,renewPatch:f=>renewPatch=f};
 }
+const enterSession=async(s,options)=>{const p=await s.signIn(options);return (await s.confirm(p.confirmationId)).scope};
 test('remember requires deliberate commit; browser restart renews, never opens OAuth; nonremember expires locally',async()=>{
- const f=sessions(),s=f.session();await s.signIn({remember:true});
- assert.equal(await f.durable.load(),undefined); 
+ const f=sessions(),s=f.session();await enterSession(s,{remember:true});
+ assert.equal((await f.durable.load()).kind,'disabled'); 
  await s.remember();assert.equal((await f.durable.load()).kind,'active');
  f.newBrowser();const re=f.session();assert.equal((await re.status()).status,'verification-required');assert.equal(await re.acquireScope(),null);
  const scope=await re.restore();assert.equal(scope.subject,'user_A');assert.deepEqual(f.calls,['signIn','renew']);assert.equal(re.scopeIsCurrent(scope),true);
  await re.signOut();f.newBrowser();assert.equal((await f.session().status()).status,'signed-out');
- const no=f.session();await no.signIn({remember:false});await assert.rejects(no.remember(),{code:'denied'});
+ const no=f.session();await enterSession(no,{remember:false});await assert.rejects(no.remember(),{code:'denied'});
  f.newBrowser();assert.equal((await f.session().status()).status,'signed-out');
 });
 test('temporary service failure retains a locked restoration record; subject mismatch and logout fence',async()=>{
- const f=sessions(),s=f.session(),scope=await s.signIn({remember:true});await s.remember();s.lock();assert.equal(s.scopeIsCurrent(scope),false);
+ const f=sessions(),s=f.session(),scope=await enterSession(s,{remember:true});await s.remember();s.lock();assert.equal(s.scopeIsCurrent(scope),false);
  f.down(true);await assert.rejects(s.restore(),{code:'unavailable'});assert.equal((await s.status()).status,'verification-required');assert.equal(await s.acquireScope(),null);
  f.down(false);await s.restore();f.renewPatch(r=>({...r,subject:'user_B'}));await assert.rejects(s.recheck(),{code:'denied'});assert.equal((await s.status()).status,'signed-out');
 });
 test('failed remote logout is non-authorizing and survives browser restart; retry only exact prior grant',async()=>{
- const f=sessions(),s=f.session(),scope=await s.signIn({remember:true});await s.remember();
+ const f=sessions(),s=f.session(),scope=await enterSession(s,{remember:true});await s.remember();
  f.pending(true);const op=s.signOut();assert.equal(s.scopeIsCurrent(scope),false);assert.equal((await op).providerRevoked,false);
  f.newBrowser();const re=f.session();assert.deepEqual(await re.status(),{status:'signed-out',revocationPending:true});await assert.rejects(re.restore(),{code:'denied'});
- await assert.rejects(re.signIn({remember:true}),{code:'unavailable'});f.pending(false);assert.equal(await re.retryRevocation(),true);f.subject('user_B');assert.equal((await re.signIn({remember:false})).subject,'user_B');
+ await assert.rejects(re.signIn({remember:true}),{code:'unavailable'});f.pending(false);assert.equal(await re.retryRevocation(),true);f.subject('user_B');assert.equal((await enterSession(re,{remember:false})).subject,'user_B');
 });
 test('logout during interactive sign-in cannot attach a late reply; failed cleanup stays revocation-only',async()=>{
  const durable=port(),volatile=port(),r=receipt(true);
  let finish,entered;const started=new Promise(resolve=>entered=resolve),waiting=new Promise(resolve=>finish=resolve);
  const client={signIn:async()=>{entered();return waiting},renew:async()=>{throw Error('must not renew')},revoke:async h=>{assert.equal(h,r.handle);return {revoked:true,providerRevoked:false}}};
  const s=createFirstPartySession({client,durable,volatile,now:clock});
- const signin=s.signIn({remember:true});const rejected=assert.rejects(signin,{code:'cancelled'});await started;await s.signOut();finish(r);await rejected;
+ const signin=s.signIn({remember:true});const rejected=assert.rejects(signin,{code:'cancelled'});await started;await s.signOut();finish({...r,expiresAt:at+120000,confirmation:true});await rejected;
  assert.equal(await s.acquireScope(),null);assert.equal((await durable.load()).kind,'revoke');assert.equal((await s.status()).revocationPending,true);
 });
 test('no restore or automatic repair of contradictory profile records',async()=>{
- const f=sessions(),s=f.session();await s.signIn({remember:true});await s.remember();
+ const f=sessions(),s=f.session();await enterSession(s,{remember:true});await s.remember();
  await f.volatile.save({...await f.volatile.load(),subject:'user_B'});
  const next=f.session();await assert.rejects(next.restore(),{code:'storage'});assert.equal(await next.acquireScope(),null);assert.deepEqual(f.calls,['signIn']);
 });
@@ -105,7 +107,7 @@ test('new session port drives existing workspace router: A/B/A themes persist in
  const make=session=>createWorkspaceRouter({selectionRepository:repo(WORKSPACE_SELECTION_KEY),localRepository:repo(STATE_KEY),accountRepository:repo,accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
  const s=f.session(),router=make(s),boot=r=>r.run({type:'boot'}),op=(r,b,type,fields={})=>r.run({type,workspaceEpoch:b.workspace.epoch,...fields});
  async function enter(r,session,subject,remember=false){
-  f.subject(subject);assert.ok((await r.beginAccount()).ok);await session.signIn({remember});assert.ok((await r.attachAccount()).ok);if(remember)await session.remember();
+  f.subject(subject);assert.ok((await r.beginAccount()).ok);await enterSession(session,{remember});assert.ok((await r.attachAccount()).ok);if(remember)await session.remember();
   return boot(r);
  }
  const a=await enter(router,s,'user_A',true);assert.ok(a.ok);assert.equal(a.state.theme.preset,'harbor');assert.ok((await op(router,a,'theme',{patch:{preset:'forest'}})).ok);
@@ -118,14 +120,26 @@ test('new session port drives existing workspace router: A/B/A themes persist in
  await next.restore();assert.ok((await r2.attachAccount()).ok);assert.equal((await boot(r2)).state.theme.preset,'forest');
  await r2.signOutAccount();assert.equal((await boot(r2)).code,'workspace-locked');assert.equal((await next.status()).status,'signed-out');
 });
-test('account intent mismatch from the browser return denies without redeeming, cancellation releases listeners',async()=>{
- const f=fixture();f.flow(()=>CALLBACK+'-mismatch');
- await assert.rejects(f.client.signIn({email:'user_a@example.test'}),{code:'account-mismatch'});
+test('provider denial from browser return denies without redeeming; cancellation releases listeners',async()=>{
+ const f=fixture();f.flow(()=>CALLBACK+'-denied');
+ await assert.rejects(f.client.signIn({}),{code:'denied'});
  assert.deepEqual(f.calls,['metadata','start']);
  f.flow(()=>CALLBACK);
- assert.equal((await f.client.signIn({email:'user_a@example.test'})).email,'user_a@example.test');
+ assert.equal((await f.client.signIn({})).email,'user_a@example.test');
  const g=fixture();
- await assert.rejects(g.client.signIn({email:'not-an-email'}),{code:'denied'});assert.deepEqual(g.calls,[]);
  const abort=new AbortController();abort.abort();
- await assert.rejects(g.client.signIn({email:'user_a@example.test',signal:abort.signal}),{code:'cancelled'});
+ await assert.rejects(g.client.signIn({signal:abort.signal}),{code:'cancelled'});
+});
+
+test('verified preview is non-authorizing until matching confirmation; lost browser preview is revoke-only',async()=>{
+ const f=sessions(),s=f.session(),p=await s.signIn({remember:true});
+ assert.equal((await s.status()).status,'confirmation-required');
+ assert.equal(await s.acquireScope(),null);assert.equal((await f.durable.load()).kind,'revoke');
+ assert.ok(!JSON.stringify(await f.durable.load()).includes('@'));
+ const next=f.session();await assert.rejects(next.confirm(crypto.randomUUID()),{code:'denied'});
+ assert.equal(await next.acquireScope(),null);
+ assert.equal((await next.confirm(p.confirmationId)).scope.subject,'user_A');
+ await next.signOut();await next.signIn({remember:true});f.newBrowser();
+ const re=f.session();assert.equal((await re.status()).revocationPending,true);
+ assert.equal(await re.acquireScope(),null);assert.equal(await re.retryRevocation(),true);
 });
