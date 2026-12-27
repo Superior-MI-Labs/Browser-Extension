@@ -770,3 +770,99 @@ test('versioned application context exposes only requested methods and projected
   system.revoke();assert.equal((await system.context.backup.export()).ok,false);
   store.dispose();
 });
+
+test('health inspection is local-session gated, read-only and exposes no archive contents',async()=>{
+  const f=recoveryFixture(null),{preview}=await f.run(recoveryReview());
+  assert.ok((await f.run(commitRecovery(preview))).ok);
+  const epoch=f.raw().recoveryEpoch,request={type:'health.inspect',recoveryEpoch:epoch};
+  assert.equal((await f.run(request)).ok,false);
+  await f.run({type:'session.enter',mode:'local',recoveryEpoch:epoch});
+  const before=structuredClone(f.raw()),result=await f.run(request);
+  assert.ok(result.ok);assert.deepEqual(f.raw(),before);
+  assert.deepEqual(result.inspection,{archive:'present',snapshotBytes:new TextEncoder().encode(JSON.stringify(before)).byteLength,revision:before.revision});
+  assert.equal(f.writes(),1);
+  const {inspectStorage}=await import('../extension/engine/health.js');
+  assert.deepEqual(await inspectStorage({private:'x'},{loadArchive:async()=>{throw Error('secret');}}),
+    {archive:'unavailable',snapshotBytes:15});
+});
+
+test('health report is an allowlisted projection, distinguishes normal inactivity from faults and never exposes private values',async()=>{
+  const {healthReport}=await import('../extension/engine/health.js');
+  const f=fixture();await start(f);await f.run(install());
+  await f.run({type:'app.data',id:'lab',value:{label:'private-text'}});
+  await f.run({type:'profile.save',name:'private-layout',desktopId:'main'});
+  const state=f.get(),diagnostics={grants:{available:true,permissions:['storage','tabs'],origins:['https://private.test/*']},
+    services:[{available:true,title:'private-title'},{faulted:true,available:false},{available:false,faulted:false}],
+    connections:{installation:{status:'local',id:'private-id'},account:'private-account'}};
+  const report=healthReport({state,diagnostics,reachable:true,writeStatus:'failed',version:'0.12.0',
+    inspection:{archive:'present',snapshotBytes:123,revision:state.revision,snapshot:'private-archive'}});
+  assert.equal(report.permissions,'unexpected');assert.equal(report.worker,'responding');
+  assert.equal(report.storage.lastObservedSave,'failed');assert.equal(report.storage.recoveryArchive,'present');
+  assert.deepEqual(report.services,{registered:3,available:1,faulted:1,inactive:1});
+  assert.equal(report.installation,'local');assert.equal(report.totals.installed,6);
+  assert.equal(JSON.stringify(report).includes('private'),false);
+  const unavailable=healthReport({state,diagnostics,reachable:false,writeStatus:'failed',version:'secret'});
+  assert.equal(unavailable.worker,'unavailable');assert.equal(unavailable.storage.configuration,'cached');
+  assert.equal(unavailable.storage.lastObservedSave,'failed');assert.equal(unavailable.permissions,'unavailable');
+  assert.equal(unavailable.services,null);assert.equal(unavailable.totals,null);assert.equal(unavailable.build,'unknown');
+});
+
+test('health preserves last failed save after reads, clears it only on observed successful write and expires an inspection on revision changes',async()=>{
+  const f=fixture();await start(f);let offline=false;
+  const api={runtime:{getManifest:()=>({version:'0.12.0'}),sendMessage:m=>offline?Promise.reject(Error('private')):f.run(m)},
+    storage:{onChanged:{addListener(){},removeListener(){}}}};
+  const store=await createStore(api,productionRegistry,null);
+  assert.equal(store.health().storage.lastObservedSave,'not-observed');
+  assert.ok((await store.inspectHealth()).ok);assert.ok(store.health().storage.snapshotBytes>0);
+  f.block(true);assert.equal((await store.theme({preset:'frost'})).ok,false);
+  assert.equal(store.health().storage.lastObservedSave,'failed');assert.equal(store.isPersistent(),false);
+  assert.ok((await store.refresh()).ok);assert.equal(store.health().storage.lastObservedSave,'failed');
+  assert.equal(store.health().storage.configuration,'readable');assert.equal(store.isPersistent(),false);
+  f.block(false);assert.ok((await store.theme({preset:'frost'})).ok);
+  assert.equal(store.health().storage.lastObservedSave,'saved');assert.equal(store.health().storage.snapshotBytes,null);
+  assert.equal(store.isPersistent(),true);
+  offline=true;assert.equal((await store.refresh()).ok,false);assert.equal(store.health().worker,'unavailable');
+  assert.equal(store.health().services,null);assert.equal(store.health().permissions,'unavailable');
+  offline=false;await store.refresh();assert.equal(store.health().worker,'responding');store.dispose();
+});
+
+test('only mounted System context exposes local health and check commands',async()=>{
+  const {createAppContext}=await import('../extension/engine/app-context.js');
+  const f=fixture();await start(f);await f.run(install());await f.run(w('open','lab'));await f.run(w('open','system'));
+  const api={runtime:{sendMessage:m=>f.run(m)},storage:{onChanged:{addListener(){},removeListener(){}}}};
+  const store=await createStore(api,productionRegistry,null);
+  const scope=id=>createAppContext({app:productionRegistry.get(id),registry:productionRegistry,store,desktopId:'main',bounds:()=>B,open:()=>{}});
+  const lab=scope('lab'),system=scope('system');
+  assert.equal(lab.context.system,undefined);assert.equal(system.context.system.get().health.permissions,'expected');
+  assert.deepEqual(await system.context.system.checkHealth(),{ok:true});
+  assert.ok(system.context.system.get().health.storage.snapshotBytes>0);
+  system.revoke();assert.equal(system.context.system.get(),null);assert.equal((await system.context.system.checkHealth()).ok,false);
+  lab.revoke();store.dispose();
+});
+
+test('a late failed renderer read cannot replace newer health evidence',async()=>{
+  const f=fixture();await start(f);let deferred=null;
+  const api={runtime:{sendMessage:m=>{
+    if(deferred===false){return new Promise(resolve=>{deferred=resolve;});}
+    return f.run(m);
+  }},storage:{onChanged:{addListener(){},removeListener(){}}}};
+  const store=await createStore(api,productionRegistry,null);
+  deferred=false;const slow=store.refresh();
+  assert.equal(typeof deferred,'function');
+  assert.ok((await store.theme({preset:'frost'})).ok);
+  deferred({ok:false,message:'late unavailable'});
+  await slow;
+  assert.equal(store.health().worker,'responding');assert.equal(store.health().storage.lastObservedSave,'saved');
+  assert.equal(store.get().theme.preset,'frost');store.dispose();
+});
+
+test('health distinguishes a responding worker with unavailable state from transport loss',async()=>{
+  const f=fixture();await start(f);let failure=false;
+  const api={runtime:{sendMessage:m=>failure?Promise.resolve({ok:false,message:'Framework storage or service unavailable.'}):f.run(m)},
+    storage:{onChanged:{addListener(){},removeListener(){}}}};
+  const store=await createStore(api,productionRegistry,null);
+  failure=true;assert.equal((await store.refresh()).ok,false);
+  assert.equal(store.health().worker,'responding-no-state');assert.equal(store.health().storage.configuration,'cached');
+  assert.equal(store.health().permissions,'unavailable');assert.equal(store.health().services,null);
+  store.dispose();
+});

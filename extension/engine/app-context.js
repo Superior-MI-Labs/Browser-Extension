@@ -53,9 +53,10 @@ export function createAppContext({app,registry,store,desktopId,bounds,open}){
     action:(type,id,name)=>['create','switch','rename','delete'].includes(type)?command(()=>store.desktop(type,id,name,desktopId)):Promise.resolve(invalid())
   });
   if(caps.has('system-view'))ctx.system=Object.freeze({
-    get:()=>live()?{notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
+    get:()=>live()?{health:store.health(),notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
       apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,enabled:!store.get().disabled.includes(id),capabilities:[...capabilities]}))}:null,
     notices:(type,id)=>['readAll','dismiss','clear'].includes(type)?command(()=>store.notices(type,id)):Promise.resolve(invalid()),
+    checkHealth:()=>command(()=>store.inspectHealth()),
     pause:()=>command(()=>store.pause()),exit:()=>command(()=>store.exitLocal())
   });
   if(caps.has('backup'))ctx.backup=Object.freeze({

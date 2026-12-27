@@ -275,6 +275,34 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         sys.get_by_role("button",name="Services",exact=True).click()
         expect(sys.get_by_text("Available",exact=True)).to_be_visible()
         full.screenshot(path=str(out/"system-center.png"),animations="disabled")
+        # Worker-derived, redacted health report; both compact and full desktop
+        # can inspect without changing configuration or exporting private values.
+        sys.get_by_role("button",name="Health",exact=True).click()
+        health=sys.get_by_role("region",name="System health")
+        expect(health.get_by_text("Expected storage-only grants",exact=True)).to_be_visible()
+        expect(health.get_by_text("Responding",exact=True)).to_be_visible()
+        health.get_by_role("button",name="Run health check").click()
+        expect(health.get_by_text("Inspection complete. No configuration test writes were performed.")).to_be_visible()
+        expect(health.get_by_text("Empty",exact=True)).to_be_visible()
+        with full.expect_download() as health_download:
+            health.get_by_role("button",name="Download health report").click()
+        health_file=tmp/"health.json";health_download.value.save_as(str(health_file))
+        diagnostic=json.loads(health_file.read_text())
+        assert set(diagnostic)=={"format","version","build","scope","worker","storage","permissions","installation","session","services","totals"}
+        assert diagnostic["format"]=="superior-mi-desktop-health" and diagnostic["permissions"]=="expected"
+        assert diagnostic["storage"]["snapshotBytes"]>0 and diagnostic["storage"]["recoveryArchive"]=="empty"
+        assert diagnostic["installation"]=="local" and diagnostic["session"]=="desktop"
+        known_installation=full.evaluate("async()=>(await chrome.storage.local.get('smi.connections.installation.v1'))['smi.connections.installation.v1'].id")
+        assert known_installation not in health_file.read_text() and "Qualification layout" not in health_file.read_text()
+        full.screenshot(path=str(out/"system-health.png"),animations="disabled")
+        compact_system=p.get_by_role("region",name="System")
+        compact_system.get_by_role("button",name="Health",exact=True).click()
+        compact_health=compact_system.get_by_role("region",name="System health")
+        expect(compact_health.get_by_role("button",name="Run health check")).to_be_visible()
+        compact_health.get_by_role("button",name="Run health check").click()
+        expect(compact_health.get_by_text("Inspection complete. No configuration test writes were performed.")).to_be_visible()
+        # Each renderer has its own inspection details; normal read/refresh
+        # does not claim a test write or persist health telemetry.
         # Exercise actual local export, file-picker import and confirmed restore.
         sys.get_by_role("button",name="Backup",exact=True).click()
         with full.expect_download() as downloaded:
@@ -368,7 +396,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not denied["ok"]
         assert not errors,errors
         assert not network,network
-        print("PASS storage-only MV3 package, activation lifecycle, local configuration backup, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
+        print("PASS storage-only MV3 package, activation lifecycle, local configuration backup, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, redacted local health diagnostics, service probe, pause/resume, serialized storage and responsive bounds")
     finally:ctx.close()
     # Reopen the same unpacked extension and browser profile, with a new worker.
     restarted=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},

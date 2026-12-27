@@ -253,3 +253,6 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .recovery-controls label{display:grid;gap:5px;font-size:12px}
 .recovery-controls input[type="file"]{display:block;width:100%;margin-top:8px;color:var(--ink)}
 .recovery-screen .backup-summary{margin-bottom:8px}
+
+.health-warning{border-color:var(--gold);color:var(--ink);box-shadow:inset 3px 0 var(--gold)}
+.health-row .catalog-tag{white-space:normal;max-width:100%;overflow-wrap:anywhere}

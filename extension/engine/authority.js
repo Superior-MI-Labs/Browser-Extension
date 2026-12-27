@@ -11,6 +11,7 @@ import {permissionReport} from './permissions.js';
 import {createServiceManager} from './services.js';
 import {decodeSession,desktopAvailable,isSessionOperation,changeSession} from './session.js';
 import {createBackup,validateBackup,MAX_BACKUP_CHARS} from './backup.js';
+import {inspectStorage} from './health.js';
 import {storedStateStatus,isRecoveryOperation,runRecovery,validEpoch} from './recovery.js';
 export const STATE_KEY='smi.framework.v2';
 export const LEGACY_KEY='smi.desktop.engine.v1';
@@ -40,9 +41,9 @@ export function createAuthority({registry,repository,readGrants,services=createS
   function run(message){
     return queue(async()=>{
       if(!plain(message)||typeof message.type!=='string')return error('Invalid framework request.');
-      let state,grants,inventory;
+      let state,grants,inventory,raw;
       try{
-        const raw=await repository.load(),status=storedStateStatus(raw);
+        raw=await repository.load();const status=storedStateStatus(raw);
         if(isRecoveryOperation(message.type)){
           if(status!=='ready')services.suspend();
           return await runRecovery({raw,message,registry,repository,makeState:(configuration,commit)=>{
@@ -70,6 +71,10 @@ export function createAuthority({registry,repository,readGrants,services=createS
       if(message.type==='boot'||message.type==='read')return respond();
       if((message.recoveryEpoch??null)!==state.recoveryEpoch)return respond({...error('Desktop storage was recovered. Reload the desktop.'),code:'storage-epoch-changed'});
       if(!desktopAvailable(state.session)&&!isSessionOperation(message.type))return respond(error(state.session.entryRequired?'Enter the local workspace first.':'Resume the local workspace first.'));
+      if(message.type==='health.inspect'){
+        const inspection=await inspectStorage(raw,repository);
+        return respond({ok:true,inspection:{...inspection,revision:state.revision}});
+      }
       if(message.type==='backup.export'){
         const backup=createBackup(state);
         return respond(backup.length<=MAX_BACKUP_CHARS?{ok:true,backup}:error('Desktop configuration exceeds backup size limit.'));
@@ -159,10 +164,10 @@ export function createAuthority({registry,repository,readGrants,services=createS
       if(event)next=addNotice(next,event,detail,clock());
       next={...next,revision:state.revision+1};
       try{await repository.save(next);}
-      catch{return respond(error('Could not save the change. Try again.'));}
+      catch{return respond({...error('Could not save the change. Try again.'),code:'storage-write-failed'});}
       state=next;
-      try{services.reconcile(state,grants);}catch{return respond(error('Saved; local service reconciliation failed. Reopen the desktop.'));}
-      return respond(reply);
+      try{services.reconcile(state,grants);}catch{return respond({...error('Saved; local service reconciliation failed. Reopen the desktop.'),saved:true});}
+      return respond({...reply,saved:true});
     });
   }
   return {run};

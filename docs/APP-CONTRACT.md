@@ -29,12 +29,14 @@ Start with [app-template.js](../examples/app-template.js), or see the actual opt
 | app-storage | `storage.get(), storage.save(value)` scoped to the descriptor ID |
 | workspace-profiles (Workspace only) | `profiles.list(), profiles.action(type,name,replace)` |
 | workspace-desktops (Workspace only) | `desktops.list(), desktops.action(type,id,name)` |
-| system-view (System only) | `system.get(), system.notices(type,id), system.pause(), system.exit()` |
+| system-view (System only) | `system.get(), system.checkHealth(), system.notices(type,id), system.pause(), system.exit()` |
 | backup (System only) | `backup.export(), backup.preview(text), backup.restore(text,revision)` |
 | connection-view (Connections only) | `connections.get(), connections.refresh()` |
 | service-probe | `probe()` scoped to the descriptor ID |
 
 Live context availability follows installation, activation, local session, mounted window and active virtual desktop. Closing/removing a window, switching away, returning to welcome, pausing, invalidating the renderer or failed mounting revokes the context. Minimize/hide does not unmount. Revoked actions fail, getters return null or empty lists, and subscriptions stop. A previously accepted worker operation may still finish; guard asynchronous DOM updates with the mount cleanup flag. Scoped UI contexts are an engineering boundary; the worker independently validates requests and all trusted extension code still has its granted extension APIs.
+
+The protected System getter includes a versioned redacted health report; `system.checkHealth()` triggers a read-only inspection, returns the ordinary projected acknowledgment, and updates the getter. Inspected archive presence and serialized size are valid only for the observed revision.
 
 ## Service contract and upgrades
 

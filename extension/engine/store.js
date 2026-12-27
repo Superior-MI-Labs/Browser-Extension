@@ -1,9 +1,13 @@
 import {catalog,enabledIds} from './applications.js';
+import {healthReport} from './health.js';
 import {STATE_KEY,LEGACY_KEY} from './authority.js';
 export {LEGACY_KEY as KEY};
 /** Renderer proxy. Window and app data writes all go through one background owner. */
 export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>{}}={}){
-  let state,diagnostics,persistent=true,disposed=false;
+  let state,diagnostics,inspection,persistent=true,disposed=false,reachable=false,responseReceived=false,writeStatus='not-observed';
+  let sent=0,observed=0,writeObserved=0,version='unknown';
+  try{version=api.runtime.getManifest?.()?.version;}catch{}
+  const health=()=>healthReport({state,diagnostics,inspection,reachable,responseReceived,writeStatus,version});
   const listeners=new Set();
   let sync=null,permissionsChanged=null;
   function dispose(){
@@ -13,20 +17,33 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
     listeners.clear();
   }
   const notify=()=>{for(const fn of [...listeners])if(listeners.has(fn)){try{fn(state,persistent);}catch{console.warn('Desktop subscriber failed.');}}};
-  function invalidate(){dispose();diagnostics=undefined;persistent=false;try{onInvalidated();}catch{}return {ok:false,message:'Reload the desktop after storage recovery.'};}
+  function invalidate(){dispose();diagnostics=inspection=undefined;reachable=responseReceived=persistent=false;try{onInvalidated();}catch{}return {ok:false,message:'Reload the desktop after storage recovery.'};}
   async function send(request){
     if(disposed)return {ok:false,message:'Desktop closed.'};
-    let result;
-    try{result=await api.runtime.sendMessage({channel:'smi.framework.v2',...request,recoveryEpoch:state?.recoveryEpoch??null});}
+    const sequence=++sent;let result,received=false;
+    try{result=await api.runtime.sendMessage({channel:'smi.framework.v2',...request,recoveryEpoch:state?.recoveryEpoch??null});received=typeof result?.ok==='boolean';}
     catch{result={ok:false,message:'Background service unavailable.'};}
     if(disposed)return {ok:false,message:'Desktop closed.'};
     if(state&&(['storage-damaged','storage-unsupported','storage-epoch-changed'].includes(result?.code)||
       (result?.state&&(result.state.recoveryEpoch??null)!==(state.recoveryEpoch??null))))return invalidate();
-    if(result?.state&&(!state||result.state.revision>=state.revision)){
-      state=result.state;diagnostics=result.diagnostics;
+    // A delayed response cannot restore stale health or clear a newer failure.
+    // A later healthy read is not evidence that a failed save was retried.
+    if(sequence>=writeObserved&&(result?.saved===true||result?.code==='storage-write-failed')){
+      writeObserved=sequence;writeStatus=result.saved===true?'saved':'failed';
     }
-    if(!result?.state)diagnostics=undefined;
-    persistent=Boolean(result?.state)&&!String(result?.message??'').startsWith('Could not save');
+    // State revisions remain monotonic even if the browser delivers replies
+    // in a different order from the requests.
+    const newer=!!result?.state&&(!state||result.state.revision>state.revision);
+    if(result?.state&&(newer||(sequence>=observed&&result.state.revision===state?.revision)))state=result.state;
+    if(sequence>=observed){
+      observed=sequence;responseReceived=received;reachable=Boolean(result?.state&&result.diagnostics&&result.state.revision===state.revision);
+      diagnostics=reachable?result.diagnostics:undefined;
+      if(reachable&&result.inspection?.revision===state.revision)inspection=result.inspection;
+    }else if(newer){
+      reachable=false;diagnostics=undefined;
+    }
+    if(!reachable||inspection?.revision!==state?.revision)inspection=undefined;
+    persistent=reachable&&writeStatus!=='failed';
     if(state)notify();
     return result??{ok:false,message:'No framework response.'};
   }
@@ -42,7 +59,8 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
   await send({type:'read'});
   if(disposed)throw new Error('Desktop storage changed during startup.');
   return Object.freeze({
-    get:()=>state,isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,
+    get:()=>state,isActive:()=>!disposed,isPersistent:()=>persistent,diagnostics:()=>diagnostics,health,
+    inspectHealth:()=>send({type:'health.inspect'}),
     catalog:()=>catalog(registry,state.installed,state.disabled),
     enabled:()=>enabledIds(state.installed,state.disabled),
     dispatch:(action,bounds,desktopId=state.desktops.active.id)=>send({type:'window',action,bounds,desktopId}),
