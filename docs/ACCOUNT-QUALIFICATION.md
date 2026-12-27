@@ -212,3 +212,12 @@ Verified attachment also enters the authenticated partition during private
 preparation if an obsolete record retains a local entry/pause bit. This
 preserves account preferences and avoids another renderer-side confirmation.
 A status-transport failure offers explicit retry on the same entry screen.
+
+Exact hardened source `29753c41480940f487f006a961a33ad3e45bf720` passed
+[CI 52167511654](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52167511654):
+155 Node tests, packaging audit, real Chromium (offline exact package and
+synthetic identity transport) and pinned upgrade qualification. The
+[controlled artifact 17998498054](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52167511654/artifacts/17998498054)
+matches its receipt, archive digest and independent build:
+`e949cddfb1a0460c1dab3e7645b4b587dfa15e6994831d884f560396f6fa772b`.
+Live provider testing remains outstanding. The staging gateway is not activated.
