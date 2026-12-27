@@ -123,3 +123,12 @@ Platform candidate `4f9469383e5b802f4b45b38c04b4b12c12b19bf9` passed
 Local extension tests: 152 Node and 3 packaging checks passed, normal archive
 byte-identical. Exact packaged Chromium CI and real-provider testing remain
 separate gates; no live authorization has been granted by these tests.
+
+Exact extension source `7d6fb99d2dea4694d61e963766a98aa20b6f9f29` passed
+[CI 52153115200](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52153115200),
+including packaged Chromium and pinned upgrade checks. [Controlled artifact
+17992613433](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52153115200/artifacts/17992613433)
+was verified against its GitHub digest, paired commit receipt and independent
+local build SHA-256 `90caa6b0d33f4eef0bb391caaa58217d7408eedc0c8259f4a7456049e7986b62`.
+The staging service remains disabled and suspended pending installation and
+operator readiness for live testing. No new live account test result.

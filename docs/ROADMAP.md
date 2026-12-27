@@ -136,3 +136,5 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   extension exact browser CI and real-provider two-browser testing pending.
   Remaining milestones 3, 9 and 10 stay open (7/10 local checkpoints qualified).
   See [account qualification](ACCOUNT-QUALIFICATION.md#0190--provider-based-sign-in-and-explicit-verified-account-preview-2026-12-27).
+
+- **0.19.0 exact software qualification:** [CI 52153115200](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52153115200) passed; controlled package checked against the exact gateway/desktop commits and reproducible local archive. Live account selection, switching and persistence remain open; staging is suspended until the next scheduled test.
