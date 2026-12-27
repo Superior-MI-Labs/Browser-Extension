@@ -79,6 +79,28 @@ The user accepted the [Security Core decision record](SECURITY-CORE.md), themed 
   precede the coordinated live test. No live release acceptance, no live
   deployment in this checkpoint. Milestones 3, 9 and 10 remain open.
 
+
+- **0.17.0 exact candidate / staged gateway preflight (2026-12-27):** desktop
+  `4106b4b20cd547e42663a6566b6e99eb6db687ab` passed
+  [CI 52141846337](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52141846337),
+  including actual Chromium lifecycle, pinned local upgrade, 149 Node and 3
+  Python checks. Downloaded [controlled test artifact](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52141846337/artifacts/17988213352)
+  outer SHA-256 `45ff8bf8f7398a05f5013ddd21acf6427f7d104a18a268c103e8d092106f180d`;
+  inner SHA-256 `8445d838b7709e97b6d4298b1a4fe163d79321e6d78176de94f9511ee634d1e6`
+  matches the deterministic build. Exact Platform `dd5f14d4277eb2b5cea462ac095cd88db876bab6`
+  deployed on the reserved free-tier staging service: closed deploy
+  `dep-dcokak59fdbs7391ll30` verified health and closed metadata; bounded
+  startup preflight `dep-dcokck3tqb8s7383vbog` verified exact live metadata
+  and application-scoped, expiring staging credential configuration. No real
+  provider authentication, provider revocation, or user session was attempted.
+  Service suspended immediately and both activation flags saved disabled.
+  Operator may install the verified ZIP in Chrome and Vivaldi; explicitly
+  reopen a bounded window only after both are ready. AuthKit exchange and
+  account choice, live A/B/A isolation, remembered/nonremembered restart,
+  and actual provider revocation remain unqualified. Settings are local per
+  account/browser; old Connect partitions are not migrated. No production
+  changes, no new paid resources. Milestones 3, 9, 10 remain open (7/10).
+
 ## Post-V1 direction (separate development phases)
 
 1. Extend Security Core policy/threat model for privileged integrations.

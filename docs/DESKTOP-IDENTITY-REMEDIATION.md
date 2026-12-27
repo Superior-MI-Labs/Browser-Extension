@@ -223,3 +223,24 @@ until that CI succeeds and the pinned isolated service is configured, deployed
 closed, verified, and activated for an operator-coordinated test window.
 The free service is intentionally ephemeral; persistent production-grade
 storage across service replacement is still a release gate. No paid resources.
+
+
+### Exact integrated candidate and operator preflight (2026-12-27)
+
+The exact desktop CI and both outer/inner SHA-256 checks passed; consult
+[ROADMAP.md](ROADMAP.md) for source and deployment receipts. The dedicated
+AuthKit application has a seven-day application-scoped staging secret; the
+ledger key is server-only. The reserved service was repointed to the reviewed
+Platform branch, verified closed over HTTPS, then briefly activated to verify
+its exact metadata and startup. It is suspended with both activation flags
+saved disabled. No real sign-in or revocation was attempted. Do not share
+credentials, token payloads, or account identifiers in test reports.
+
+Operator sequence after explicit activation: install 0.17.0 over the existing
+controlled test directory (not the legacy production extension), reload both
+normal browser profiles, then verify A/B/A sign-in and settings isolation,
+opt-in restart, explicit lock/recheck, sign-out and subsequent account choice,
+and nonremembered restart. Stop on an unexpected account or ambiguous result;
+report only the redacted outcome. These checks must occur within the finite
+activation window; no remembered staging grant is promised beyond it. The
+production ledger durability and final release qualification are still gates.
