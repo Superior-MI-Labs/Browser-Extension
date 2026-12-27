@@ -40,3 +40,12 @@ The historical Platform R4 proposal suggests separately authenticated Hub confir
 - Explicit approved exact rebuild binding, permissions review, supported approval contract, actual browser/worker account lifecycle and managed durable enrollment/revocation readiness. Do not move to live remote dispatch until these prerequisites qualify.
 
 All source references are historical pinned reads; no host settings, other repositories, provider accounts, consent, production packages, or runtime manifest were changed.
+
+
+## Offline possession candidate — 2026-12-26
+
+The rebuild now has a qualification-only local key owner based on the reviewed, pinned installation proof and IndexedDB modules above. The signer accepts **only** `https://rebuild-installation.invalid/companion`, a reserved synthetic resource; the store uses a separate qualification database (`smi-rebuild-fixture-installation-v1`). A narrow local service exposes only status and explicit preparation; status never creates a key, operations serialize, loaded signers close immediately and the projection contains no key material, account identity, enrollment or remote access. No arbitrary message or signing/reset route, actual network, runtime integration, permission addition or persistent account association. The desktop inventory UUID is not changed. A fixture key is not a future enrolled key and must not be migrated into the shipped package.
+
+The port includes the reviewed proof/crypto negatives (wrong key, resource, purpose, expiry, concurrency, mutable challenge and nonextractability) and service isolation tests. 70/70 extension unit tests passed locally; rebuilt 0.6.2 runtime ZIP SHA-256 remained `396f5f48443b728ca650f1129afb02419cfd352aa092f040cafa3f6ac21f7bf5`. A separate actual browser persistence/restart/profile/corruption suite was adapted as `python3 tests/installation_storage_browser.py` and syntax-checked; execution is deferred to the next batched browser qualification. No live account testing, enrollment, server approval decision or production mutation occurred. No new gateway or enrollment protocol is implied.
+
+The operator has requested build-first batched qualification to conserve usage. Continue approved offline preparation without repeatedly polling CI or the same human prerequisite; retain the live identity, independent approval, exact enrollment/lease and release gates before enabling any remote authority. Secure staging verifier credential and intended A/B subjects remain outstanding.
