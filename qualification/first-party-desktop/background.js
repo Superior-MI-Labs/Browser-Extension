@@ -16,7 +16,7 @@ const durable={load:()=>read(DURABLE_KEY),save:v=>write(DURABLE_KEY,v)};
 const volatile={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(VOLATILE_KEY))[VOLATILE_KEY]},
  save:async v=>{await sessionRestricted;await chrome.storage.session.set({[VOLATILE_KEY]:v})}};
 const alarm='smi-first-party-account-expiry';
-const hasPermission=()=>chrome.permissions.contains({permissions:['identity','storage','alarms'],origins:[ORIGIN+'/*']});
+const hasPermission=()=>chrome.permissions.contains({permissions:['storage','alarms'],origins:[ORIGIN+'/*']});
 const client=createFirstPartyClient({api:chrome,keys:profileKeys});
 const session=createFirstPartySession({client,durable,volatile,hasPermission,
  onExpiry:async expires=>{if(expires===null)await chrome.alarms.clear(alarm);else await chrome.alarms.create(alarm,{when:expires})}});

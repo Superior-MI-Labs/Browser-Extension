@@ -1,9 +1,9 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v1';
+export const PROTOCOL='smi.desktop-auth.v2';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
-export const CALLBACK='https://'+EXTENSION_ID+'.chromiumapp.org/oauth/desktop-auth-v1';
+export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
 const PROVIDER_CALLBACK=ORIGIN+'/desktop-auth/callback';
 const AUTHORIZE='https://api.workos.com/user_management/authorize';
@@ -11,6 +11,7 @@ const utf8=new TextEncoder();
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 export const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 export const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v)&&encode(Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)))===v;
+export const accountEmail=v=>typeof v==='string'&&v.length<=254&&/^[^@\s\x00-\x1f\x7f]+@[^@\s\x00-\x1f\x7f]+$/.test(v)?v.toLowerCase():null;
 export const subjectOk=v=>typeof v==='string'&&/^user_[A-Za-z0-9]{1,128}$/.test(v);
 export const fault=code=>Object.assign(Error('Desktop authentication '+code),{code});
 const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -28,28 +29,57 @@ export async function validatePair(pair){
  return Object.freeze({kty,crv,x,y});
 }
 export function validateReceipt(v,now=Date.now()){
- if(!exact(v,['protocol','handle','issuer','subject','expiresAt','absoluteExpiresAt','idleExpiresAt','remember'])||v.protocol!==PROTOCOL||v.issuer!==ORIGIN||!opaque(v.handle)||!subjectOk(v.subject)||typeof v.remember!=='boolean'||
+ if(!exact(v,['protocol','handle','issuer','subject','email','expiresAt','absoluteExpiresAt','idleExpiresAt','remember'])||v.protocol!==PROTOCOL||v.issuer!==ORIGIN||!opaque(v.handle)||!subjectOk(v.subject)||!accountEmail(v.email)||accountEmail(v.email)!==v.email||typeof v.remember!=='boolean'||
  ![v.expiresAt,v.absoluteExpiresAt,v.idleExpiresAt].every(Number.isSafeInteger)||
  !(now<v.expiresAt&&v.expiresAt<=now+330000&&v.expiresAt<=v.idleExpiresAt&&v.idleExpiresAt<=now+86405000&&v.idleExpiresAt<=v.absoluteExpiresAt&&v.absoluteExpiresAt<=now+604805000))throw fault('denied');
  return Object.freeze({...v});
 }
-function validAuthorize(v){
+function validAuthorize(v,email){
  if(typeof v!=='string'||v.length>2048)return false;
  try{
   const u=new URL(v),p=u.searchParams;
-  const expected={provider:'authkit',client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in'};
-  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===9&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
+  const expected={provider:'authkit',client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in',login_hint:email};
+  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===10&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
    p.getAll('state').length===1&&opaque(p.get('state'))&&p.getAll('code_challenge').length===1&&opaque(p.get('code_challenge'));
  }catch{return false}
 }
-function ticketFrom(href,state){
- if(typeof href!=='string'||href.length>2048)throw fault('denied');
- let u;try{u=new URL(href)}catch{throw fault('denied')}
- if(u.origin+u.pathname!==CALLBACK||u.hash||u.username||u.password||u.searchParams.size!==2||u.searchParams.getAll('state').length!==1||u.searchParams.get('state')!==state||u.searchParams.getAll('ticket').length!==1||!opaque(u.searchParams.get('ticket')))throw fault('denied');
- return u.searchParams.get('ticket');
+// Normal browser tab: use the profile's real cookie context, with no cookie,
+ // identity, history, or broad tab permissions. Only this created tab is observed.
+export async function browserReturn(api,url,signal){
+ let id,finish,fail,interval,timeout,done=false;
+ const promise=new Promise((resolve,reject)=>{finish=resolve;fail=reject});
+ // A rejection may precede the resolution of tabs.create.
+ void promise.catch(()=>{});
+ const settle=(code)=>{if(done)return;done=true;code?fail(fault(code)):finish()};
+ const inspect=href=>{
+  if(href===CALLBACK)settle();
+  else if(href===CALLBACK+'-mismatch')settle('account-mismatch');
+  else if(href===CALLBACK+'-denied')settle('denied');
+  else if(href===CALLBACK+'-unavailable')settle('unavailable');
+ };
+ const update=(tabId,change,tab)=>{if(tabId===id)inspect(change.url??tab.url)};
+ const remove=tabId=>{if(tabId===id)settle('cancelled')};
+ const abort=()=>settle('cancelled');
+ const check=async()=>{if(done||id===undefined)return;try{inspect((await api.tabs.get(id)).url)}catch{settle('cancelled')}};
+ try{
+  if(signal?.aborted)throw fault('cancelled');
+  api.tabs.onUpdated.addListener(update);api.tabs.onRemoved.addListener(remove);
+  signal?.addEventListener('abort',abort,{once:true});
+  timeout=setTimeout(()=>settle('timeout'),230000);
+  const tab=await api.tabs.create({url,active:true});id=tab.id;
+  if(!Number.isInteger(id))throw fault('unavailable');
+  if(!done){inspect(tab.url);void check();}
+  // Local browser API only, not a network poll; also keeps the bounded MV3 event alive.
+  interval=setInterval(()=>void check(),10000);
+  await promise;
+ }finally{
+  done=true;clearTimeout(timeout);clearInterval(interval);
+  api.tabs.onUpdated.removeListener(update);api.tabs.onRemoved.removeListener(remove);
+  signal?.removeEventListener('abort',abort);
+ }
 }
 export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
- if(api?.runtime?.id!==EXTENSION_ID||api.identity?.getRedirectURL('oauth/desktop-auth-v1')!==CALLBACK)throw fault('configuration');
+ if(api?.runtime?.id!==EXTENSION_ID||!api.tabs?.create)throw fault('configuration');
  let signingIn=false;
  async function request(op,body){
   const url=ORIGIN+'/desktop-auth/'+op,signal=AbortSignal.timeout(12000);
@@ -74,19 +104,21 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
   };
   return {jwk,prove};
  }
- async function signIn({remember=false}={}){
-  if(signingIn)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
+ async function signIn({remember=false,email,signal}={}){
+  if(signingIn)throw fault('busy');if(typeof remember!=='boolean'||!accountEmail(email))throw fault('denied');email=accountEmail(email);
   signingIn=true;
   try{
+   if(signal?.aborted)throw fault('cancelled');
    const m=await request('metadata');
    if(!exact(m,['protocol','namespace','clientId','callback','providerCallback'])||m.protocol!==PROTOCOL||m.namespace!==ORIGIN||m.clientId!==CLIENT_ID||m.callback!==CALLBACK||m.providerCallback!==PROVIDER_CALLBACK)throw fault('denied');
    const {jwk,prove}=await key(true),state=random(),verifier=random(),challenge=await hash(verifier);
-   const r=await request('start',{state,challenge,remember,key:jwk,proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y])});
-   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl))throw fault('denied');
-   const href=await api.identity.launchWebAuthFlow({url:r.authorizationUrl,interactive:true});
-   const ticket=ticketFrom(href,state);
+   const r=await request('start',{state,challenge,remember,email,key:jwk,proof:await prove('start',[state,challenge,remember,email,jwk.x,jwk.y])});
+   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,email))throw fault('denied');
+   await browserReturn(api,r.authorizationUrl,signal);
+   if(signal?.aborted)throw fault('cancelled');
+   const ticket=state;
    const receipt=validateReceipt(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
-   if(receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
+   if(receipt.email!==email||receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
    return receipt;
   }finally{signingIn=false}
  }

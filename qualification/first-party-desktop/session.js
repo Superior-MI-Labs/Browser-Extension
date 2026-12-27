@@ -2,8 +2,8 @@
 // a fresh in-memory lease is the ONLY source of workspace authority.
 // The durable port must be worker-only, atomic per write, and exclude backups.
 import {ORIGIN,exact,opaque,subjectOk,validateReceipt,fault} from './client.js';
-export const DURABLE_KEY='smi.desktop-auth.continuation.v1';
-export const VOLATILE_KEY='smi.desktop-auth.browser-session.v1';
+export const DURABLE_KEY='smi.desktop-auth.continuation.v2';
+export const VOLATILE_KEY='smi.desktop-auth.browser-session.v2';
 const disabled=Object.freeze({schema:1,kind:'disabled'});
 const recordKeys=['schema','kind','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
 function decode(v){
@@ -17,9 +17,9 @@ const record=r=>({schema:1,kind:'active',handle:r.handle,subject:r.subject,absol
 const revocation=r=>({...r,kind:'revoke'});
 const matches=(a,b)=>a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
 export function createFirstPartySession({client,durable,volatile,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
- let lease=null,epoch=0,tail=Promise.resolve(),working=false;
+ let lease=null,epoch=0,tail=Promise.resolve(),working=false,interactive=null;
  const queue=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
- const fence=()=>{lease=null;return ++epoch};
+ const fence=()=>{lease=null;interactive?.abort();return ++epoch};
  const fresh=r=>r.kind==='active'&&r.absoluteExpiresAt>now()&&r.idleExpiresAt>now();
  async function read(){
   const d=decode(await durable.load()),v=decode(await volatile.load());
@@ -65,13 +65,13 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   await durable.save(revocation(p));await volatile.save(disabled);await onExpiry(null);
   return {providerRevoked:await cleanupPending(p)};
  }
- async function signIn({remember=false}={}){
+ async function signIn({remember=false,email}={}){
   if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
-  const e=fence();working=true;
+  const e=fence();working=true;const abort=new AbortController();interactive=abort;
   try{
    await queue(async()=>{check(e);const previous=await retire();check(e);if(!previous.providerRevoked&&!previous.expired)throw fault('unavailable')});
    // Interactive browser work deliberately outside the storage queue.
-   const r=validateReceipt(await client.signIn({remember}),now());
+   const r=validateReceipt(await client.signIn({remember,email,signal:abort.signal}),now());
    return await queue(async()=>{
     if(e!==epoch){await durable.save(revocation(record(r)));await volatile.save(disabled);await cleanupPending(r);throw fault('cancelled')}
     if(r.remember!==remember){await durable.save(revocation(record(r)));await volatile.save(disabled);await cleanupPending(r);throw fault('denied')}
@@ -81,7 +81,7 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
      throw error
     }
    });
-  }finally{working=false}
+  }finally{interactive=null;working=false}
  }
  async function remember(){
   const e=epoch;
@@ -122,7 +122,7 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
  async function status(){
   return queue(async()=>{
    const {record:r,remembered}=await inspect();
-   if(lease)return {status:'signed-in',remembered,expiresAt:lease.receipt.expiresAt};
+   if(lease)return {status:'signed-in',accountLabel:lease.receipt.email,remembered,expiresAt:lease.receipt.expiresAt};
    return {status:fresh(r)?'verification-required':'signed-out',revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }

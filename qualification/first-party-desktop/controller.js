@@ -1,3 +1,4 @@
+import {accountEmail} from './client.js';
 // The first-party controller replaces the historical Connect controller in the
 // account-enabled build. Session is the sole source of restoration and revoke
 // intent. Router remains the sole workspace authority. No renderer principal.
@@ -20,12 +21,12 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,
-    notice:s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(last==='remember-failed'?last:'verified'):last==='verified'?'verification-required':last,
-    workspaceMode:w.mode,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached,
+    notice:s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','already-signed-in'].includes(last)?last:'verified'):last==='verified'?'verification-required':last,
+    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
  }
- async function start(kind,remember=false){
+ async function start(kind,remember=false,email){
   if(!enabled())return reply(false,'gateway-pending');
   if(job)return reply(false,'busy');
   const e=++generation;job={kind};last='working';publish();
@@ -33,13 +34,18 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
    let previous=null;
    if(kind==='signIn'){
-    previous=router.currentAccountPartition();
+    const w=await router.inspectAccount(),s=await session.status();
+    if(!current(e))return reply(false,'cancelled');
+    if(w.attached&&s.status==='signed-in'){
+     if(s.accountLabel===email){last='already-signed-in';return reply(false,last);}
+     previous=router.currentAccountPartition();
+    }
     // The durable signed-out marker comes before cleanup. A worker death
     // cannot passively restore a former grant during explicit replacement.
     if(!(await router.signOutAccount()).ok||!current(e))throw Error('Workspace unavailable');
     if((await session.status()).revocationPending)throw Error('Revocation pending');
     if(!current(e)||!(await router.beginAccount()).ok||!current(e))throw Error('Workspace unavailable');
-    await session.signIn({remember});
+    await session.signIn({remember,email});
    }else await session.recheck();
    if(!current(e))return reply(false,'cancelled');
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
@@ -64,7 +70,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    session.lock();
    if(kind==='signIn')try{await session.signOut()}catch{}
    if(!current(e))return reply(false,'cancelled');
-   last=kind==='recheck'?'restore-unavailable':'unavailable';
+   last=kind==='recheck'?'restore-unavailable':(['account-mismatch','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
   }finally{if(current(e))job=null;publish()}
  }
@@ -101,14 +107,14 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  }
  async function run(message,{full=false}={}){
   if(!message||message.channel!==ACCOUNT_CHANNEL||typeof message.op!=='string'||
-   Object.keys(message).some(k=>!['channel','op',...(message.op==='signIn'?['remember']:[])].includes(k))||
-   (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
+   Object.keys(message).some(k=>!['channel','op',...(message.op==='signIn'?['remember','email']:[])].includes(k))||
+   (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean')||(message.op==='signIn'&&!accountEmail(message.email)))return reply(false,'invalid');
   if(message.op==='status')return status();
   if(!full)return reply(false,'open-full');
   if(message.op==='useLocal')return stop('local');
   if(!enabled())return reply(false,'gateway-pending');
   switch(message.op){
-   case 'signIn':return start('signIn',message.remember===true);
+   case 'signIn':return start('signIn',message.remember===true,accountEmail(message.email));
    case 'cancel':return job&&['signIn','recheck'].includes(job.kind)?stop('cancel'):reply(false,'idle');
    case 'recheck':
    case 'restore':{

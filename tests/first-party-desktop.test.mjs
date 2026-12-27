@@ -6,7 +6,7 @@ import {createFirstPartySession} from '../qualification/first-party-desktop/sess
 const at=Date.now(),clock=()=>at;
 const random=()=>randomBytes(32).toString('base64url');
 const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-const receipt=(remember=true,subject='user_A',handle=random())=>({protocol:PROTOCOL,issuer:ORIGIN,subject,handle,remember,expiresAt:at+300000,idleExpiresAt:at+86400000,absoluteExpiresAt:at+604800000});
+const receipt=(remember=true,subject='user_A',handle=random())=>({protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:at+300000,idleExpiresAt:at+86400000,absoluteExpiresAt:at+604800000});
 function fixture(){
  let p=null,start=null,active=null,ticket=random(),calls=[],flowPatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
  const prove=(op,b,fields)=>{
@@ -17,23 +17,24 @@ function fixture(){
   const op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;calls.push(op);
   if(op==='metadata')return Response.json(metaPatch({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'}));
   if(op==='start'){
-   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]);
-   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in'});
+   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.email,b.key.x,b.key.y]);
+   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',max_age:'0',screen_hint:'sign-in',login_hint:b.email});
    return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+params});
   }
-  if(op==='complete'){assert.equal(b.ticket,ticket);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json(active)}
+  if(op==='complete'){assert.equal(b.ticket,start.state);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json(active)}
   prove(op,b,[b.handle]);assert.equal(b.handle,active.handle);
   return Response.json(op==='renew'?renewPatch(active):{protocol:PROTOCOL,revoked:true,providerRevoked:true});
  };
- const api={runtime:{id:EXTENSION_ID},identity:{getRedirectURL:()=>CALLBACK,launchWebAuthFlow:async v=>{
-  assert.equal(v.interactive,true);assert.equal(new URL(v.url).searchParams.get('max_age'),'0');
-  return flowPatch(CALLBACK+'?'+new URLSearchParams({ticket,state:start.state}));
- }}};
+ const event=()=>{const listeners=new Set();return {addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f),emit:(...args)=>{for(const f of listeners)f(...args)}}};
+ const onUpdated=event(),onRemoved=event();
+ const api={runtime:{id:EXTENSION_ID},tabs:{onUpdated,onRemoved,
+  create:async v=>{assert.equal(v.active,true);assert.equal(new URL(v.url).searchParams.get('max_age'),'0');return {id:42,url:v.url}},
+  get:async()=>{const url=flowPatch(CALLBACK);if(url!==CALLBACK&&!url.startsWith(CALLBACK+'-')){queueMicrotask(()=>onRemoved.emit(42));return {id:42,url}}return {id:42,url}}}};
  const keys={load:async()=>p,create:async()=>p??=await pair()};
  return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
 }
 test('fixed binding, real P-256 proof on all four operations, one interactive window only',async()=>{
- const f=fixture(),r=await f.client.signIn({remember:true});
+ const f=fixture(),r=await f.client.signIn({remember:true,email:"user_a@example.test"});
  assert.equal(r.subject,'user_A');assert.equal(r.remember,true);
  assert.equal((await f.client.renew(r.handle)).handle,r.handle);
  assert.equal((await f.client.revoke(r.handle)).providerRevoked,true);
@@ -41,11 +42,11 @@ test('fixed binding, real P-256 proof on all four operations, one interactive wi
  assert.equal((await f.keys.load()).privateKey.extractable,false);
 });
 test('reject bad binding, callback origin, state, duplicate keys, receipt subject or handle',async()=>{
- const f=fixture();f.meta(v=>({...v,clientId:'wrong'}));await assert.rejects(f.client.signIn(),{code:'denied'});assert.deepEqual(f.calls,['metadata']);
- for(const patch of [v=>v.replace(EXTENSION_ID,'other'),v=>v+'&state='+random(),v=>v.replace(/state=[^&]+/,'state='+random()),v=>v+'&extra=1']){
-  const g=fixture();g.flow(patch);await assert.rejects(g.client.signIn(),{code:'denied'});assert.deepEqual(g.calls,['metadata','start']);
+ const f=fixture();f.meta(v=>({...v,clientId:'wrong'}));await assert.rejects(f.client.signIn({email:"user_a@example.test"}),{code:'denied'});assert.deepEqual(f.calls,['metadata']);
+ for(const patch of [v=>v.replace(ORIGIN,'https://other.invalid'),v=>v+'?state='+random(),v=>v+'?extra=1']){
+  const g=fixture();g.flow(patch);await assert.rejects(g.client.signIn({email:"user_a@example.test"}),{code:'cancelled'});assert.deepEqual(g.calls,['metadata','start']);
  }
- const g=fixture(),r=await g.client.signIn();g.renew(v=>({...v,handle:random()}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
+ const g=fixture(),r=await g.client.signIn({email:"user_a@example.test"});g.renew(v=>({...v,handle:random()}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
  g.renew(v=>({...v,subject:'invalid subject'}));await assert.rejects(g.client.renew(r.handle),{code:'denied'});
  await assert.rejects(validatePair({privateKey:(await pair()).privateKey,publicKey:(await pair()).publicKey}),{code:'storage'});
 });
@@ -116,4 +117,15 @@ test('new session port drives existing workspace router: A/B/A themes persist in
  assert.equal((await boot(r2)).code,'workspace-locked');assert.ok(!accesses.slice(before).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
  await next.restore();assert.ok((await r2.attachAccount()).ok);assert.equal((await boot(r2)).state.theme.preset,'forest');
  await r2.signOutAccount();assert.equal((await boot(r2)).code,'workspace-locked');assert.equal((await next.status()).status,'signed-out');
+});
+test('account intent mismatch from the browser return denies without redeeming, cancellation releases listeners',async()=>{
+ const f=fixture();f.flow(()=>CALLBACK+'-mismatch');
+ await assert.rejects(f.client.signIn({email:'user_a@example.test'}),{code:'account-mismatch'});
+ assert.deepEqual(f.calls,['metadata','start']);
+ f.flow(()=>CALLBACK);
+ assert.equal((await f.client.signIn({email:'user_a@example.test'})).email,'user_a@example.test');
+ const g=fixture();
+ await assert.rejects(g.client.signIn({email:'not-an-email'}),{code:'denied'});assert.deepEqual(g.calls,[]);
+ const abort=new AbortController();abort.abort();
+ await assert.rejects(g.client.signIn({email:'user_a@example.test',signal:abort.signal}),{code:'cancelled'});
 });

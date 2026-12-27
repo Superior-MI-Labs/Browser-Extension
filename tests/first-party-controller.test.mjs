@@ -12,7 +12,7 @@ function fixture(){
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null;
  const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
  const client={
-  signIn:async({remember})=>{calls.push('interactive');if(offline)throw fault('unavailable');const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return r},
+  signIn:async({remember})=>{calls.push('interactive');if(offline)throw fault('unavailable');const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return r},
   renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:now+300000,idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
   revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
  };
@@ -21,7 +21,7 @@ function fixture(){
   const router=createWorkspaceRouter({selectionRepository:repo(disk,WORKSPACE_SELECTION_KEY),localRepository:repo(disk,STATE_KEY),accountRepository:k=>repo(disk,k),accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
   const notifications=[];
   const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
-  return {session,router,controller,notifications,cmd:(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full}),boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
+  return {session,router,controller,notifications,cmd:(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...(op==='signIn'?{email:subject.toLowerCase()+'@example.test'}:{}),...fields},{full}),boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
  };
  return {disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
 }
@@ -36,7 +36,9 @@ test('actual first-party controller and router: one remembered grant, A/B/A, loc
  assert.ok((await f.cmd('lock')).ok);assert.equal(f.disk.get(WORKSPACE_SELECTION_KEY).mode,'locked');
  const lock=f.worker();assert.equal((await lock.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);
  assert.ok((await lock.cmd('recheck')).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
- assert.equal((await lock.cmd('signIn')).notice,'same-account');assert.equal((await lock.boot()).code,'workspace-locked');
+ assert.equal((await lock.cmd('signIn')).notice,'already-signed-in');assert.equal((await lock.boot()).state.theme.preset,'forest');
+ assert.equal((await lock.cmd('status')).accountLabel,'user_a@example.test');
+ assert.ok(!JSON.stringify(f.disk.get(DURABLE_KEY)).includes('@example.test'));
  f.choose('user_B');assert.ok((await lock.cmd('signIn')).ok);const b=await lock.boot();assert.equal(b.state.theme.preset,'harbor');assert.ok((await theme(lock,b,'azure')).ok);
  assert.equal((await f.router.run({type:'read',workspaceEpoch:a.workspace.epoch})).ok,false);
  f.choose('user_A');assert.ok((await lock.cmd('signIn',{remember:true})).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
