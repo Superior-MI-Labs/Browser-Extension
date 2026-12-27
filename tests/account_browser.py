@@ -16,35 +16,25 @@ KEY = "smi.account.session.v1"
 FAULTS = "qualification.faults"
 VERIFY_COUNT = "qualification.verify-count"
 WORKER = """
-import {createAccountSession} from "./account-session.js";
-const incarnation=crypto.randomUUID(),storage=chrome.storage.session;
-const ready=storage.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+import {registerAccountInstallationWorker} from "./account-installation-worker.js";
+const storage=chrome.storage.session;
 const fixture=Object.freeze({status:"ok",authenticated:true,deviceEnrolled:false,browserBridge:"not-connected"});
 const faults=async()=>(await storage.get("qualification.faults"))["qualification.faults"]??{};
-const session=createAccountSession({
+registerAccountInstallationWorker({
+ browser:chrome,
  storage:{
   get:key=>storage.get(key),
   set:async value=>{if((await faults()).write)throw Error("fixture write failure");await storage.set(value);},
   remove:async key=>{if((await faults()).remove)throw Error("fixture remove failure");await storage.remove(key);}
  },
- hasPermission:()=>chrome.permissions.contains({permissions:["storage","alarms"]}),
- authenticate:async()=>({accessToken:"fixture.header.signature",expiresAt:Date.now()+300000,result:fixture}),
- verify:async()=>{
-  const key="qualification.verify-count",count=(await storage.get(key))[key]??0;
-  await storage.set({[key]:count+1});
-  return (await faults()).deny?{...fixture,authenticated:false}:fixture;
- },
- onExpiry:async at=>{if(at===null)await chrome.alarms.clear("fixture-expiry");else await chrome.alarms.create("fixture-expiry",{when:at});}
-});
-chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name==="fixture-expiry")session.status().catch(()=>{});});
-const methods=Object.freeze({status:session.status,signIn:session.signIn,recheck:session.recheck,signOut:session.signOut});
-chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL("fixture.html")||!Object.hasOwn(methods,msg?.op))return false;
- (async()=>{await ready;return methods[msg.op]();})().then(
-  state=>reply({ok:true,incarnation,state}),
-  ()=>reply({ok:false,incarnation})
- );
- return true;
+ provider:{
+  authenticate:async()=>({accessToken:"fixture.header.signature",expiresAt:Date.now()+300000,result:fixture}),
+  verify:async()=>{
+   const key="qualification.verify-count",count=(await storage.get(key))[key]??0;
+   await storage.set({[key]:count+1});
+   return (await faults()).deny?{...fixture,authenticated:false}:fixture;
+  }
+ }
 });
 """
 
@@ -110,7 +100,9 @@ def qualify_account_session(pw, config):
         (package / "manifest.json").write_text(json.dumps(manifest))
         (package / "fixture.html").write_text("<!doctype html><title>Isolated account qualification</title>")
         (package / "worker.js").write_text(WORKER)
-        shutil.copyfile(ROOT / "qualification/account-session.js", package / "account-session.js")
+        for module in ("account-session.js", "account-installation-worker.js",
+                       "installation-proof.js", "installation-store.js", "installation-qualification.js"):
+            shutil.copyfile(ROOT / "qualification" / module, package / module)
         extid = binding["extensionId"]
         origin = f"chrome-extension://{extid}"
         args = ["--disable-extensions-except=" + str(package), "--load-extension=" + str(package), "--no-proxy-server"]
@@ -132,6 +124,13 @@ def qualify_account_session(pw, config):
             # its own runtime ID, not a simulated ID or legacy package path.
             assert a.evaluate("()=>chrome.runtime.id") == extid
             assert a.evaluate("(path)=>chrome.identity.getRedirectURL(path)", binding["redirectPath"]) == binding["redirectUri"]
+            # Local key possession is independent of account sign-in and visible
+            # to both views without projecting the key or asserting enrollment.
+            assert _call(a, "installationStatus")["state"]["status"] == "not-prepared"
+            prepared = _call(a, "prepareInstallation")
+            assert prepared["state"] == {"status": "prepared", "remoteAccess": False, "deviceEnrolled": False}
+            assert _call(b, "installationStatus") == prepared
+            assert _call(a, "status")["state"]["status"] == "signed-out"
             signed = _call(a, "signIn")
             assert signed["state"]["status"] == "signed-in"
             assert _call(b, "status") == signed
@@ -146,6 +145,7 @@ def qualify_account_session(pw, config):
                 assert separate.evaluate("(path)=>chrome.identity.getRedirectURL(path)", binding["redirectPath"]) == binding["redirectUri"]
                 assert _call(separate, "status")["state"]["status"] == "signed-out"
                 assert _stored(separate, KEY) is None
+                assert _call(separate, "installationStatus")["state"]["status"] == "not-prepared"
                 assert _call(separate, "signIn")["state"]["status"] == "signed-in"
                 _call(separate, "signOut")
                 assert _stored(separate, KEY) is None
@@ -161,6 +161,7 @@ def qualify_account_session(pw, config):
             assert restarted["incarnation"] != signed["incarnation"]
             assert restarted["state"]["status"] == "verification-required"
             assert restarted["state"]["verifiedAt"] is None
+            assert _call(b, "installationStatus")["state"]["status"] == "prepared"
             assert _stored(b, KEY)["accessToken"] == TOKEN
             assert _stored(b, VERIFY_COUNT) is None
             assert _call(b, "status") == restarted
@@ -206,7 +207,8 @@ def qualify_account_session(pw, config):
             assert _stored(page, KEY) is None
             assert _call(page, "status")["state"]["status"] == "signed-out"
             assert _stored(page, VERIFY_COUNT) is None
+            assert _call(page, "installationStatus")["state"]["status"] == "prepared"
             assert not network, network
         finally:
             reopened.close()
-        print("PASS isolated account candidate: real session storage, alarm, worker stop/restart, two views, invalidation, failure/recovery, browser restart")
+        print("PASS isolated account candidate: real session storage, alarm, worker stop/restart, two views, invalidation, failure/recovery, browser restart; independent local installation readiness")
