@@ -8,7 +8,7 @@ const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
 const full=surface==='full';
 const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
-const messages={'gateway-pending':'Staging account service is not activated yet. Local access is available.',idle:'',working:'Waiting for account verification…',verified:'Signed in. Your account workspace is ready.', 'verification-required':'The workspace is locked. Verify the session again.', 'remember-failed':'Signed in, but the browser could not save the restoration preference.', 'same-account':'Signed in to the same account. The provider did not switch accounts.',unavailable:'Account verification unavailable. No account workspace opened.',busy:'An account check is already running.',cancelled:'Account check cancelled. Close the provider window if it is still open.', 'open-full':'Open the full desktop to manage your account.'};
+const messages={'gateway-pending':'Staging account service is not activated yet. Local access is available.',idle:'',working:'Waiting for account verification…',verified:'Signed in. Your account workspace is ready.', 'verification-required':'The workspace is locked. Verify the session again.', 'remember-failed':'Signed in, but the browser could not save the restoration preference.', 'same-account':'The provider returned your previous account. No switch was completed; sign in again to open a verified workspace.', 'restore-mismatch':'The provider returned a different account. Your remembered workspace was not opened.', 'restore-unavailable':'Automatic restoration was unavailable. Sign in again or retry restoring your remembered account.',unavailable:'Account verification unavailable. No account workspace opened.',busy:'An account check is already running.',cancelled:'Account check cancelled. Close the provider window if it is still open.', 'open-full':'Open the full desktop to manage your account.'};
 function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}){
  if(!where)return;
  const status=el('p',{role:'status',class:'entry-status','aria-live':'polite'});
@@ -46,9 +46,9 @@ function accountControls(where,{locked=false,lockedMode=null,onStatus=()=>{}}={}
    const label=r.status==='signed-in'?'Switch account':'Sign in';
    signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
    rememberRow.hidden=!full||r.busy;remember.disabled=r.busy;
-   recheck.hidden=r.status!=='verification-required'||!locked||r.busy;
+   recheck.hidden=r.canRecheck!==true||!locked||r.busy;
    restore.hidden=!locked||!r.remembered||r.busy||r.status==='signed-in';
-   cancel.hidden=!r.busy||r.cancellable!==true;signOut.hidden=r.busy||r.status!=='signed-in';lock.hidden=signOut.hidden;
+   cancel.hidden=!r.busy||r.cancellable!==true;signOut.hidden=r.busy||r.canSignOut!==true;lock.hidden=r.busy||r.status!=='signed-in';
    local.hidden=!locked&&r.status!=='signed-in';
    status.textContent=r.busy?messages.working:messages[r.notice]??'';
    if(!r.busy&&r.notice==='idle'&&locked)status.textContent=r.workspaceMode==='signed-out'?'Sign in or continue locally.':'Verify your account or continue locally.';

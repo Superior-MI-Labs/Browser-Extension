@@ -72,7 +72,8 @@ test('silent provider returning the wrong account never reads or initializes its
  const n=f.accesses.length;assert.equal((await newWorker.boot()).code,'workspace-locked');
  assert.equal(names(f.local).length,1);
  assert.equal(f.accesses.slice(n).some(([,key])=>key.startsWith(ACCOUNT_STATE_PREFIX)),false);
- assert.equal((await newWorker.cmd('status')).status,'signed-out');
+ assert.equal((await newWorker.cmd('status')).status,'verification-required');
+ assert.equal((await newWorker.cmd('status')).notice,'restore-mismatch');
  assert.equal(await newWorker.session.acquireScope(),null);
  // Each browser session gets at most one automatic retry, including across worker restart.
  await f.newWorker().boot();assert.deepEqual(f.operations,['interactive','silent']);
@@ -84,14 +85,18 @@ test('without opt-in, after bounded preference expiry, or with unavailable provi
   if(kind==='offline')f.offline();
   if(kind==='revoked')f.revoke();
   const next=f.newWorker();assert.equal((await next.boot()).code,'workspace-locked');
-  assert.equal((await next.cmd('status')).status,'signed-out');
+  assert.equal((await next.cmd('status')).status,['offline','revoked'].includes(kind)?'verification-required':'signed-out');
   assert.equal(f.operations.length,kind==='offline'?2:1);
   assert.equal((await next.cmd('useLocal')).ok,true);assert.equal((await next.boot()).workspace.mode,'local');
  }
 });
 test('same-account SSO is reported honestly, explicit switching isolates markers and invalidates the prior remember grant',async()=>{
  const f=fixture();await f.cmd('signIn',{remember:true});const a=await f.boot();await theme(f,a,'forest');
- assert.equal((await f.cmd('signIn')).notice,'same-account');assert.equal((await f.cmd('status')).notice,'same-account');
+ const reads=f.accesses.length;
+ assert.deepEqual(await f.cmd('signIn'),{ok:false,notice:'same-account'});assert.equal((await f.cmd('status')).notice,'same-account');
+ assert.equal((await f.boot()).code,'workspace-locked');
+ assert.equal(await f.session.acquireScope(),null);
+ assert.equal(f.accesses.slice(reads).some(([,key])=>key.startsWith(ACCOUNT_STATE_PREFIX)),false);
  assert.equal(await f.remembered.read(),null);
  f.choose('user_b');await f.cmd('signIn');const b=await f.boot();assert.equal(b.state.theme.preset,'harbor');await theme(f,b,'azure');
  f.choose('user_a');await f.cmd('signIn');assert.equal((await f.boot()).state.theme.preset,'forest');
@@ -150,4 +155,18 @@ test('account System app consumes the routed workspace mode and cannot expose gu
  assert.equal((await store.pause()).ok,false);
  assert.equal((await store.exportBackup()).ok,false);
  mounted.revoke();store.dispose();
+});
+
+test('failed silent restore can be explicitly forgotten without exposing the remembered desktop',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ f.volatile.clear();f.offline();const next=f.newWorker();
+ assert.equal((await next.boot()).code,'workspace-locked');
+ const status=await next.cmd('status');
+ assert.equal(status.notice,'restore-unavailable');assert.equal(status.canRecheck,false);
+ assert.equal(status.canSignOut,true);assert.equal(status.status,'verification-required');
+ assert.ok((await next.cmd('signOut')).ok);
+ assert.equal((await next.cmd('status')).canSignOut,false);
+ assert.equal((await next.cmd('signOut')).ok,false);
+ assert.equal(await next.remembered.read(),null);
+ assert.equal((await f.newWorker().boot()).code,'workspace-locked');
 });

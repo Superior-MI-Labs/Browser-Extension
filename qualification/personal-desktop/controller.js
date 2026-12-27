@@ -12,9 +12,12 @@ export function createAccountController({session,router,remembered,notify=()=>{}
    let preferenceFailed=false;const saved=await remembered.read().catch(()=>{preferenceFailed=true;return null;});
    if(active||epoch!==generation)return {ok:true,status:'working',busy:true,notice:'working',remembered:false,cancellable:!!active&&!stopping};
    const attached=credential.status==='signed-in'&&workspace.attached;
-   const state=attached?'signed-in':['account','locked'].includes(workspace.mode)&&credential.status!=='signed-out'?'verification-required':'signed-out';
+   const accountMode=['account','locked'].includes(workspace.mode);
+   const retained=accountMode&&credential.status!=='signed-out';
+   const hasRemembered=accountMode&&!!saved;
+   const state=attached?'signed-in':accountMode&&(retained||hasRemembered||workspace.mode==='locked')?'verification-required':'signed-out';
    const notice=attached?(preferenceFailed?'remember-failed':['remember-failed','same-account'].includes(last)?last:'verified'):last==='verified'?'verification-required':last;
-   return {ok:true,status:state,busy:false,notice,workspaceMode:workspace.mode,remembered:['account','locked'].includes(workspace.mode)&&!!saved};
+   return {ok:true,status:state,busy:false,notice,workspaceMode:workspace.mode,remembered:hasRemembered,canRecheck:!attached&&retained,canSignOut:attached||retained||hasRemembered};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable',remembered:false};}
  }
  async function stop(local=false,{forget=true}={}){
@@ -51,9 +54,20 @@ export function createAccountController({session,router,remembered,notify=()=>{}
     await session.recheck();
    }
    if(!current())return {ok:false,notice:'cancelled'};
-   const attached=await router.attachAccount(kind==='restore'?expected.partition:null);
-   if(!attached.ok||!current())throw Error('Workspace unavailable');
-   last=kind==='signIn'&&previous&&previous===attached.partition?'same-account':'verified';
+   const attached=await router.attachAccount(kind==='restore'?expected.partition:null,{excludePartition:kind==='signIn'?previous:null});
+   if(!current())return {ok:false,notice:'cancelled'};
+   if(!attached.ok){
+    // The verified receipt is insufficient when the requested identity
+    // did not match the operation. Do not attach, report success or save it.
+    const mismatch=attached.code==='account-unchanged'?'same-account':attached.code==='account-mismatch'?'restore-mismatch':null;
+    if(mismatch){
+     await session.signOut();
+     if(!current())return {ok:false,notice:'cancelled'};
+     last=mismatch;return {ok:false,notice:last};
+    }
+    throw Error('Workspace unavailable');
+   }
+   last='verified';
    try{
     if(kind==='signIn'&&remember)await remembered.save(attached.partition);
     if(kind==='restore')await remembered.restored();
@@ -62,7 +76,7 @@ export function createAccountController({session,router,remembered,notify=()=>{}
   }catch{
    if(!current())return {ok:false,notice:'cancelled'};
    await session.signOut().catch(()=>{});
-   if(current())last='unavailable';
+   if(current())last=kind==='restore'?'restore-unavailable':'unavailable';
    return {ok:false,notice:current()?last:'cancelled'};
   }finally{if(current()){active=null;update();}}
  }
@@ -122,7 +136,7 @@ export function createAccountController({session,router,remembered,notify=()=>{}
    }
    case 'signOut':{
     const original=generation,s=await status();
-    if(original!==generation||active||s.status!=='signed-in')return {ok:false,notice:'idle'};
+    if(original!==generation||active||s.canSignOut!==true)return {ok:false,notice:'idle'};
     return stop();
    }
    case 'useLocal':return stop(true);

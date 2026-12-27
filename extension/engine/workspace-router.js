@@ -101,7 +101,7 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
   function signOutAccount(){return accountSession?transition('signed-out',()=>accountSession.signOut(),{afterSave:true}):Promise.resolve(locked());}
   // A deliberate lock is different from expiration: no implicit boot recovery.
   function pauseAccount(){return accountSession?transition('locked'):Promise.resolve(locked());}
-  function attachAccount(expectedPartition=null){
+  function attachAccount(expectedPartition=null,{excludePartition=null}={}){
     const epoch=fence();pending++;
     return queue(async()=>{
       try{
@@ -111,7 +111,11 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         const scope=await accountSession.acquireScope();
         if(!scope||!validPrincipal(scope)||!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
         const key=await accountPartition(scope);
-        if(expectedPartition!==null&&key!==expectedPartition)return locked();
+        // A requested switch must actually change subjects. A remembered restore
+        // must match its previous subject. Reject both before reading either
+        // account's stored desktop, and never expose the partition to a renderer.
+        if(expectedPartition!==null&&key!==expectedPartition)return {...locked(),code:'account-mismatch'};
+        if(excludePartition!==null&&key===excludePartition)return {...locked(),code:'account-unchanged'};
         if(!accountSession.scopeIsCurrent(scope)||epoch!==generation)return locked();
         const repo=accountRepository(key);
         const next=newSelection('account');

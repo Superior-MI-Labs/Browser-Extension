@@ -46,7 +46,7 @@ URLs, cross-origin fetch, browser automation or shell commands is added.
 
 Sign-in/switch, lock, cancel, sign-out, restore operate on the one worker
 controller. An explicit switch fences the prior scope before opening provider
-UI; a same-account SSO response is reported as such, not switching success.
+UI; a same-account SSO response is rejected before any account repository is opened, not switching success.
 Explicit interactive sign-in and switching request the standard OpenID Connect `prompt=select_account`; silent remembered login retains its previously tested path. WorkOS Connect’s documented authorize endpoint does not list this parameter, so honoring it and post-logout choice remain a real-provider qualification gate, not a guaranteed behavior or an excuse to clear provider cookies globally. A matching email is not proof
 of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. Recovery is
@@ -68,16 +68,12 @@ original seven-day consent. Explicit lock suppresses automatic recovery;
 sign-out or guest entry forgets it. Write failures are visibly reported and
 the signed-out/guest marker prevents implicit restoration where committed.
 
-The 0.16.1 operator reported successful remember opt-in/opt-out restart behavior, locking, cross-view continuity, account switching and local sign-out in Chrome and Vivaldi. Post-logout account choice was not available; 0.16.3 must requalify it. This is a **staging candidate, not production-qualified persistent authentication**:
+The 0.16.1 operator reported successful remember opt-in/opt-out restart behavior, locking, cross-view continuity, account switching and local sign-out in Chrome and Vivaldi. Post-logout account choice was not available. The 0.16.3 operator explicitly reported failed switching, Chrome requiring account choice again after closing, Vivaldi remembering, and unavailable Sign Out when already signed out. This is a failed live qualification, not proof of A/B/A isolation or a specific browser-cookie cause. This is a **staging candidate, not production-qualified persistent authentication**:
 provider SSO may require interaction, return the prior account, or refuse a
 noninteractive flow. WorkOS Connect's refresh tokens are independent of AuthKit
 session lifetime and currently lack automatic inactivity/maximum expiry
 ([provider reference](https://workos.com/docs/reference/workos-connect/token/refresh-token-grant)).
-Do not persist one as a workaround. If the exact browser/provider path cannot
-meet predictable V1 restoration, design and qualify a dedicated bounded,
-revocable server-managed session before release; this may require a separate
-identity-service contract but must not introduce cross-repo build or website
-dependencies. OAuth security baseline: [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html);
+Do not persist one as a workaround. The live browser/provider path has not met predictable V1 restoration. Design and qualify a dedicated bounded, revocable first-party session before release. The governing next step is [desktop identity remediation](DESKTOP-IDENTITY-REMEDIATION.md); no website or cross-repo build dependencies. OAuth security baseline: [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html);
 browser API: [identity](https://developer.chrome.com/docs/extensions/reference/api/identity).
 
 ## Threat model and acceptance matrix

@@ -53,7 +53,7 @@ test('account controller verifies before attachment and redacts failures',async(
  const c=createAccountController({session,router,remembered});
  assert.deepEqual(await c.run(cmd('signIn'),{full:true}),{ok:true,notice:'verified'});
  assert.deepEqual(order,['lock','authenticate','attach']);
- assert.deepEqual(await c.run(cmd('status')),{ok:true,status:'signed-in',busy:false,notice:'verified',workspaceMode:'local',remembered:false});
+ assert.deepEqual(await c.run(cmd('status')),{ok:true,status:'signed-in',busy:false,notice:'verified',workspaceMode:'local',remembered:false,canRecheck:false,canSignOut:true});
  session.signIn=async()=>{throw Error('private diagnostic');};
  assert.deepEqual(await c.run(cmd('signIn'),{full:true}),{ok:false,notice:'unavailable'});
  assert.equal(order.at(-1),'clear');

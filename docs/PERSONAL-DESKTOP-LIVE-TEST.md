@@ -1,6 +1,6 @@
 # Actual desktop account qualification, controlled staging only
 
-**Current controlled candidate: 0.16.3 (exact automated CI passed; live qualification pending).** Earlier 0.15.1/0.16.1 steps are historical. The gateway is suspended and activation disabled until coordinated testing. Maintain separate profile folders and upgrade in place.
+**Live qualification blocked: 0.16.3 failed account switching and reliable restart restoration.** 0.16.5 is an internal regression candidate; do not reopen the staging window or ask the operator to repeat account tests yet. Earlier 0.15.1/0.16.1 steps are historical. The gateway is suspended and activation disabled until coordinated testing. Maintain separate profile folders and upgrade in place.
 
 This is **not** V1.0. Do not install into a profile containing the same staging unpacked ID until the old test candidate is removed or disabled. Existing local 0.14.0 development archive and legacy release are separate and need not be removed. If testing a clean profile, disable the legacy extension for clarity.
 
@@ -38,3 +38,16 @@ The operator reported PASS for both Chrome and Vivaldi: initial sign-in, closing
 Next bounded live window: in each of two independent normal browser profiles, sign in to A, explicitly sign out, sign in again and select B; verify B's separate preferences, then sign out and choose A. Confirm remembered-login behavior, lock/recheck, cancellation and sign-out still work. Explicit sign-in now sends the standard provider account-selection prompt; the provider's support must be demonstrated, not assumed. The retired Connections app should no longer appear; System Session must describe account/guest mode accurately and System Health should not flag the expected staging grants as anomalous. The provider denial/revocation and final distribution gates remain separate. Do not revoke the primary production connector for any test.
 
 Exact source `6305cb1cb6d10224811ac563f87531c3def76158` passed [CI 52134225240](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52134225240), including actual packaged Chromium and the pinned 0.12.0 in-place upgrade, 134 Node and 3 Python checks. [Controlled 0.16.3 artifact](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52134225240/artifacts/17986181116) downloaded and verified: outer digest `d3ee6b821faa0dc8b50ec2601f45d2fe9477434d0bf9dbf50bc1107c9fcd581d`, inner digest `c5ef42fef6abfa56eef314f1e9f3a80ea52b5746287b477e5f14540bffca5bcd` matches the local deterministic build and receipt. The retired app is absent. The gateway is still suspended and disabled; live account-choice retest, provider denial/revocation and final release acceptance are pending.
+
+
+## 0.16.3 operator results (2026-12-27)
+
+- Account switching: FAIL, provider returned previous account; operator could not change accounts.
+- Sign out unavailable when already signed out: PASS.
+- Remembered restart: Chrome asked for account choice again; Vivaldi restored login. Overall FAIL/inconsistent. The current implementation is dependent on provider browser-session behavior; no definitive browser-cookie diagnosis has been established.
+- Settings did not appear to carry over; reciprocal distinct-account switching was not achieved, so account partition isolation is not newly qualified by this report.
+- Other checklist items not explicitly reported: do not mark passed.
+
+Render service suspended and activation disabled (saved only; no deployment). No account consent revoked and no production or legacy settings changed. An earlier activation failed closed due to the expiry being formatted as ISO instead of the required epoch milliseconds; corrected activation deployed the same qualified source before the operator started.
+
+Next live test is gated on the [first-party identity remediation](DESKTOP-IDENTITY-REMEDIATION.md). Do not ask for another repetitive picker test against the old Connect authorization path.

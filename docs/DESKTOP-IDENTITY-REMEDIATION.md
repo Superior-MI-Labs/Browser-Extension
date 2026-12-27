@@ -1,0 +1,131 @@
+# Desktop identity remediation — V1 release stop
+
+Decision 2026-12-27, within the approved account/security foundation. This
+supersedes further attempts to qualify the current Connect-based persistence
+mechanism. The desktop, workspace router, app framework, themes and local
+storage model are retained. No new product application or integration.
+
+## Evidence and conclusion
+
+0.16.3's real-provider explicit account choice failed even with
+`prompt=select_account`. WorkOS Connect does not document that parameter on
+its [authorize endpoint](https://workos.com/docs/reference/workos-connect/authorize).
+Chrome required interactive account choice on browser restart, while Vivaldi
+remembered login. Cookies/SSO policy are plausible influences but not proven
+causes. The extension has only a remembered subject hint, not a renewable
+account session; its silent OAuth request cannot guarantee a persistent login.
+No evidence of cross-account leakage was reported, but failed switching
+prevents a fresh isolation pass. Sign-out remains a verified local control.
+
+Do not broaden host grants, clear provider cookies, globally revoke sessions,
+or store a durable Connect refresh token to fix this. Connect
+[refresh tokens](https://workos.com/docs/reference/workos-connect/token/refresh-token-grant)
+do not inherit AuthKit session expiry. Connect remains appropriate for later
+explicitly authorized third-party integrations, not as the desktop's first-party
+session authority.
+
+## Reserved first-party binding (no active credential or route)
+
+WorkOS Staging, separate non-default AuthKit application:
+`app_01MAW4ZCZMSEGF7BN2PNDEPBVT`,
+client `client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z`.
+Exact provider callback:
+`https://superior-mi-desktop-account-staging.onrender.com/desktop-auth/callback`.
+Read-back: one exact callback, zero API keys, no web origins or logout URIs,
+seven days maximum (604800 seconds), one day inactivity (86400 seconds),
+five-minute access token (300 seconds). Existing staging AuthKit applications
+compare unchanged on read-back. No production configuration changes.
+The existing free staging gateway is suspended and activation disabled;
+the new route is **not implemented/deployed**. No new hosting or paid service.
+
+## First-party session boundary — implementation contract, not live claims
+
+Use AuthKit User Management, not Connect authorization. The independent
+account service owns canonical subject, provider credentials, session
+verification and service-side revocation. The extension owns UI, account
+workspace attachment, and a per-profile session controller. Website, old
+extension and plugin are neither build nor UI dependencies. Any eventual
+production API implementation belongs with the account service owner; develop
+the isolated test contract first.
+
+1. Explicit Sign in / Switch account starts a fresh bounded authorization
+   transaction. Use AuthKit's documented
+   [fresh-authentication contract](https://workos.com/docs/authkit/reauthentication)
+   (`max_age=0` for explicitly requested fresh auth); verify signed
+   `auth_time`, issuer, client binding, subject and session ID using the exact
+   provider metadata. Fresh authentication alone does **not** prove that the
+   chooser allows choosing another account. The live A/B/A test is still
+   mandatory; where an upstream identity provider silently returns the
+   original subject, reject a requested switch.
+2. Gateway owns the provider authorization code exchange and refresh token.
+   Pin HTTPS endpoints, client ID, one provider callback and the existing
+   separately reviewed extension identity/callback. Use PKCE, independent
+   unpredictable transaction state, short lifetimes, one-use handoff code
+   bound to the initiating extension transaction/proof. No user-supplied
+   redirect, issuer, subject, token exchange target or account repository.
+   No provider token or long-lived handle in browser URLs, DOM, logs or
+   extension renderer. Rejected/malformed/stale callbacks fail closed.
+3. Use a server-side record for the profile's session. Bound to the
+   verified subject, exact first-party provider session, client and
+   independently generated profile proof of possession; not a shared login
+   cookie or a user-selected account ID. Keep upstream refresh credentials
+   only in protected server-side storage. Persist only the opaque
+   profile-bound restoration credential in trusted extension worker storage
+   with explicit Remember consent, separate from app data/settings/export.
+   Non-extractable local proof key is a defense-in-depth profile binding,
+   not protection against compromised trusted extension code or the OS.
+   No email match as authentication.
+4. Enforce absolute and idle expiry on the service even if the client is
+   tampered with; bound remembered access to no more than seven days and one
+   day inactive. Nonremembered sessions end locally on browser restart.
+   On-demand restoration must use the profile's session credential and
+   fresh server verification, not a silent browser OAuth window. Provider
+   session expiry, revocation, or failure must prevent workspace attachment.
+   Distinguish transient outage from expired/revoked session; retry a
+   temporary outage only on deliberate use with backoff, not polling.
+5. Use transactionally rotated continuation credentials or an equivalent
+   replay-resistant proof-bound protocol, single-flight refresh, bounded
+   retries, and atomic session-state transitions. Test interrupted refresh,
+   duplicate exchanges, and concurrent views/worker termination.
+   Do not store unbounded provider refresh tokens in extension storage.
+6. Sign out fences locally first and revokes the precise server session,
+   clearing local restoration state. A transport failure is local
+   containment, not a confirmed remote revoke; design retry/recovery
+   without silently reopening account authority. Lock hides the workspace,
+   preserves the chosen session only as permitted, requires explicit fresh
+   verification; no guest fallback. Do not sign other profiles out or
+   globally revoke WorkOS sessions to implement switching.
+7. Keep the current worker-facing verified issuer/subject scope contract,
+   partition derivation and router. An authenticated session cannot grant
+   browser control, DCI, AI, device registration or other external access.
+   Treat status and permissions as projections of the one authority.
+
+AuthKit [session resilience](https://workos.com/docs/authkit/session-resilience)
+documents its distinct refresh rules. Its server session lifecycle is a
+better match for this first-party requirement, but it is not a substitute
+for implementing, testing and operating our own session boundary. Exact
+request schemas, credential storage, expiry/revocation semantics and
+provider adapter must be implemented and reviewed before enabling credentials.
+Do not use a provider session from the Hub or legacy extension.
+
+## Release gates and sequencing
+
+- Implement and qualify the gateway transaction, trusted provider verification,
+  bounded/session-proof ledger, refresh and revocation with fault injection.
+  No unbounded state or paid infrastructure without a separate decision.
+- Integrate through the existing account worker/router; pin exact staged
+  client, callback and origins, no broad permissions or remote scripts.
+  Keep Connect candidate suspended. Do not run another live user test until
+  the new route has passed automated and isolated browser qualification.
+- Stage two canonical accounts, then test explicit A/B/A in each browser,
+  cross-profile independence, opt-in restart with provider SSO unavailable,
+  nonremember restart, expiry, lock/unlock, sign-out, logout while locked,
+  denied/revoked provider session and no stale reads. Verify actual canonical
+  identity and per-account settings restore; never request credentials in chat.
+- Preserve the earlier 7/10 local checkpoints; milestones 3, 9, 10 are
+  unqualified. Complete exact integrated accessibility/security/upgrade and
+  distribution acceptance before V1.0.
+
+0.16.5's local controller changes improve failure containment and clarity;
+they do not replace or qualify the provider/session flow. No second live
+qualification of the old Connect flow is requested.
