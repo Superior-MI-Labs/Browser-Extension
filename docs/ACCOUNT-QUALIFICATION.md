@@ -173,3 +173,15 @@ Gateway commit `29e9a2f555db003c5cbf9b1a616ac4314401e966` passed
 Local 153 Node tests and three packaging checks passed. Real Chromium and
 live two-browser qualification are distinct. Staging remains suspended;
 production and frozen legacy main untouched.
+
+Initial Chromium run 52160283347 reached A/B/A but found redundant hidden
+account-label projections. The account-mode renderer was consolidated to
+one Account Center; follow-up assertion is scoped to it. Exact source
+`38ee82c09e983f87f1467512ebf2854a478787c7` passed
+[CI 52160532511](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52160532511),
+including full packaged Chromium lifecycle and pinned upgrade qualification.
+[Controlled artifact 17996263456](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52160532511/artifacts/17996263456)
+verified against CI receipt, artifact digest and independent build SHA-256
+`85f9893f97edbcc71e296dfee5af8aa7750138e6ca7f13adb69f126cfe0f8334`.
+This is synthetic provider transport qualification, not a new live account
+result. Staging must remain disabled until the operator installs 0.20.0.

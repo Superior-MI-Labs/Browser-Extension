@@ -147,3 +147,5 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   and show honest same-account/failure state. Local tests and gateway CI
   passed; packaged Chromium and live retest remain distinct gates. Milestones
   3, 9 and 10 remain open (7/10 qualified local checkpoints).
+
+- **0.20.0 exact software qualification:** [CI 52160532511](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52160532511) passed, controlled package verified against its paired commits and independent build. Repeated A/B/A and same-account selection exercised in actual Chromium with synthetic provider transport. Live regression test required; staging suspended.
