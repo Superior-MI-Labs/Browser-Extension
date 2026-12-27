@@ -59,9 +59,13 @@ The user accepted the [Security Core decision record](SECURITY-CORE.md), themed 
   The desktop's first-party client, key store and session port are isolated
   qualification sources, not packaged runtime code. 142 local Node tests
   passed. No new live authentication candidate, deployment or release.
-  Next: qualify exact paired protocol and real worker/controller integration,
-  resolve same-profile replacement and durable storage, then stage live
-  account tests. Milestones 3, 9 and 10 remain open; 7/10 standing local
+  Follow-up broker commit `dd5f14d4277eb2b5cea462ac095cd88db876bab6` passed
+  [service CI 52139469719](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52139469719)
+  with same-profile grant replacement. The initial extension client passed
+  [desktop CI 52139292926](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52139292926);
+  local paired smoke and the real-router A/B/A unit test passed. Next: real
+  worker/controller integration, exact paired browser qualification, durable
+  storage and live account tests. Milestones 3, 9 and 10 remain open; 7/10 standing local
   checkpoints are unchanged.
 
 ## Post-V1 direction (separate development phases)

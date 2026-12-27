@@ -95,3 +95,25 @@ test('no restore or automatic repair of contradictory profile records',async()=>
  await f.volatile.save({...await f.volatile.load(),subject:'user_B'});
  const next=f.session();await assert.rejects(next.restore(),{code:'storage'});assert.equal(await next.acquireScope(),null);assert.deepEqual(f.calls,['signIn']);
 });
+test('new session port drives existing workspace router: A/B/A themes persist independently; no renderer credential',async()=>{
+ const {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX}=await import('../extension/engine/workspace-router.js');
+ const {createAuthority,STATE_KEY}=await import('../extension/engine/authority.js');
+ const {registry}=await import('../extension/catalog.js');
+ const f=sessions(),disk=new Map(),accesses=[];
+ const repo=k=>({load:async()=>{accesses.push(k);return structuredClone(disk.get(k))},save:async v=>disk.set(k,structuredClone(v))});
+ const make=session=>createWorkspaceRouter({selectionRepository:repo(WORKSPACE_SELECTION_KEY),localRepository:repo(STATE_KEY),accountRepository:repo,accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
+ const s=f.session(),router=make(s),boot=r=>r.run({type:'boot'}),op=(r,b,type,fields={})=>r.run({type,workspaceEpoch:b.workspace.epoch,...fields});
+ async function enter(r,session,subject,remember=false){
+  f.subject(subject);assert.ok((await r.beginAccount()).ok);await session.signIn({remember});assert.ok((await r.attachAccount()).ok);if(remember)await session.remember();
+  return boot(r);
+ }
+ const a=await enter(router,s,'user_A',true);assert.ok(a.ok);assert.equal(a.state.theme.preset,'harbor');assert.ok((await op(router,a,'theme',{patch:{preset:'forest'}})).ok);
+ const b=await enter(router,s,'user_B');assert.equal(b.state.theme.preset,'harbor');assert.ok((await op(router,b,'theme',{patch:{preset:'azure'}})).ok);
+ assert.equal((await op(router,a,'read')).code,'workspace-changed');
+ const a2=await enter(router,s,'user_A',true);assert.equal(a2.state.theme.preset,'forest');assert.equal([...disk.keys()].filter(k=>k.startsWith(ACCOUNT_STATE_PREFIX)).length,2);
+ assert.equal(JSON.stringify(a2).includes('user_A'),false);assert.equal(JSON.stringify(a2).includes('handle'),false);
+ f.newBrowser();const next=f.session(),r2=make(next),before=accesses.length;
+ assert.equal((await boot(r2)).code,'workspace-locked');assert.ok(!accesses.slice(before).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+ await next.restore();assert.ok((await r2.attachAccount()).ok);assert.equal((await boot(r2)).state.theme.preset,'forest');
+ await r2.signOutAccount();assert.equal((await boot(r2)).code,'workspace-locked');assert.equal((await next.status()).status,'signed-out');
+});

@@ -157,10 +157,27 @@ On this rebuild branch `qualification/first-party-desktop/` now contains:
 These modules are intentionally **not imported by a packaged extension yet**.
 The local tests use real WebCrypto proof signing and a synthetic endpoint;
 they are not real AuthKit tests. The existing package remains unchanged. The
-service is not yet production-ready: same-profile grant replacement after
-nonremembered restart, actual provider discovery/claim qualification, and
-durable production service storage are open. The worker integration must use
+service is not yet production-ready: actual provider discovery/claim qualification and durable production service
+storage are open. Same-profile grant replacement is implemented in the
+follow-up service revision, but still requires live qualification. The worker integration must use
 the existing controller and workspace router rather than a second identity
 or app state system. The real IndexedDB/worker, live switching in Chrome and
 Vivaldi, persistence, explicit lock/revoke and account-scoped settings
 qualification remain required. No new user test is requested yet.
+
+Follow-up service commit `dd5f14d4277eb2b5cea462ac095cd88db876bab6` passed
+[service CI 52139469719](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52139469719):
+a fresh explicit start can fence and revoke the prior session of the same
+installation key after a nonremembered browser restart. Failed upstream
+revocation remains pending; superseded handoffs fail; other profile sessions
+are unchanged. No active gateway or provider credential was created.
+
+Desktop commit `cd06fef13f17a338cd95c895a37ced787641f3b7` passed
+[desktop CI 52139292926](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52139292926).
+A separate local loopback smoke check connected the real server HTTP handler,
+encrypted SQLite ledger, browser WebCrypto client and session adapter with a
+synthetic provider; remembered restart and two profiles remained independent
+through switching/revocation. The follow-up desktop unit test now exercises
+the existing real workspace router and authority with the first-party session
+port, A/B/A theme isolation, stale view rejection, locked boot, and restoration.
+This is per-browser account partitioning, not cross-device settings sync.
