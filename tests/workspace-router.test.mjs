@@ -138,12 +138,14 @@ test('damaged selection or write failure does not fall through to another worksp
 });
 
 test('renderer store discards account state when workspace changes or background is unavailable',async()=>{
- for(const event of ['selection','transport']){
+ for(const event of ['selection','transport','continuation','browser-session']){
   const f=harness();await enterLocal(f);await switchAccount(f,'user_a');let invalidate=0,sync,fail=false;
   const api={runtime:{sendMessage:m=>fail?Promise.reject(Error('offline')):f.router.run(m)},storage:{onChanged:{addListener:fn=>{sync=fn},removeListener(){}}}};
-  const store=await createStore(api,registry,null,{onInvalidated:()=>invalidate++});
+  const store=await createStore(api,registry,null,{onInvalidated:()=>invalidate++,accountInvalidationKeys:{local:['smi.desktop-auth.continuation.v4'],session:['smi.desktop-auth.browser-session.v4']}});
   assert.ok(store.get());
   if(event==='selection')sync({[WORKSPACE_SELECTION_KEY]:{}},'local');
+  else if(event==='continuation')sync({'smi.desktop-auth.continuation.v4':{}},'local');
+  else if(event==='browser-session')sync({'smi.desktop-auth.browser-session.v4':{}},'session');
   else {fail=true;await store.refresh();}
   assert.equal(invalidate,1);assert.equal(store.isActive(),false);assert.equal(store.get(),undefined);
   assert.equal((await store.theme({preset:'forest'})).ok,false);

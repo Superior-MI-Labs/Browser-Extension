@@ -3,6 +3,7 @@ import {createStore} from './engine/store.js';
 import {mountDesktop} from './engine/shell.js';
 import {mountRecovery} from './engine/recovery-view.js';
 import {desktopAvailable} from './engine/session.js';
+import {DURABLE_KEY,VOLATILE_KEY} from './account/record-keys.js';
 import {mountEntry,mountAccountMenu,request} from './account/entry-view.js';
 const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
@@ -13,7 +14,7 @@ function reload(){
 }
 mountEntry(mount,{surface,starting:true});
 try{
- const store=await createStore(chrome,registry,localStorage,{onInvalidated:reload});
+ const store=await createStore(chrome,registry,localStorage,{onInvalidated:reload,accountInvalidationKeys:{local:[DURABLE_KEY],session:[VOLATILE_KEY]}});
  const r=await request('status').catch(()=>null);
  if(!navigating){
   const ready=desktopAvailable(store.get().session);

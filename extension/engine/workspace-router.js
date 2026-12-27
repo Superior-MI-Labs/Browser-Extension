@@ -73,6 +73,18 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
     catch(e){current=null;throw e;}
     return ctx;
   }
+  async function prepareDesktop(ctx){
+    const boot=await ctx.authority.run({type:'boot'});
+    if(!owns(ctx)||!boot?.ok||!boot.state)return {...unavailable(),code:boot?.code??'workspace-unavailable'};
+    const stage=sessionStage(boot.state.session);
+    if(stage==='desktop')return {ok:true};
+    // Older records may retain a local entry/pause bit. It cannot become a
+    // second gate after an explicit guest selection or verified attachment.
+    const entered=await ctx.authority.run({type:stage==='paused'?'session.resume':'session.enter',
+      ...(stage==='entry'?{mode:'local'}:{}),recoveryEpoch:boot.state.recoveryEpoch??null});
+    if(!owns(ctx)||!entered?.ok||sessionStage(entered.state?.session)!=='desktop')return {...unavailable(),code:entered?.code??'workspace-unavailable'};
+    return {ok:true};
+  }
   function transition(mode,fn,{afterSave=false}={}){
     const epoch=fence();pending++;
     return queue(async()=>{
@@ -124,8 +136,8 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         // Prepare the actual scoped desktop while the router queue is closed
         // to renderer commands. An attached identity is not a ready workspace.
         const ctx=open('account',repo,scope,key,{prepare:true});
-        const boot=await ctx.authority.run({type:'boot'});
-        if(!owns(ctx)||!boot?.ok||!boot.state){close();return {...unavailable(),code:boot?.code==='storage-damaged'||boot?.code==='storage-unsupported'?'account-storage-unavailable':'workspace-unavailable'};}
+        const prepared=await prepareDesktop(ctx);
+        if(!prepared.ok){close();return {...unavailable(),code:['storage-damaged','storage-unsupported','storage-write-failed'].includes(prepared.code)?'account-storage-unavailable':'workspace-unavailable'};}
         const next=newSelection('account');
         await selectionRepository.save(next);selection=next;
         if(!owns(ctx)){close();return locked();}
@@ -162,14 +174,8 @@ export function createWorkspaceRouter({selectionRepository,localRepository,accou
         if(accountSession)await accountSession.signOut();
         if(epoch!==generation)return changed();
         const ctx=open('local',localRepository,null,null,{prepare:true});
-        const boot=await ctx.authority.run({type:'boot'});
-        if(!owns(ctx)||!boot?.ok||!boot.state){close();return {...unavailable(),code:boot?.code??'workspace-unavailable'};}
-        const stage=sessionStage(boot.state.session);
-        if(stage!=='desktop'){
-          const entered=await ctx.authority.run({type:stage==='paused'?'session.resume':'session.enter',
-            ...(stage==='entry'?{mode:'local'}:{}),recoveryEpoch:boot.state.recoveryEpoch??null});
-          if(!owns(ctx)||!entered?.ok||sessionStage(entered.state?.session)!=='desktop'){close();return unavailable();}
-        }
+        const prepared=await prepareDesktop(ctx);
+        if(!prepared.ok){close();return prepared;}
         ctx.preparing=false;ctx.ready=true;
         return {ok:true,workspace:{mode:'local',epoch:next.epoch}};
       }catch{faulted=true;close();return unavailable();}

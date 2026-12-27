@@ -2,8 +2,8 @@
 // a fresh in-memory lease is the ONLY source of workspace authority.
 // The durable port must be worker-only, atomic per write, and exclude backups.
 import {ORIGIN,exact,opaque,subjectOk,validateReceipt,validatePending,fault} from './client.js';
-export const DURABLE_KEY='smi.desktop-auth.continuation.v4';
-export const VOLATILE_KEY='smi.desktop-auth.browser-session.v4';
+import {DURABLE_KEY,VOLATILE_KEY} from './record-keys.js';
+export {DURABLE_KEY,VOLATILE_KEY};
 const disabled=Object.freeze({schema:1,kind:'disabled'});
 const recordKeys=['schema','kind','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
 function decode(v){

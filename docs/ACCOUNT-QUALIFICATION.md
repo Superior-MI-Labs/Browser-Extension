@@ -208,3 +208,7 @@ Automated qualification includes one-step guest entry, cross-surface guest
 entry and exit, lock and unlock, A/B/A switching, remembered restart,
 revocation-pending denial and stale scope rejection. Live Chrome/Vivaldi
 provider qualification remains open; do not infer it from synthetic CI.
+Verified attachment also enters the authenticated partition during private
+preparation if an obsolete record retains a local entry/pause bit. This
+preserves account preferences and avoids another renderer-side confirmation.
+A status-transport failure offers explicit retry on the same entry screen.

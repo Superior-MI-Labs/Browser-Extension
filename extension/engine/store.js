@@ -4,7 +4,7 @@ import {STATE_KEY,LEGACY_KEY} from './authority.js';
 import {WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './workspace-router.js';
 export {LEGACY_KEY as KEY};
 /** Renderer proxy. Window and app data writes all go through one background owner. */
-export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>{}}={}){
+export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>{},accountInvalidationKeys={}}={}){
   let state,diagnostics,inspection,workspace,persistent=true,disposed=false,reachable=false,responseReceived=false,writeStatus='not-observed';
   let sent=0,observed=0,writeObserved=0,version='unknown',manifest;
   try{manifest=api.runtime.getManifest?.();version=manifest?.version;}catch{}
@@ -58,7 +58,8 @@ export async function createStore(api,registry,legacyStorage,{onInvalidated=()=>
   // Keep the old record as a migration backup; the worker never imports it again once initialized.
   sync=(changes,area)=>{
     if(area==='local'&&Object.hasOwn(changes,WORKSPACE_SELECTION_KEY)){invalidate();return;}
-    if(workspace?.mode==='account'&&area==='session'&&Object.hasOwn(changes,'smi.account.personal-session.v2')){invalidate();return;}
+    if(workspace?.mode==='account'&&((area==='session'&&Object.hasOwn(changes,'smi.account.personal-session.v2'))||
+      (accountInvalidationKeys[area]??[]).some(key=>Object.hasOwn(changes,key)))){invalidate();return;}
     if(area==='local'&&(workspace?.mode==='account'?Object.keys(changes).some(key=>key.startsWith(ACCOUNT_STATE_PREFIX)):Object.hasOwn(changes,STATE_KEY)))void send({type:'read'});
   };
   api.storage.onChanged.addListener(sync);

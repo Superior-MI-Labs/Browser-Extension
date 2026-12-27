@@ -119,3 +119,6 @@ leases, then hydrates only local data before returning success. A stale popup
 may not revoke an attached account or interrupt authentication. The guest
 screen can report pending remote revocation without granting account access.
 No credential or partition identity is exposed to the entry renderer.
+The first-party renderer subscribes to changes in both current worker-owned
+continuation/session record keys (not their values) to immediately discard
+stale account state; it reboots through the same worker gate.

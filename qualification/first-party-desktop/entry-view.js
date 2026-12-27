@@ -60,22 +60,31 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
  },{className:primary?'btn entry-primary':'btn auth-secondary',text:label});
  const signIn=action('Sign in','signIn',true),unlock=action('Unlock desktop','recheck',true),
   local=action('Continue locally','useLocal'),retry=action('Retry server sign-out','retryRevocation'),cancel=action('Cancel','cancel');
+ const reconnect=button('Retry connection',()=>void watch.refresh(),{className:'btn auth-secondary',text:'Retry connection'});
+ reconnect.hidden=true;
  const repair=button('Repair local data',()=>onRepair?.(),{className:'btn auth-secondary',text:'Repair local data'});
  repair.hidden=!onRepair;
- actions.append(unlock,signIn,local,retry,cancel,repair);
+ actions.append(unlock,signIn,local,retry,cancel,reconnect,repair);
  const brand=el('header',{class:'entry-brand'},icon('harbor'),el('div',{},el('strong',{text:'Superior MI'}),el('small',{text:'Desktop Engine'})));
  section.append(el('div',{class:'entry-card'},brand,el('div',{class:'entry-body'},heading,intro,remember.row,actions,status),
   el('footer',{class:'entry-footer'},el('span',{text:full?'Your browser · Private desktop':'Mini desktop'}),full?null:el('a',{href:'desktop.html',target:'_blank',rel:'noopener',class:'entry-expand',text:'Open full desktop'}))));
  mount.replaceChildren(section);
  function render(r){
-  if(!r){section.setAttribute('aria-busy','false');status.textContent='Account service unavailable. Please try again.';signIn.disabled=true;local.disabled=false;unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;return;}
+  if(!r){
+   section.setAttribute('aria-busy','false');intro.textContent='The account service could not be reached.';
+   status.textContent='Try the connection again or continue locally.';
+   signIn.hidden=false;signIn.disabled=true;local.hidden=false;local.disabled=false;
+   unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
+   reconnect.hidden=false;reconnect.disabled=false;repair.hidden=!onRepair;repair.disabled=!onRepair;return;
+  }
+  reconnect.hidden=true;
   // Entry pages wait for the final, hydrated epoch—not an intermediate
   // selection marker or the provider's verification notification.
-  if(!r.busy&&!acting&&(r.status==='signed-in'&&r.workspaceEpoch!==epoch||
+  if(!r.busy&&!acting&&(r.status==='signed-in'&&(desktopReady||r.workspaceEpoch!==epoch)||
      r.workspaceMode==='local'&&(desktopReady||r.workspaceEpoch!==epoch&&(epoch!==null||bootError==='workspace-changed')))){onReady();return;}
   const busy=r.busy||acting,locked=r.canRecheck===true;
   section.setAttribute('aria-busy',String(busy));
-  intro.textContent=busy?'Your desktop will open automatically when the operation finishes.':locked?'Unlock your desktop or sign in with another account.':'Sign in to access your personal desktop, or continue locally on this browser.';
+  intro.textContent=busy?'Your desktop will open automatically when the operation finishes.':locked?'Unlock your desktop or sign in with another account.':(full?'Sign in to access your personal desktop, or continue locally on this browser.':'Sign in opens your full desktop for authentication. Or continue locally here.');
   signIn.hidden=busy;signIn.disabled=r.canSignIn===false||busy;
   const label=locked?'Sign in with another account':'Sign in';signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
   unlock.hidden=busy||!locked;unlock.disabled=busy;
@@ -109,20 +118,24 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
  },{className:'btn',text:label});
  const switchAccount=control('Switch account','signIn'),lock=control('Lock desktop','lock'),out=control('Sign out','signOut'),signIn=control('Sign in','signIn'),retry=control('Retry server sign-out','retryRevocation');
  const leave=button('Return to sign-in',()=>store.exitLocal(),{className:'btn',text:'Return to sign-in'});
- const buttons=[switchAccount,lock,out,signIn,retry,leave];
+ const manage=button('Manage account in full desktop',fullDesktop,{className:'btn',text:'Manage account'});
+ const buttons=[switchAccount,lock,out,signIn,retry,leave,manage];
  panel.append(identity,remember.row,el('div',{class:'auth-actions'},...buttons),status);
  header.append(trigger,panel);
  for(const b of buttons)b.hidden=true;
  remember.row.hidden=true;
  watch=watchStatus(r=>{
-  if(!r){identity.textContent='Account service unavailable.';for(const b of buttons)b.hidden=true;return;}
+  if(!r){
+   if(store.workspaceMode()==='account'){onTransition();return;}
+   identity.textContent='Local guest · Account service unavailable.';for(const b of buttons)b.hidden=true;leave.hidden=false;return;
+  }
   if(r.busy||store.workspaceMode()==='account'&&r.status!=='signed-in'){onTransition();return;}
   const signed=r.status==='signed-in';
   const title=signed?'Account · signed in':r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
   trigger.setAttribute('aria-label',title);trigger.querySelector('span').textContent=title;
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
-  remember.row.hidden=!full;switchAccount.hidden=!signed;lock.hidden=!signed;out.hidden=!signed;
-  signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!r.canRetryRevocation;
+  remember.row.hidden=!full;switchAccount.hidden=!full||!signed;lock.hidden=!full||!signed;out.hidden=!full||!signed;manage.hidden=full||!signed;
+  signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!full||!r.canRetryRevocation;
   status.textContent=notice(r);
   if(['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
  });

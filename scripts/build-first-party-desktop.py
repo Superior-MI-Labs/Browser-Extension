@@ -30,7 +30,7 @@ def build(root=ROOT):
     overlay=q/"first-party-desktop"
     files["main.js"]=(overlay/"main.js").read_bytes()
     files["background.js"]=(overlay/"background.js").read_bytes()
-    for name in ("client.js","profile-key.js","session.js","controller.js","entry-view.js"):
+    for name in ("client.js","profile-key.js","session.js","controller.js","entry-view.js","record-keys.js"):
         files["account/"+name]=(overlay/name).read_bytes()
     files["desktop.css"]+=b"\n"+(overlay/"entry.css").read_bytes()
     client=files["account/client.js"].decode()

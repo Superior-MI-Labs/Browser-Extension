@@ -127,3 +127,15 @@ test('explicit guest entry from either surface hydrates only local state in one 
  const status=await f.cmd('status');assert.equal(status.canRetryRevocation,true);assert.equal(status.canSignIn,false);
  assert.equal((await f.cmd('signOut')).ok,false);
 });
+
+test('verified attachment clears obsolete entry or pause bits in its own account only',async()=>{
+ for(const stage of ['entry','paused']){
+  const f=fixture();assert.ok((await f.cmd('signIn',{remember:true})).ok);
+  const a=await f.boot();await theme(f,a,'forest');assert.ok((await f.cmd('signOut')).ok);
+  const key=[...f.disk.keys()].find(k=>k.startsWith(ACCOUNT_STATE_PREFIX));
+  const old=f.disk.get(key);f.disk.set(key,{...old,session:{mode:'local',entryRequired:stage==='entry',paused:stage==='paused'}});
+  assert.ok((await f.cmd('signIn')).ok);
+  const restored=await f.boot();assert.equal(restored.state.session.entryRequired,false);assert.equal(restored.state.session.paused,false);
+  assert.equal(restored.state.theme.preset,'forest');assert.equal((await f.cmd('status')).status,'signed-in');
+ }
+});

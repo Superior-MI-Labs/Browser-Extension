@@ -69,7 +69,7 @@ def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()==receipt["sha256"]
     with ZipFile(ARCHIVE) as z:
-        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js"}
+        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js","account/record-keys.js"}
         assert not any("fixture" in n or "oauth-core" in n or "remembered.js" in n for n in z.namelist())
         z.extractall(package)
 
