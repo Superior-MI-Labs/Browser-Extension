@@ -86,7 +86,11 @@ Sources: [WorkOS client secrets](https://workos.com/docs/reference/workos-connec
 [Render environment variables](https://render.com/docs/configure-environment-variables),
 [Render billing usage](https://render.com/docs/render-dashboard#manage-billing).
 
-Follow-up read-only service check: still suspended, free plan, auto-deploy disabled, and the only direct environment-variable names are the origin and verifier client ID. The dedicated secret field is still absent; quota headroom and controlled account readiness are unconfirmed. No deploy or credential read occurred.
+Credential setup follow-up (operator authorized): Render Billing showed 142.67/750 included free instance hours, 3.76/5 GB included bandwidth and 45/500 build pipeline minutes used. This leaves approximately 607.33 hours, 1.24 GB and 455 minutes as of the check. The workspace has existing unbilled service charges, so this is quota headroom, not a promise of zero cost. The isolated free service remains suspended and auto-deploy is off.
+
+A dedicated WorkOS Staging verifier credential was generated and saved directly into the isolated service under `SMI_REBUILD_INTROSPECTION_CLIENT_SECRET`. The configured field was matched to the provider-generated value before save; Render read-back now lists that key, the verifier ID and origin. No secret value was printed, committed or included in evidence. An initial clipboard-copy attempt generated an unused credential; it was never saved or used. The connector requires separate confirmation to revoke that exact unused credential. Keep only the successfully configured credential when cleanup is approved. The staging protected-resource list is unchanged. No deployment, live provider verification, user consent change or production modification occurred.
+
+Next: confirm unused-credential cleanup, independent disposable account assignments and coordinated test readiness before bounded activation. The safe credential setup and quota preflight are complete; actual provider verification remains open.
 
 ### Developer activation (after those prerequisites)
 
