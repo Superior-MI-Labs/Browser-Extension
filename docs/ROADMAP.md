@@ -20,8 +20,9 @@ Focus approved 2026-12-26: finish a professional, standalone browser-extension d
 ## Checkpoint
 
 - The 0.6.2 qualified foundation and its exact evidence are preserved in the [historical integration roadmap](INTEGRATION-ROADMAP.md).
-- 0.7.0 development candidate: first milestone 2 batch implements six virtual desktops (shared installed apps, data and appearance; independent layouts), desktop-scoped commands, named-desktop management and adaptive snap/restore with a stable floating geometry. Browser qualification of the exact revision is required before declaring this batch qualified.
-- Milestones 3–10 are not yet accepted. Existing system utilities and account qualification work are useful inputs, not completed milestones.
+- 0.7.0: six virtual desktops (shared installed apps, data and appearance; independent layouts), desktop-scoped commands, named-desktop management and adaptive snap/restore. Exact commit `5e447a979135ed43d6ca6bf37fd2225eaa003f13` passed [Chromium qualification 52043816569](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52043816569).
+- 0.8.0 development candidate: milestone 2 implementation now includes deterministic visible-window cycling and tiling, active stacking invariants, keyboard focus restoration and cancellation of gestures across viewport changes. Milestone 3 local entry foundation implements first-run welcome, explicit local entry, return to welcome, persistent privacy pause, cross-view lifecycle and worker gating. 81 local tests passed; exact candidate browser qualification pending. Existing installs retain their desktop/pause state. No authenticated mode or provider authority enabled.
+- Next: continue account/login boundary work and unified settings and personalization without waiting on any deferred enrollment integration. Milestone 2 remains pending final exact-candidate acceptance; milestone 3 remains incomplete until the real login and account isolation gates qualify. Milestones 4–10 have partial foundations, not acceptance.
 
 ## Boundary and execution policy
 

@@ -4,6 +4,8 @@ import {applyTheme} from './theme.js';
 import {createWindowView} from './window-view.js';
 import {commands} from './commands.js';
 import {desktopList} from './desktops.js';
+import {desktopAvailable} from './session.js';
+import {createSessionView} from './session-view.js';
 export function mountDesktop(mount,registry,store,surface){
   const root=el('div',{id:'desktop-app','data-frame':'bevel'});
   const brand=el('div',{class:'brand'},icon('harbor'),el('span',{text:'Superior MI'}),el('small',{text:'— Desktop'}));
@@ -25,16 +27,8 @@ export function mountDesktop(mount,registry,store,surface){
   const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
   const list=el('div',{class:'launcher-list'});
   menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
-  const resumeStatus=el('p',{role:'status'});
-  const resume=button('Resume workspace',async()=>{
-    resume.disabled=true;resumeStatus.textContent='';
-    const result=await store.resume();
-    if(!result.ok)resumeStatus.textContent=result.message;
-    resume.disabled=false;
-  },{className:'btn primary',text:'Resume'});
-  const curtain=el('section',{class:'privacy-curtain',hidden:true,'aria-label':'Paused workspace'},
-    icon('harbor'),el('h2',{text:'Workspace paused'}),el('p',{text:'Local privacy screen · not an account lock'}),resume,resumeStatus);
-  root.append(header,area,footer,menu,curtain);mount.append(root);
+  const sessionView=createSessionView(store,surface);
+  root.append(header,area,footer,menu,sessionView.entry,sessionView.curtain);mount.append(root);
   const desktopPicker=el('select',{class:'desktop-picker','aria-label':'Virtual desktop',title:'Switch virtual desktop'});
   desktopPicker.addEventListener('change',async()=>{
     desktopPicker.disabled=true;
@@ -55,21 +49,38 @@ export function mountDesktop(mount,registry,store,surface){
   let timer,previousInstalled='',previousDesktops='',renderedDesktop=null,commandMode=false;
   function bounds(){return {w:Math.max(1,area.clientWidth),h:Math.max(1,area.clientHeight)};}
   function dispatch(a){return store.dispatch(a,bounds());}
-  function open(id){dispatch({type:'open',id});setMenu(false);}
+  async function open(id){
+    const prior=document.activeElement,desktopId=store.get().desktops.active.id;
+    setMenu(false);
+    const result=await store.dispatch({type:'open',id},bounds(),desktopId);
+    if(result.ok&&desktopAvailable(store.get().session)&&store.get().desktops.active.id===desktopId&&
+      store.get().workspace.active===id&&(document.activeElement===prior||document.activeElement===document.body))views.get(id)?.focusTitle();
+  }
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
   function installedApps(){const ids=new Set(store.get().installed);return registry.list().filter(a=>ids.has(a.id));}
   function renderMenu(){
     const matches=commands(registry,store.get().installed,search.value,{includeActions:commandMode});
     list.replaceChildren(...(matches.length?matches.map(c=>c.app?appButton(registry.get(c.app),'launcher-app'):
-      button(c.title,()=>{if(c.action==='pause')store.pause();else dispatch({type:c.action});setMenu(false);},{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
+      button(c.title,()=>runCommand(c.action),{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
   }
-  function setMenu(open,restore=false,palette=false){if(open&&store.get().session.paused)return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
+  async function runCommand(action){
+    const desktopId=store.get().desktops.active.id;
+    setMenu(false,true);
+    if(action==='pause')return store.pause();
+    if(action==='exit')return store.exitLocal();
+    const result=await store.dispatch({type:action},bounds(),desktopId);
+    if(result.ok&&['next','previous'].includes(action)&&desktopAvailable(store.get().session)&&
+      store.get().desktops.active.id===desktopId&&document.activeElement===start)views.get(store.get().workspace.active)?.focusTitle();
+  }
+  function setMenu(open,restore=false,palette=false){if(open&&!desktopAvailable(store.get().session))return;commandMode=palette;menu.hidden=!open;start.setAttribute('aria-expanded',String(open));if(open){search.value='';search.setAttribute('aria-label',palette?'Search commands':'Search applications');search.placeholder=palette?'Find a command…':'Find an application…';renderMenu();search.focus();}else if(restore)start.focus();}
   search.addEventListener('input',renderMenu);
   search.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=list.querySelector('button');if(b)b.click();}});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(menu.hidden,true,true);}});
   root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!e.target.closest('[aria-label="Command palette"]'))setMenu(false);});
   function render(state,persistent=store.isPersistent()){
-    const {workspace:s,theme,desktops}=state;applyTheme(root,area,theme);
+    const {workspace:s,theme,desktops}=state;
+    const priorFocus=document.activeElement,focusedWindow=layer.contains(priorFocus)?priorFocus.closest('[data-window]')?.dataset.window:null;
+    applyTheme(root,area,theme);
     const desktopId=desktops.active.id;
     const list=desktopList(desktops),desktopKey=JSON.stringify(list.map(({id,name})=>[id,name]));
     if(desktopKey!==previousDesktops){
@@ -79,7 +90,8 @@ export function mountDesktop(mount,registry,store,surface){
     if(desktopPicker.value!==desktopId)desktopPicker.value=desktopId;
     // Open application instances are scoped to one virtual desktop. Same app
     // ID in another workspace must never inherit a live view or pending gesture.
-    if(renderedDesktop!==null&&renderedDesktop!==desktopId){
+    const switched=renderedDesktop!==null&&renderedDesktop!==desktopId;
+    if(switched){
       setMenu(false);
       for(const view of views.values())view.dispose();
       views.clear();
@@ -89,12 +101,10 @@ export function mountDesktop(mount,registry,store,surface){
     renderedDesktop=desktopId;
     status.textContent=persistent?'Local':'Not saved';
     notices.textContent='System'+(state.notices.some(n=>!n.read)?' '+state.notices.filter(n=>!n.read).length:'');
-    const paused=state.session.paused;
-    if(paused!==!curtain.hidden){
-      curtain.hidden=!paused;header.inert=area.inert=footer.inert=paused;
-      if(paused){setMenu(false);curtain.querySelector('button').focus();}
-    }
-    const visibleWindows=paused?{windows:[],taskOrder:[],active:null}:s;
+    const blocked=!desktopAvailable(state.session);
+    header.inert=area.inert=footer.inert=blocked;
+    if(blocked)setMenu(false);
+    const visibleWindows=blocked?{windows:[],taskOrder:[],active:null}:s;
     const installedKey=JSON.stringify(state.installed);
     if(installedKey!==previousInstalled){
       previousInstalled=installedKey;
@@ -132,7 +142,7 @@ export function mountDesktop(mount,registry,store,surface){
       if(caps.has('system-view'))c.system=Object.freeze({
         get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
           apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,capabilities:[...capabilities]}))}),
-        notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable
+        notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable,exit:()=>active?store.exitLocal():unavailable
       });
       if(caps.has('connection-view'))c.connections=Object.freeze({
         get:()=>active?structuredClone(store.diagnostics()?.connections):null,
@@ -174,6 +184,17 @@ export function mountDesktop(mount,registry,store,surface){
       if(tasks.children[i]!==b)tasks.insertBefore(b,tasks.children[i]??null);
     });
     if(focused&&tasks.contains(focused)&&document.activeElement!==focused)focused.focus({preventScroll:true});
+    root.dataset.session=blocked?(state.session.entryRequired?'entry':'paused'):'desktop';
+    const {stage,changed}=sessionView.render(state.session);
+    if(stage==='desktop'){
+      if(changed&&priorFocus!==document.body&&!root.contains(priorFocus))start.focus({preventScroll:true});
+      else if(changed&&priorFocus?.closest('.entry-screen,.privacy-curtain'))start.focus({preventScroll:true});
+      else if(focusedWindow&&(!priorFocus.isConnected||priorFocus.closest('[hidden]'))){
+        // Do not strand keyboard focus on a removed/minimized window.
+        const target=switched?desktopPicker:taskButtons.get(focusedWindow)??taskButtons.get(s.active)??start;
+        target.focus({preventScroll:true});
+      }
+    }
   }
   const tick=()=>{const date=new Date();clock.textContent=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});clock.dateTime=date.toISOString();};
   tick();timer=setInterval(tick,15000);

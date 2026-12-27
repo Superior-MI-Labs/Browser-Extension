@@ -10,12 +10,13 @@ Start with [architecture](ARCHITECTURE.md), [master roadmap](ROADMAP.md) and [se
 - `extension/engine/authority.js`: fixed worker operations, validation, serialization and durable commit; `store.js` is the view proxy. The shell manages window and application lifecycle, not domain policy.
 - `extension/engine/desktops.js`: virtual desktop descriptors and parked normalized layouts. Keep layout-scoped operations on the active desktop; do not duplicate the active workspace.
 - `extension/engine/geometry.js`, `windows.js`, `window-view.js`: normalized geometry, snap/restore and view gestures; commands carry desktop scope and pointer commits carry prior placement.
+- `extension/engine/session.js` and `session-view.js`: local entry/desktop/pause lifecycle and its view. Session operations are fixed; only explicit local entry is implemented, with no provider or credential authority.
 - `extension/engine/services.js`: synchronous, event-driven local service lifecycle; current probe is non-privileged. A future privileged/asynchronous service needs its own reviewed cancellation/recovery protocol.
 - `tests/engine.test.mjs`: deterministic behavior, rejected input, lifecycle and faults. `tests/browser.py`: actual packaged MV3 runtime, popup/full desktop, relaunch and persistence.
 
 ## Application contract
 
-Use the existing Window Lab as a representative optional app. Provide stable ID, title, icon, description, version, category, minimum dimensions, explicit installation policy, packaged dependency IDs, required framework capabilities, and `mount(body, ctx)`. Register only capabilities the app needs. A storage consumer declares a versioned data decoder; keep its data bounded, non-sensitive and separate from credentials. Return a cleanup function for listeners/resources. A closed/uninstalled/paused app, or a view switched away from its virtual desktop, loses its UI context; do not retain callbacks that bypass lifecycle. Hide/minimize preserves live view state; close disposes it.
+Use the existing Window Lab as a representative optional app. Provide stable ID, title, icon, description, version, category, minimum dimensions, explicit installation policy, packaged dependency IDs, required framework capabilities, and `mount(body, ctx)`. Register only capabilities the app needs. A storage consumer declares a versioned data decoder; keep its data bounded, non-sensitive and separate from credentials. Return a cleanup function for listeners/resources. A closed/uninstalled/paused app, a session returned to welcome, or a view switched away from its virtual desktop, loses its UI context; do not retain callbacks that bypass lifecycle. Hide/minimize preserves live view state; close disposes it.
 
 Use DOM helpers and text content for user-provided strings. Reuse theme tokens, standard window chrome and command/launcher infrastructure. Verify keyboard operation and the compact popup as well as the full tab.
 
@@ -23,7 +24,7 @@ Use DOM helpers and text content for user-provided strings. Reuse theme tokens, 
 
 Missing storage can initialize once; an explicitly corrupt or unsupported durable record must not be silently replaced. Framework-owned records remain separate from account/device credentials. A request only acknowledges a durable write after successful persistence. Missing or malformed grant inspection must disable service dispatch, not act as an empty successful grant lookup; a failed service is unavailable, and faulted instances are not started again in the same worker. A fresh worker reconciles from actual stored state and actual browser grants. This local synchronous lifecycle is not a substitute for durable revocation or cleanup of future privileged services.
 
-Test startup, install/uninstall and data retention, concurrent views, restart, local pause/resume, denied input, unavailable storage/grants/service and stale context. Never infer authentication from local UUID, workspace pause, app installation, or a browser permission.
+Test startup, install/uninstall and data retention, concurrent views, restart, local pause/resume, denied input, unavailable storage/grants/service and stale context. Never infer authentication from local UUID, welcome entry, workspace pause, app installation, or a browser permission. Fresh-install entry testing must verify that local read/boot is available but ordinary mutations and service probes are denied until explicit local entry. Test preserved existing sessions, return to welcome across both views, restart, save failure and service disposal.
 
 ## Qualification
 

@@ -43,12 +43,13 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
     if(target.hasPointerCapture(pointer))target.releasePointerCapture(pointer);
   }
   function render(w,active,z){
-    if(drag&&(w.min||!samePlacement(w,drag.from)))stopDrag();
+    const b=bounds();
+    if(drag&&(w.min||!samePlacement(w,drag.from)||drag.bounds.w!==b.w||drag.bounds.h!==b.h))stopDrag();
     current=w;node.hidden=w.min;
     if(w.min)togglePlacement(false);
     node.classList.toggle('active',active);node.classList.toggle('maximized',w.max);
     node.style.zIndex=String(z);node.dataset.maximized=String(w.max);node.dataset.snap=w.snap??'floating';
-    if(!drag)paint(windowPixels(w,bounds(),app.min));
+    if(!drag)paint(windowPixels(w,b,app.min));
     max.setAttribute('aria-label',(w.max?'Restore size of ':'Maximize ')+app.title);
     max.title=w.max?'Restore size':'Maximize';max.firstElementChild.textContent=w.max?'❐':'□';
     grip.hidden=w.max;move.setAttribute('aria-disabled',String(w.max));
@@ -74,7 +75,7 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
         const ratio=clamp((px-actual.x)/actual.w,.04,.96);
         baseline=fitRect({...floating,x:px-floating.w*ratio,y:py-clamp(py-actual.y,4,25)},b,app.min);
       }
-      drag={target,id:e.pointerId,originX:e.clientX,originY:e.clientY,baseline,rect:baseline,from:placementOf(current),moved:false,zone:null};
+      drag={target,id:e.pointerId,originX:e.clientX,originY:e.clientY,baseline,rect:baseline,bounds:b,from:placementOf(current),moved:false,zone:null};
       target.setPointerCapture(e.pointerId);
     });
     target.addEventListener('pointermove',e=>{
@@ -82,7 +83,9 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
       const {baseline:r,originX,originY}=drag,dx=e.clientX-originX,dy=e.clientY-originY;
       if(!drag.moved&&Math.hypot(dx,dy)<4)return;
       drag.moved=true;
-      const b=bounds(),candidate=resize?{...r,w:Math.min(r.w+dx,b.w-r.x-2),h:Math.min(r.h+dy,b.h-r.y-2)}:{...r,x:r.x+dx,y:r.y+dy};
+      const b=bounds();
+      if(drag.bounds.w!==b.w||drag.bounds.h!==b.h){stopDrag();paint(windowPixels(current,b,app.min));return;}
+      const candidate=resize?{...r,w:Math.min(r.w+dx,b.w-r.x-2),h:Math.min(r.h+dy,b.h-r.y-2)}:{...r,x:r.x+dx,y:r.y+dy};
       drag.rect=fitRect(candidate,b,app.min);paint(drag.rect);
       const box=layer.getBoundingClientRect();
       drag.zone=resize?null:snapAtPoint(e.clientX-box.left,e.clientY-box.top,b);
@@ -91,11 +94,12 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
     });
     const finish=(e,commit)=>{
       if(!drag||drag.id!==e.pointerId)return;
-      const {rect,from,zone,moved}=drag;stopDrag();
+      const {rect,from,zone,moved,bounds:started}=drag;stopDrag();
+      const b=bounds();
       // Restore authoritative placement until the worker commits. A remote
       // layout change is fenced by the exact starting placement.
       if(current)paint(windowPixels(current,bounds(),app.min));
-      if(commit&&moved)dispatch(zone?{type:'snap',id,zone,from}:{type:'rect',id,rect:fromPixels(rect,bounds()),from});
+      if(commit&&moved&&b.w===started.w&&b.h===started.h)dispatch(zone?{type:'snap',id,zone,from}:{type:'rect',id,rect:fromPixels(rect,b),from});
     };
     target.addEventListener('pointerup',e=>finish(e,true));target.addEventListener('pointercancel',e=>finish(e,false));target.addEventListener('lostpointercapture',e=>finish(e,false));
     target.addEventListener('keydown',e=>{
@@ -106,5 +110,5 @@ export function createWindowView({app,layer,dispatch,bounds,context,stateFor}){
     });
   }
   install(title,false);install(grip,true);
-  return {render,node,dispose(){stopDrag();if(typeof cleanup==='function')cleanup();node.remove();preview.remove();}};
+  return {render,node,focusTitle:()=>move.focus({preventScroll:true}),dispose(){stopDrag();try{if(typeof cleanup==='function')cleanup();}catch{console.warn('Application cleanup failed:',id);}finally{node.remove();preview.remove();}}};
 }

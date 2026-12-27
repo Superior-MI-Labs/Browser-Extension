@@ -15,6 +15,9 @@ export function decodeWorkspace(raw,registry){
   // own stable launch order. Older snapshots use their last visible order.
   const taskOrder=[...new Set(Array.isArray(raw.taskOrder)?raw.taskOrder:[])].filter(id=>seen.has(id));
   for(const w of windows)if(!taskOrder.includes(w.id))taskOrder.push(w.id);
+  // The active visible window is always the top of the stack, including
+  // restored/legacy layouts. Derive task order before fixing the stack.
+  if(active){const i=windows.findIndex(w=>w.id===active);windows.push(...windows.splice(i,1));}
   return {windows,taskOrder,active,hidden};
 }
 export function initialWorkspace(registry){
@@ -39,6 +42,11 @@ export function transition(previous,action,registry,bounds){
       if(!w&&s.windows.length<MAX_WINDOWS){s.windows.push({id,rect:defaultRect(s.windows.length),min:false,max:false,snap:null});s.taskOrder.push(id);}
       focus(s,id);break;
     case 'focus':if(w)focus(s,id);break;
+    case 'next':case 'previous':{
+      const visible=s.taskOrder.filter(key=>s.windows.some(v=>v.id===key&&!v.min));
+      if(visible.length>1){const i=visible.indexOf(s.active),d=action.type==='next'?1:-1;focus(s,visible[(i+d+visible.length)%visible.length]);}
+      break;
+    }
     case 'task':if(w){if(!w.min&&s.active===id){w.min=true;s.hidden=[];top(s);}else focus(s,id);}break;
     case 'minimize':if(w){w.min=true;s.hidden=[];top(s);}break;
     case 'maximize':if(w){w.max=!w.max;focus(s,id);}break;
@@ -61,7 +69,7 @@ export function transition(previous,action,registry,bounds){
       else{s.hidden=s.windows.filter(v=>!v.min).map(v=>v.id);s.windows.forEach(v=>v.min=true);s.active=null;}
       break;
     case 'tile':case 'cascade':{
-      const visible=s.windows.filter(v=>!v.min);
+      const visible=s.taskOrder.map(id=>s.windows.find(v=>v.id===id)).filter(v=>v&&!v.min);
       const rects=action.type==='tile'?tiles(bounds,visible.map(v=>registry.get(v.id).min),bounds.w>=480?94:6):null;
       visible.forEach((v,i)=>{v.max=false;v.snap=null;v.rect=rects?.[i]??fromPixels(fitRect({x:Math.min(94,bounds.w*.15)+(i%6)*22,y:12+(i%6)*22,w:Math.min(bounds.w*.62,480),h:Math.min(bounds.h*.67,340)},bounds,registry.get(v.id).min),bounds);});
       break;

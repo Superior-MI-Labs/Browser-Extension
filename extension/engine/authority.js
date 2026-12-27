@@ -8,23 +8,24 @@ import {validSnap,validRect} from './geometry.js';
 import {decodeNotices,addNotice,changeNotices} from './notices.js';
 import {permissionReport} from './permissions.js';
 import {createServiceManager} from './services.js';
+import {decodeSession,desktopAvailable,isSessionOperation,changeSession} from './session.js';
 export const STATE_KEY='smi.framework.v2';
 export const LEGACY_KEY='smi.desktop.engine.v1';
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const error=message=>({ok:false,message});
-const windowActions=new Set(['open','focus','task','minimize','maximize','close','rect','nudge','snap','unsnap','show','tile','cascade','reset']);
-export function decodeState(raw,registry){
+const windowActions=new Set(['open','focus','task','minimize','maximize','close','rect','nudge','snap','unsnap','show','tile','cascade','reset','next','previous']);
+export function decodeState(raw,registry,{fresh=false}={}){
   const legacy=raw?.schema===1;
   const installed=decodeInstalled(raw?.installed,registry,{legacy:legacy&&!Object.hasOwn(raw,'installed')});
   const active=installedRegistry(registry,installed);
   return {schema:2,revision:raw?.schema===2&&Number.isSafeInteger(raw.revision)&&raw.revision>=0?raw.revision:0,
     installed,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
     theme:decodeTheme(raw?.theme),profiles:decodeProfiles(raw?.profiles,active),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
-    session:{mode:'local',paused:raw?.schema===2&&raw.session?.paused===true}};
+    session:decodeSession(raw?.schema===2?raw.session:null,{fresh})};
 }
 function importLegacy(value,registry){
-  try{const raw=typeof value==='string'&&value.length<=512000?JSON.parse(value):null;return decodeState(raw?.schema===1?raw:null,registry);}
-  catch{return decodeState(null,registry);}
+  try{const raw=typeof value==='string'&&value.length<=512000?JSON.parse(value):null;return raw?.schema===1?decodeState(raw,registry):decodeState(null,registry,{fresh:true});}
+  catch{return decodeState(null,registry,{fresh:true});}
 }
 /** The only writer. Each request reads the durable snapshot, validates, commits,
  * then reconciles event-driven services. Serialized even across concurrent views. */
@@ -53,7 +54,7 @@ export function createAuthority({registry,repository,readGrants,services=createS
       const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
       if(message.type==='boot'||message.type==='read')return respond();
       if(state.revision===Number.MAX_SAFE_INTEGER)return respond(error('Storage revision limit reached; no changes made.'));
-      if(state.session.paused&&message.type!=='session.resume')return respond(error('Resume the local workspace first.'));
+      if(!desktopAvailable(state.session)&&!isSessionOperation(message.type))return respond(error(state.session.entryRequired?'Enter the local workspace first.':'Resume the local workspace first.'));
       // Prevent a delayed command or gesture from a switched-away desktop
       // mutating the new workspace. Every layout-scoped mutation must
       // identify its desktop; reload an older renderer after upgrading.
@@ -100,8 +101,11 @@ export function createAuthority({registry,repository,readGrants,services=createS
           next=result.state;event={'profile.save':'layoutSaved','profile.restore':'layoutRestored','profile.delete':'layoutDeleted'}[message.type];detail=message.name.trim();break;
         }
         case 'notice.readAll':case 'notice.dismiss':case 'notice.clear':next=changeNotices(state,message);break;
-        case 'session.pause':next={...state,session:{mode:'local',paused:true}};break;
-        case 'session.resume':next={...state,session:{mode:'local',paused:false}};break;
+        case 'session.enter':case 'session.exit':case 'session.pause':case 'session.resume':{
+          const result=changeSession(state.session,message);if(!result.ok)return respond(result);
+          if(result.session===state.session)return respond();
+          next={...state,session:result.session};break;
+        }
         case 'service.probe':
           reply=services.probe(state,grants,message.app);if(!reply.ok)return respond(reply);
           next={...state};event='probe';detail=registry.get(message.app).title;break;

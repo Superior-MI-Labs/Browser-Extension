@@ -174,3 +174,34 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 @media(max-width:520px){.desktop-picker{width:80px;max-width:80px}.brandbar .brand{font-size:11px}}
 @media(max-width:360px){.brandbar .brand span,.surface-label{display:none}.desktop-picker{width:66px}.chrome-action{font-size:10px;padding:0 3px}.brandbar{gap:3px}}
 @media(forced-colors:active){.snap-preview{border:2px dashed Highlight;background:transparent}.snap-menu{background:Canvas;border:1px solid CanvasText;color:CanvasText}}
+
+/* Local entry is intentionally a dedicated desktop surface, not a fake login form. */
+#desktop-app[data-session="entry"]>.brandbar,#desktop-app[data-session="entry"]>.area,#desktop-app[data-session="entry"]>.taskbar,
+#desktop-app[data-session="paused"]>.brandbar,#desktop-app[data-session="paused"]>.area,#desktop-app[data-session="paused"]>.taskbar{visibility:hidden}
+.entry-screen{position:absolute;inset:0;z-index:2000;display:grid;place-items:center;overflow:auto;padding:16px;background:var(--back);color:var(--ink)}
+.entry-backdrop{position:absolute;inset:0;pointer-events:none;opacity:.52;background-image:linear-gradient(110deg,#020b19bd,#01152133),var(--wallpaper);background-position:center;background-size:cover;filter:var(--wall-filter)}
+.entry-card{position:relative;width:min(440px,100%);background:var(--surface);border:1px solid var(--accent);box-shadow:0 0 0 1px var(--edge),0 15px 44px #0008;border-radius:var(--radius);overflow:hidden}
+.entry-brand{display:flex;align-items:center;gap:12px;background:var(--title);border-bottom:1px solid var(--edge);padding:13px 17px}
+.entry-brand .sprite{width:34px;height:34px}
+.entry-brand strong{display:block;font:700 15px var(--mono);letter-spacing:-.4px}
+.entry-brand small{display:block;font:10px var(--mono);margin-top:4px;color:var(--muted)}
+.entry-body{padding:17px;display:grid;gap:10px}
+.entry-body h1{margin:0;font-size:19px;line-height:1.2}
+.entry-body p{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
+.entry-choice{display:flex;align-items:center;gap:10px;padding:11px 10px;background:color-mix(in srgb,var(--back) 50%,var(--surface));border:1px solid var(--edge);border-radius:var(--radius)}
+.entry-choice-icon{width:32px;height:32px;display:grid;place-items:center;flex:none;background:var(--title);border:1px solid var(--edge)}
+.entry-choice-icon .sprite{width:21px;height:21px}
+.entry-choice-copy{flex:1;min-width:0}
+.entry-choice-copy strong{font-size:12px;display:block;margin-bottom:3px}
+.entry-choice-copy p{font-size:11px}
+.entry-unavailable{color:var(--muted);font:10px var(--mono);white-space:nowrap}
+.entry-local{border-color:var(--accent)}
+.entry-primary{padding:11px;font:700 12px var(--mono);min-height:38px;width:100%}
+.entry-body .entry-note{font-size:10px}
+.entry-status{color:var(--gold)!important;font-size:11px}
+.entry-status:empty{display:none}
+.entry-footer{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:9px 17px;border-top:1px solid var(--edge);font:10px var(--mono);color:var(--muted)}
+.entry-expand{color:var(--ink);text-underline-offset:3px}
+.entry-expand:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@media(max-width:420px){.entry-screen{padding:9px}.entry-body{padding:12px}.entry-brand{padding:9px 12px}.entry-choice{flex-wrap:wrap;gap:7px}.entry-unavailable{margin-left:39px}.entry-footer{padding:8px 12px;flex-wrap:wrap}}
+@media(forced-colors:active){.entry-backdrop{display:none}.entry-card,.entry-brand,.entry-choice{background:Canvas;color:CanvasText;border:1px solid CanvasText}.entry-primary{background:ButtonFace;color:ButtonText}}

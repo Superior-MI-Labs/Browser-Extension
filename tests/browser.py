@@ -25,6 +25,22 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     try:
         p=ctx.new_page();p.on("pageerror",lambda e:errors.append(str(e)))
         p.goto(origin+"/popup.html")
+        welcome=p.get_by_role("region",name="Welcome to Superior MI")
+        expect(welcome).to_be_visible()
+        expect(welcome.get_by_text("Sign-in is not available in this development build.")).to_be_visible()
+        expect(welcome.get_by_role("textbox")).to_have_count(0)
+        expect(p.locator(".win")).to_have_count(0)
+        assert not p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'session.resume'}).then(r=>r.ok)")
+        out=ROOT/"visual-evidence";out.mkdir(exist_ok=True)
+        p.screenshot(path=str(out/"welcome.png"),animations="disabled")
+        with ctx.expect_page() as entry_opened:
+            welcome.get_by_role("link",name="Open full desktop from welcome").click()
+        entry_full=entry_opened.value
+        expect(entry_full.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+        p.get_by_role("button",name="Continue locally").click()
+        expect(welcome).to_be_hidden()
+        expect(entry_full.get_by_role("main",name="Desktop workspace")).to_be_visible()
+        entry_full.close()
         expect(p.get_by_role("main",name="Desktop workspace")).to_be_visible()
         assert p.evaluate("chrome.runtime.id")==extid
         assert p.evaluate("chrome.runtime.getManifest().action.default_popup")=="popup.html"
@@ -44,10 +60,12 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(shortcuts.get_by_role("button",name="Open Window Lab")).to_be_visible()
         shortcuts.get_by_role("button",name="Open Window Lab").click()
         lab=p.get_by_role("region",name="Window Lab")
+        expect(lab.get_by_role("button",name="Move Window Lab")).to_be_focused()
         lab.get_by_role("button",name="Increment counter").click()
         expect(lab.locator("output")).to_have_text("1")
         lab.get_by_role("button",name="Minimize Window Lab").click()
         expect(lab).to_be_hidden()
+        expect(p.get_by_role("button",name="Restore Window Lab")).to_be_focused()
         p.get_by_role("button",name="Restore Window Lab").click()
         expect(lab.locator("output")).to_have_text("1")
         lab.get_by_role("button",name="Maximize Window Lab").click()
@@ -121,6 +139,13 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert apps.bounding_box()["x"]==before["x"]
             if expected=="active":
                 assert full.locator('.win[data-window="apps"]').evaluate("w=>[...document.querySelectorAll('.win:not([hidden])')].every(v=>Number(w.style.zIndex)>=Number(v.style.zIndex))")
+        # Cycle through visible windows using the command palette, then return.
+        for command,target in (("next window","lab"),("previous window","apps")):
+            full.get_by_role("button",name="Command palette").click()
+            full.get_by_role("searchbox",name="Search commands").fill(command)
+            full.get_by_role("searchbox",name="Search commands").press("Enter")
+            expect(full.locator(f".task[data-task='{target}']")).to_have_attribute("data-state","active")
+            assert_tasks(full);assert_tasks(p)
         # Reload both surfaces: ordering and current active state must survive.
         full.reload();assert_tasks(full)
         expect(full.locator(".task[data-task='apps']")).to_have_attribute("data-state","active")
@@ -215,6 +240,17 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         for page in (full,p):
             expect(page.get_by_role("region",name="Paused workspace")).to_be_hidden()
             expect(page.get_by_role("region",name="System")).to_have_count(1)
+        sys.get_by_role("button",name="Session",exact=True).click()
+        sys.get_by_role("button",name="Return to welcome screen").click()
+        for page in (full,p):
+            expect(page.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+            expect(page.locator(".win")).to_have_count(0)
+        full.reload()
+        expect(full.get_by_role("region",name="Welcome to Superior MI")).to_be_visible()
+        p.get_by_role("button",name="Continue locally").click()
+        for page in (full,p):
+            expect(page.get_by_role("region",name="Welcome to Superior MI")).to_be_hidden()
+            expect(page.get_by_role("region",name="System")).to_have_count(1)
         # A real local installation identity is shared by both desktop surfaces;
         # the Connection Center cannot claim an account or grant remote access.
         full.get_by_role("button",name="Command palette").click()
@@ -268,7 +304,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not denied["ok"]
         assert not errors,errors
         assert not network,network
-        print("PASS storage-only MV3 package, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
+        print("PASS storage-only MV3 package, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
     finally:ctx.close()
     # Reopen the same unpacked extension and browser profile, with a new worker.
     restarted=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},

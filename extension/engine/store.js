@@ -41,6 +41,7 @@ export async function createStore(api,registry,legacyStorage){
     profile:(type,name,replace=false)=>send({type:'profile.'+type,name,replace,desktopId:state.desktops.active.id}),
     desktop:(type,id,name,desktopId=state.desktops.active.id)=>send({type:'desktop.'+type,id,name,desktopId}),
     notices:(type,id)=>send({type:'notice.'+type,id}),
+    enterLocal:()=>send({type:'session.enter',mode:'local'}),exitLocal:()=>send({type:'session.exit'}),
     pause:()=>send({type:'session.pause'}),resume:()=>send({type:'session.resume'}),
     probe:app=>send({type:'service.probe',app}),
     refresh:()=>send({type:'read'}),

@@ -53,8 +53,9 @@ export const system={
       }
       if(selected==='session'){
         children.push(el('h2',{text:'Local workspace'}),el('p',{text:'No account is connected. Your saved state stays in this browser.'}),
-          el('p',{text:'Pause hides both desktop surfaces and blocks application requests until resumed. This is a privacy curtain, not authentication.'}),
-          button('Pause workspace',()=>operate(ctx.system.pause),{className:'btn',text:'Pause workspace'}));
+          el('p',{text:'Pause hides both desktop surfaces and blocks application requests until resumed. Returning to welcome closes the local session without deleting saved data. Neither is authentication.'}),
+          el('div',{class:'toolbar wrap'},button('Pause workspace',()=>operate(ctx.system.pause),{className:'btn',text:'Pause workspace'}),
+            button('Return to welcome screen',()=>operate(ctx.system.exit),{className:'btn',text:'Return to welcome'})));
       }
       content.replaceChildren(...children);
     }

@@ -55,7 +55,7 @@ test('task order is independent of z-order throughout the window lifecycle',()=>
 });
 test('legacy and malformed task ordering is recovered without losing valid windows',()=>{
   const legacy=initialWorkspace(registry);delete legacy.taskOrder;
-  legacy.windows.reverse();
+  legacy.windows.sort((a,b)=>a.id.localeCompare(b.id));
   let s=decodeWorkspace(legacy,registry);
   assert.deepEqual(s.taskOrder,['apps','workspace']);
   s=step(s,'focus','apps');assert.deepEqual(s.taskOrder,['apps','workspace']);
@@ -102,6 +102,7 @@ function fixture({initial=undefined,services,connections,readGrants=async()=>({p
 const w=(type,id,rect)=>({type:'window',desktopId:'main',action:{type,id,rect},bounds:B});
 const install=(id='lab',value=true,erase=false)=>({type:'installation',id,install:value,erase});
 const boot={type:'boot',legacy:null};
+async function start(f){const r=await f.run(boot);return r.ok&&r.state.session.entryRequired?f.run({type:'session.enter',mode:'local'}):r;}
 test('worker boot is exclusive and migrates old snapshots exactly once',async()=>{
   const old={schema:1,workspace:step(initialWorkspace(registry),'open','lab'),theme:decodeTheme({preset:'forest'})};
   const f=fixture();
@@ -113,15 +114,15 @@ test('worker boot is exclusive and migrates old snapshots exactly once',async()=
   const corrupt=fixture({initial:{schema:99}});assert.equal((await corrupt.run(boot)).ok,false);assert.equal(corrupt.get().schema,99);
 });
 test('serialized concurrent mutations and worker restart preserve all durable changes',async()=>{
-  const f=fixture();await f.run(boot);
+  const f=fixture();await start(f);
   const results=await Promise.all([f.run(install()),f.run({type:'theme',patch:{preset:'forest'}}),f.run(w('open','lab'))]);
-  assert.deepEqual(results.map(r=>r.state.revision),[1,2,3]);
+  assert.deepEqual(results.map(r=>r.state.revision),[2,3,4]);
   const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage'],origins:[]})});
   const r=await restarted.run({type:'read'});
   assert.equal(r.state.theme.preset,'forest');assert.ok(r.state.installed.includes('lab'));assert.ok(r.state.workspace.taskOrder.includes('lab'));
 });
 test('installation gates launch, protected apps, saved layouts and scoped data',async()=>{
-  const f=fixture();let r=await f.run(boot);
+  const f=fixture();let r=await start(f);
   assert.deepEqual(r.state.installed,['workspace','apps','appearance','system','connections']);
   assert.equal((await f.run(w('open','lab'))).ok,false);
   assert.equal((await f.run(install('shield'))).ok,false);
@@ -152,14 +153,14 @@ test('optional dependencies must be installed first, required apps cannot be rem
   assert.throws(()=>createRegistry([{...core,requires:['base']},base]));
 });
 test('storage failures do not acknowledge or apply a mutation',async()=>{
-  const f=fixture();await f.run(boot);f.block(true);
+  const f=fixture();await start(f);f.block(true);
   let r=await f.run(install());assert.equal(r.ok,false);assert.equal(r.state.installed.includes('lab'),false);
   f.block(false);await f.run(install());await f.run({type:'app.data',id:'lab',value:{label:'keep'}});
   f.block(true);r=await f.run(install('lab',false,true));assert.equal(r.ok,false);
   assert.deepEqual(f.get().appData.lab.value,{label:'keep'});assert.ok(f.get().installed.includes('lab'));
 });
 test('layout save, replace, restore, delete and limits preserve normalized state',async()=>{
-  const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
+  const f=fixture();await start(f);await f.run(install());await f.run(w('open','lab'));
   const saved=(await f.run({type:'profile.save',desktopId:'main',name:'Focus'})).state.workspace;
   assert.equal((await f.run({type:'profile.save',desktopId:'main',name:'focus'})).ok,false);
   await f.run(w('close','lab'));const restored=await f.run({type:'profile.restore',desktopId:'main',name:'Focus'});
@@ -171,7 +172,7 @@ test('layout save, replace, restore, delete and limits preserve normalized state
   r=await f.run({type:'profile.delete',desktopId:'main',name:'Focus'});assert.equal(r.state.profiles.length,7);
 });
 test('notifications are bounded, read, dismissed and persisted; no generic event injection',async()=>{
-  const f=fixture();await f.run(boot);await f.run(install());
+  const f=fixture();await start(f);await f.run(install());
   for(let i=0;i<35;i++)assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);
   let r=await f.run({type:'read'});assert.equal(r.state.notices.length,30);assert.equal(r.state.notices[0].event,'probe');
   const id=r.state.notices[0].id;r=await f.run({type:'notice.readAll'});assert.ok(r.state.notices.every(n=>n.read));
@@ -183,7 +184,7 @@ test('local pause disables services and all mutations until resume; cleanup is o
   const calls=[];
   const service={id:'lab-probe',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {dispose(){calls.push('stop');},probe(){calls.push('probe');return {ok:true,message:'Probed.'};}};}};
   const f=fixture({services:createServiceManager([service])});
-  await f.run(boot);assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  await start(f);assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
   await f.run(install());assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);
   let r=await f.run({type:'session.pause'});assert.ok(r.state.session.paused);assert.equal(r.diagnostics.services[0].available,false);
   assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
@@ -193,7 +194,7 @@ test('local pause disables services and all mutations until resume; cleanup is o
 });
 test('service access checks actual grants, app activation, and known handlers',async()=>{
   const service={id:'lab-probe',app:'lab',title:'Probe',permissions:['example'],origins:[],start(){return {dispose(){},probe(){throw Error('not allowed');}};}};
-  const f=fixture({services:createServiceManager([service])});await f.run(boot);await f.run(install());
+  const f=fixture({services:createServiceManager([service])});await start(f);await f.run(install());
   assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
   const r=await f.run({type:'read'});assert.deepEqual(r.diagnostics.grants.permissions,['storage']);assert.equal(r.diagnostics.services[0].available,false);
 });
@@ -215,7 +216,7 @@ test('bad persisted app data, installation IDs and profile contents are sanitize
   assert.equal(Object.hasOwn(s.appData,'lab'),false);assert.equal(s.profiles[0].workspace.windows.length,0);
 });
 test('rapid relative keyboard moves are applied against the latest geometry',async()=>{
-  const f=fixture();await f.run(boot);await f.run(install());await f.run(w('open','lab'));
+  const f=fixture();await start(f);await f.run(install());await f.run(w('open','lab'));
   const initial=(await f.run({type:'read'})).state.workspace.windows.find(v=>v.id==='lab').rect.x;
   const action={type:'window',desktopId:'main',action:{type:'nudge',id:'lab',dx:12,dy:0,resize:false},bounds:B};
   await Promise.all([f.run(action),f.run(action),f.run(action)]);
@@ -265,7 +266,7 @@ test('corrupt or unwriteable installation identity fails closed without rotating
   assert.equal((await f.run({type:'read'})).diagnostics.connections.installation.status,'local');
 });
 test('connections is a protected read-only system utility, not an enrollment or dispatch interface',async()=>{
-  const f=fixture({connections:connectionFixture().service()});await f.run(boot);
+  const f=fixture({connections:connectionFixture().service()});await start(f);
   assert.equal((await f.run(install('connections',false))).ok,false);
   assert.ok((await f.run(w('open','connections'))).ok);
   for(const type of ['connection.link','connection.enroll','account.signIn','grant','remote.execute','connections.rename']){
@@ -291,7 +292,7 @@ test('grant inspection failure stops active services, denies probes, and recover
     starts++;return {dispose(){stops++;},probe(){probes++;return {ok:true,message:'Probed.'};}};
   }};
   const f=fixture({services:createServiceManager([service]),readGrants:async()=>{if(fail)throw Error('unavailable');return grants;}});
-  await f.run(boot);await f.run(install());
+  await start(f);await f.run(install());
   assert.ok((await f.run({type:'service.probe',app:'lab'})).ok);assert.equal(starts,1);
   fail=true;
   let r=await f.run({type:'read'});assert.ok(r.ok);assert.equal(r.diagnostics.grants.available,false);
@@ -316,7 +317,7 @@ test('failed services lose dispatch authority without falsely reporting availabi
     return {dispose(){throw Error('cleanup');},probe(){throw Error('probe');}};
   }};
   const f=fixture({services:createServiceManager([bad,cleanupFault,healthy])});
-  await f.run(boot);let r=await f.run(install());
+  await start(f);let r=await f.run(install());
   assert.ok(r.ok);assert.equal(r.diagnostics.services[0].available,false);assert.equal(r.diagnostics.services[0].faulted,true);
   assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
   r=await f.run({type:'session.pause'});assert.ok(r.ok);
@@ -330,7 +331,7 @@ test('a throwing probe is quarantined for the worker lifetime',async()=>{
   const service={id:'lab',app:'lab',title:'Probe',permissions:[],origins:[],start(){
     starts++;return {probe(){throw Error('failure');},dispose(){stops++;}};
   }};
-  const f=fixture({services:createServiceManager([service])});await f.run(boot);await f.run(install());
+  const f=fixture({services:createServiceManager([service])});await start(f);await f.run(install());
   const r=await f.run({type:'service.probe',app:'lab'});assert.equal(r.ok,false);
   assert.equal(r.diagnostics.services[0].available,false);assert.equal(r.diagnostics.services[0].faulted,true);
   assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);assert.equal(starts,1);assert.equal(stops,1);
@@ -371,7 +372,7 @@ test('snap intent preserves floating placement, task order and adaptive geometry
 });
 
 test('worker snap denial and placement fencing preserve newer geometry',async()=>{
-  const f=fixture();let r=await f.run(boot);
+  const f=fixture();let r=await start(f);
   const before=r.state.workspace.windows.find(w=>w.id==='workspace');
   const from={rect:before.rect,max:before.max,snap:before.snap};
   const act=action=>f.run({type:'window',desktopId:'main',action:{id:'workspace',...action},bounds:B});
@@ -385,7 +386,7 @@ test('worker snap denial and placement fencing preserve newer geometry',async()=
 
 test('virtual desktop switching preserves exact parked layouts and rejects stale requests',async()=>{
   const {desktopList}=await import('../extension/engine/desktops.js');
-  const f=fixture();await f.run(boot);await f.run(install());
+  const f=fixture();await start(f);await f.run(install());
   await f.run(w('open','lab'));await f.run({type:'app.data',id:'lab',value:{label:'shared'}});
   const original=f.get().workspace;
   let r=await f.run({type:'desktop.create',desktopId:'main',name:'Development'});
@@ -411,7 +412,7 @@ test('virtual desktop switching preserves exact parked layouts and rejects stale
 });
 
 test('virtual desktops enforce stable slots, name and count bounds, non-destructive deletion and write failure',async()=>{
-  const f=fixture();await f.run(boot);
+  const f=fixture();await start(f);
   const action=(type,id,name)=>f.run({type:'desktop.'+type,id,name,desktopId:f.get().desktops.active.id});
   assert.equal((await action('create',null,'desktop 1')).ok,false);
   assert.equal((await action('create',null,'')).ok,false);
@@ -427,4 +428,66 @@ test('virtual desktops enforce stable slots, name and count bounds, non-destruct
   r=await action('create',null,'Replacement');assert.equal(r.state.desktops.active.slot,2);
   assert.notEqual(r.state.desktops.active.id,two);
   assert.equal((await action('switch',two)).ok,false);
+});
+
+test('new installations start at honest local entry; upgraded profiles retain desktop or pause',async()=>{
+  const fresh=fixture();let r=await fresh.run(boot);
+  assert.deepEqual(r.state.session,{mode:'local',entryRequired:true,paused:false});
+  assert.equal(r.state.revision,0);
+  for(const message of [w('open','appearance'),install(),{type:'theme',patch:{preset:'forest'}},{type:'session.resume'},
+    {type:'session.pause'},{type:'session.enter',mode:'account',principal:'forged'},{type:'account.signIn'}]){
+    assert.equal((await fresh.run(message)).ok,false);
+    assert.equal(fresh.get().revision,0);
+  }
+  r=await fresh.run({type:'session.enter',mode:'local',principal:'forged'});
+  assert.deepEqual(r.state.session,{mode:'local',entryRequired:false,paused:false});
+  assert.equal(r.state.revision,1);
+  assert.equal((await fresh.run({type:'session.enter',mode:'local'})).state.revision,1);
+  for(const paused of [false,true]){
+    const old={...decodeState(null,productionRegistry),session:{mode:'local',paused},revision:10};
+    const upgraded=fixture({initial:old});r=await upgraded.run(boot);
+    assert.deepEqual(r.state.session,{mode:'local',entryRequired:false,paused});
+    assert.equal(r.state.revision,10);
+  }
+  const invalid=fixture();r=await invalid.run({...boot,legacy:'{bad json'});
+  assert.equal(r.state.session.entryRequired,true);
+});
+test('return to welcome disposes services, preserves local state and survives restart; failures do not acknowledge',async()=>{
+  const calls=[];
+  const service={id:'lab',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {
+    dispose(){calls.push('stop');},probe(){return {ok:true,message:'ok'};}
+  };}};
+  const services=createServiceManager([service]);
+  const f=fixture({services});await start(f);await f.run(install());await f.run(w('open','lab'));
+  await f.run({type:'app.data',id:'lab',value:{label:'keep'}});
+  const before=f.get();
+  f.block(true);let r=await f.run({type:'session.exit'});assert.equal(r.ok,false);assert.deepEqual(f.get(),before);
+  assert.deepEqual(calls,['start']);
+  f.block(false);r=await f.run({type:'session.exit'});
+  assert.equal(r.state.session.entryRequired,true);assert.deepEqual(calls,['start','stop']);assert.equal(r.diagnostics.services[0].available,false);
+  for(const key of ['workspace','appData','theme','desktops','profiles','installed'])assert.deepEqual(structuredClone(r.state[key]),before[key]);
+  const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage']}),services});
+  assert.equal((await restarted.run({type:'read'})).state.session.entryRequired,true);
+  assert.equal((await restarted.run({type:'service.probe',app:'lab'})).ok,false);
+  assert.equal((await restarted.run({type:'session.resume'})).ok,false);
+  r=await restarted.run({type:'session.enter',mode:'local'});
+  assert.equal(r.state.session.entryRequired,false);assert.deepEqual(calls,['start','stop','start']);assert.deepEqual(structuredClone(r.state.appData),before.appData);
+  await restarted.run({type:'session.pause'});
+  assert.equal((await restarted.run({type:'session.enter',mode:'local'})).ok,false);
+  r=await restarted.run({type:'session.exit'});assert.equal(r.state.session.entryRequired,true);assert.equal(r.state.session.paused,false);
+});
+test('window cycle uses stable visible task order; tiling does not depend on stacking',()=>{
+  let s=initialWorkspace(registry);
+  assert.equal(s.windows.at(-1).id,s.active);
+  s=step(s,'open','lab');s=step(s,'open','appearance');s=step(s,'minimize','apps');
+  const order=[...s.taskOrder];assert.equal(s.active,'appearance');
+  s=step(s,'next');assert.equal(s.active,'workspace');
+  s=step(s,'next');assert.equal(s.active,'lab');
+  s=step(s,'previous');assert.equal(s.active,'workspace');
+  assert.deepEqual(s.taskOrder,order);assert.equal(s.windows.find(w=>w.id==='apps').min,true);
+  const positions=state=>Object.fromEntries(state.windows.map(w=>[w.id,w.rect]));
+  const tiled=positions(step(s,'tile'));
+  s=step(s,'focus','appearance');assert.deepEqual(positions(step(s,'tile')),tiled);
+  s=step(s,'show');assert.equal(s.active,null);
+  const hidden=step(s,'next');assert.deepEqual(hidden,s);
 });
