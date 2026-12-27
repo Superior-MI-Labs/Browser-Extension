@@ -10,10 +10,10 @@ export function decodeProfiles(raw,registry){
   }
   return profiles;
 }
-export function changeProfile(state,action,registry){
+export function changeProfile(state,action,registry,profileRegistry=registry){
   const name=profileName(action.name);
   if(!name)return {ok:false,message:'Use a layout name of 1–32 characters.'};
-  const profiles=decodeProfiles(state.profiles,registry),index=profiles.findIndex(p=>p.name.toLowerCase()===name.toLowerCase());
+  const profiles=decodeProfiles(state.profiles,profileRegistry),index=profiles.findIndex(p=>p.name.toLowerCase()===name.toLowerCase());
   if(action.type==='profile.save'){
     if(index<0&&profiles.length>=MAX_PROFILES)return {ok:false,message:'Eight saved layouts maximum.'};
     if(index>=0&&action.replace!==true)return {ok:false,message:'That layout already exists. Choose Replace to overwrite it.'};
@@ -22,7 +22,7 @@ export function changeProfile(state,action,registry){
     return {ok:true,state:{...state,profiles}};
   }
   if(index<0)return {ok:false,message:'Saved layout not found.'};
-  if(action.type==='profile.restore')return {ok:true,state:{...state,workspace:profiles[index].workspace}};
+  if(action.type==='profile.restore')return {ok:true,state:{...state,workspace:decodeWorkspace(profiles[index].workspace,registry)}};
   if(action.type==='profile.delete')return {ok:true,state:{...state,profiles:profiles.filter((_,i)=>i!==index)}};
   return {ok:false,message:'Unknown layout action.'};
 }

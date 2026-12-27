@@ -1,18 +1,24 @@
 import {el,button} from '../engine/dom.js';
+import {createBackupPanel} from './system-backup.js';
 export const system={
   id:'system',title:'System',icon:'account',description:'Notifications, permissions, local session and services',min:[285,230],
-  version:'1.0.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
-  capabilities:['system-view'],
+  version:'1.1.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
+  capabilities:['system-view','backup'],
   mount(body,ctx){
     const tabs=el('div',{class:'catalog-tabs system-tabs'}),content=el('div',{class:'system-content'});
-    const buttons=new Map();let selected='notices',previous='';
+    const buttons=new Map();let selected='notices',previous='',backupPanel=null;
     const info=el('p',{role:'status',class:'fine'});
-    for(const [id,title] of [['notices','Notices'],['permissions','Permissions'],['services','Services'],['session','Session']]){
-      const b=button(title,()=>{selected=id;render(true);},{className:'btn'});
+    for(const [id,title] of [['notices','Notices'],['permissions','Permissions'],['services','Services'],['session','Session'],['backup','Backup']]){
+      const b=button(title,()=>{if(selected==='backup'&&id!=='backup'){backupPanel?.dispose();backupPanel=null;}selected=id;render(true);},{className:'btn'});
       buttons.set(id,b);tabs.append(b);
     }
     async function operate(fn){const result=await fn();info.textContent=result.ok?'Updated.':result.message;}
     function render(force=false){
+      if(selected==='backup'){
+        for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(id===selected));
+        if(!backupPanel){backupPanel=createBackupPanel(ctx.backup);content.replaceChildren(backupPanel.node);}
+        previous='';return;
+      }
       const state=ctx.system.get(),stamp=JSON.stringify([selected,state]);
       if(!force&&stamp===previous)return;previous=stamp;
       for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(id===selected));
@@ -36,11 +42,11 @@ export const system={
           el('h2',{text:'Installed application capabilities'}));
         const labels={'catalog':'Application catalog','launch':'Launch apps','arrange':'Arrange windows','appearance':'Appearance preferences',
           'manage-apps':'Installation management','app-storage':'Own local preferences','workspace-profiles':'Saved layouts',
-          'workspace-desktops':'Virtual desktop arrangements','settings':'Desktop display and saved themes','system-view':'Framework diagnostics','service-probe':'Local service probe','connection-view':'Local connection inventory'};
+          'workspace-desktops':'Virtual desktop arrangements','settings':'Desktop display and saved themes','backup':'Local configuration backup','system-view':'Framework diagnostics','service-probe':'Local service probe','connection-view':'Local connection inventory'};
         for(const app of state.apps){
           const requirements=(state.diagnostics?.services??[]).filter(service=>service.app===app.id).flatMap(service=>[...service.permissions,...service.origins]);
           children.push(el('article',{class:'system-row','data-permission-app':app.id},
-            el('div',{class:'catalog-meta'},el('strong',{text:app.title}),el('p',{text:app.capabilities.map(c=>labels[c]??c).join(' · ')||'No framework capabilities'}),
+            el('div',{class:'catalog-meta'},el('strong',{text:app.title+(app.enabled?'':' · Disabled')}),el('p',{text:app.capabilities.map(c=>labels[c]??c).join(' · ')||'No framework capabilities'}),
               el('small',{text:requirements.length?'Service grant requirements: '+requirements.join(', '):'No privileged service grants'}))));
         }
       }
@@ -59,6 +65,6 @@ export const system={
       }
       content.replaceChildren(...children);
     }
-    body.append(tabs,content,info);const off=ctx.onChange(()=>render());render(true);return off;
+    body.append(tabs,content,info);const off=ctx.onChange(()=>render());render(true);return ()=>{backupPanel?.dispose();off();};
   }
 };

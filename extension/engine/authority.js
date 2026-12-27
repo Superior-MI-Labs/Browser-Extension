@@ -1,7 +1,7 @@
 import {decodeWorkspace,initialWorkspace,transition,samePlacement} from './windows.js';
 import {decodeTheme,patchTheme} from './theme.js';
 import {decodeSettings,updateDisplay,changeSavedTheme} from './settings.js';
-import {decodeInstalled,installedRegistry,changeInstallation} from './applications.js';
+import {decodeInstalled,decodeDisabled,installedRegistry,changeInstallation,changeActivation} from './applications.js';
 import {decodeAppData,encodeAppData} from './app-data.js';
 import {decodeProfiles,changeProfile} from './workspaces.js';
 import {decodeDesktops,changeDesktop} from './desktops.js';
@@ -10,6 +10,7 @@ import {decodeNotices,addNotice,changeNotices} from './notices.js';
 import {permissionReport} from './permissions.js';
 import {createServiceManager} from './services.js';
 import {decodeSession,desktopAvailable,isSessionOperation,changeSession} from './session.js';
+import {createBackup,validateBackup,MAX_BACKUP_CHARS} from './backup.js';
 export const STATE_KEY='smi.framework.v2';
 export const LEGACY_KEY='smi.desktop.engine.v1';
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -18,10 +19,11 @@ const windowActions=new Set(['open','focus','task','minimize','maximize','close'
 export function decodeState(raw,registry,{fresh=false}={}){
   const legacy=raw?.schema===1;
   const installed=decodeInstalled(raw?.installed,registry,{legacy:legacy&&!Object.hasOwn(raw,'installed')});
-  const active=installedRegistry(registry,installed);
+  const disabled=decodeDisabled(raw?.disabled,registry,installed);
+  const active=installedRegistry(registry,installed,disabled),all=installedRegistry(registry,installed);
   return {schema:2,revision:raw?.schema===2&&Number.isSafeInteger(raw.revision)&&raw.revision>=0?raw.revision:0,
-    installed,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
-    theme:decodeTheme(raw?.theme),settings:decodeSettings(raw?.settings),profiles:decodeProfiles(raw?.profiles,active),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
+    installed,disabled,appData:decodeAppData(raw?.appData,registry),workspace:decodeWorkspace(raw?.workspace,active)??initialWorkspace(active),
+    theme:decodeTheme(raw?.theme),settings:decodeSettings(raw?.settings),profiles:decodeProfiles(raw?.profiles,all),desktops:decodeDesktops(raw?.desktops,active),notices:decodeNotices(raw?.notices),
     session:decodeSession(raw?.schema===2?raw.session:null,{fresh})};
 }
 function importLegacy(value,registry){
@@ -54,20 +56,28 @@ export function createAuthority({registry,repository,readGrants,services=createS
       }catch{services.suspend();return error('Framework storage or service unavailable. Try again.');}
       const respond=(result={ok:true})=>({...result,state,diagnostics:{grants,services:services.report(state,grants),connections:inventory}});
       if(message.type==='boot'||message.type==='read')return respond();
-      if(state.revision===Number.MAX_SAFE_INTEGER)return respond(error('Storage revision limit reached; no changes made.'));
       if(!desktopAvailable(state.session)&&!isSessionOperation(message.type))return respond(error(state.session.entryRequired?'Enter the local workspace first.':'Resume the local workspace first.'));
+      if(message.type==='backup.export'){
+        const backup=createBackup(state);
+        return respond(backup.length<=MAX_BACKUP_CHARS?{ok:true,backup}:error('Desktop configuration exceeds backup size limit.'));
+      }
+      if(message.type==='backup.preview'){
+        const result=validateBackup(message.backup,registry);
+        return respond(result.ok?{ok:true,preview:{revision:state.revision,summary:result.summary}}:error(result.message));
+      }
+      if(state.revision===Number.MAX_SAFE_INTEGER)return respond(error('Storage revision limit reached; no changes made.'));
       // Prevent a delayed command or gesture from a switched-away desktop
       // mutating the new workspace. Every layout-scoped mutation must
       // identify its desktop; reload an older renderer after upgrading.
       if((message.type==='window'||message.type.startsWith('profile.')||message.type.startsWith('desktop.'))&&
         message.desktopId!==state.desktops.active.id)return respond(error('Desktop changed. Reopen or try again in the active desktop.'));
-      const active=installedRegistry(registry,state.installed);
+      const active=installedRegistry(registry,state.installed,state.disabled),all=installedRegistry(registry,state.installed);
       let next=null,event=null,detail='',reply={ok:true};
       switch(message.type){
         case 'window':{
           const a=message.action,b=message.bounds;
           if(!plain(a)||!windowActions.has(a.type)||!plain(b)||![b.w,b.h].every(n=>Number.isFinite(n)&&n>=1&&n<=20000))return respond(error('Invalid window request.'));
-          if(a.type==='open'&&!active.has(a.id))return respond(error('Application is not installed.'));
+          if(a.type==='open'&&!active.has(a.id))return respond(error('Application is not installed or is disabled.'));
           if(a.type==='snap'&&!validSnap(a.zone)&&a.zone!=='maximize')return respond(error('Invalid window placement.'));
           if(a.type==='rect'&&!validRect(a.rect))return respond(error('Invalid window geometry.'));
           if(Object.hasOwn(a,'from')&&!samePlacement(state.workspace.windows.find(w=>w.id===a.id),a.from))return respond(error('Window placement changed. Try again.'));
@@ -84,16 +94,31 @@ export function createAuthority({registry,repository,readGrants,services=createS
         }
         case 'installation':{
           if(typeof message.install!=='boolean'||typeof message.id!=='string')return respond(error('Invalid installation request.'));
-          const result=changeInstallation(state.installed,registry,message.id,message.install);
+          const result=changeInstallation(state.installed,registry,message.id,message.install,state.disabled);
           if(!result.ok)return respond(result);
-          const installed=result.installed,appData={...state.appData},available=installedRegistry(registry,installed);
+          const installed=result.installed,disabled=decodeDisabled(state.disabled,registry,installed),appData={...state.appData},available=installedRegistry(registry,installed,disabled),allInstalled=installedRegistry(registry,installed);
           if(!message.install&&message.erase===true)delete appData[message.id];
-          next={...state,installed,appData,workspace:decodeWorkspace(state.workspace,available)??initialWorkspace(available),profiles:decodeProfiles(state.profiles,available),desktops:decodeDesktops(state.desktops,available)};
+          next={...state,installed,disabled,appData,workspace:decodeWorkspace(state.workspace,available)??initialWorkspace(available),profiles:decodeProfiles(state.profiles,allInstalled),desktops:decodeDesktops(state.desktops,available)};
           if(state.installed.includes(message.id)!==message.install){event=message.install?'installed':'uninstalled';detail=registry.get(message.id).title;}
           break;
         }
+        case 'backup.restore':{
+          if(message.confirm!==true||message.expectedRevision!==state.revision)return respond(error('Desktop changed or restore was not confirmed. Review the backup again.'));
+          const result=validateBackup(message.backup,registry);if(!result.ok)return respond(error(result.message));
+          next={...state,...result.configuration};event='backupRestored';detail='Local configuration restored';break;
+        }
+        case 'activation':{
+          if(typeof message.enabled!=='boolean'||typeof message.id!=='string')return respond(error('Invalid activation request.'));
+          const result=changeActivation(state.installed,state.disabled,registry,message.id,message.enabled);
+          if(!result.ok)return respond(result);
+          if(state.disabled.includes(message.id)===!message.enabled)return respond();
+          const disabled=result.disabled,available=installedRegistry(registry,state.installed,disabled);
+          next={...state,disabled,workspace:decodeWorkspace(state.workspace,available)??initialWorkspace(available),
+            desktops:decodeDesktops(state.desktops,available)};
+          event=message.enabled?'enabled':'disabled';detail=registry.get(message.id).title;break;
+        }
         case 'app.data':{
-          if(!active.has(message.id))return respond(error('Application is not installed.'));
+          if(!active.has(message.id))return respond(error('Application is not installed or is disabled.'));
           const data=encodeAppData(registry.get(message.id),message.value);
           if(!data)return respond(error('Invalid application data.'));
           next={...state,appData:{...state.appData,[message.id]:data}};break;
@@ -104,7 +129,7 @@ export function createAuthority({registry,repository,readGrants,services=createS
           next=result.state;break;
         }
         case 'profile.save':case 'profile.restore':case 'profile.delete':{
-          const result=changeProfile(state,message,active);if(!result.ok)return respond(result);
+          const result=changeProfile(state,message,active,all);if(!result.ok)return respond(result);
           next=result.state;event={'profile.save':'layoutSaved','profile.restore':'layoutRestored','profile.delete':'layoutDeleted'}[message.type];detail=message.name.trim();break;
         }
         case 'notice.readAll':case 'notice.dismiss':case 'notice.clear':next=changeNotices(state,message);break;

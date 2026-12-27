@@ -10,6 +10,6 @@ export function permissionReport(grants){
     origins:available?[...new Set(grants.origins??[])].sort():[],available};
 }
 export function authorizeService(state,descriptor,grants){
-  return desktopAvailable(state.session)&&state.installed.includes(descriptor.app)&&grants.available&&
+  return desktopAvailable(state.session)&&state.installed.includes(descriptor.app)&&!state.disabled?.includes(descriptor.app)&&grants.available&&
     descriptor.permissions.every(p=>grants.permissions.includes(p))&&descriptor.origins.every(o=>grants.origins.includes(o));
 }

@@ -11,7 +11,8 @@ import {createStore} from '../extension/engine/store.js';
 import {createServiceManager} from '../extension/engine/services.js';
 import {commands} from '../extension/engine/commands.js';
 import {registry as productionRegistry} from '../extension/catalog.js';
-import {decodeInstalled,changeInstallation} from '../extension/engine/applications.js';
+import {decodeInstalled,decodeDisabled,changeInstallation,changeActivation,catalog} from '../extension/engine/applications.js';
+import {validateBackup,MAX_BACKUP_CHARS} from '../extension/engine/backup.js';
 
 const desc=id=>({id,title:id,description:id,icon:'apps',version:'1.0.0',category:'Test',system:false,defaultInstalled:true,legacyInstalled:true,requires:[],min:[225,140],mount(){},capabilities:[]});
 const registry=createRegistry(['workspace','apps','appearance','lab'].map(desc));
@@ -466,7 +467,7 @@ test('return to welcome disposes services, preserves local state and survives re
   assert.deepEqual(calls,['start']);
   f.block(false);r=await f.run({type:'session.exit'});
   assert.equal(r.state.session.entryRequired,true);assert.deepEqual(calls,['start','stop']);assert.equal(r.diagnostics.services[0].available,false);
-  for(const key of ['workspace','appData','theme','settings','desktops','profiles','installed'])assert.deepEqual(structuredClone(r.state[key]),before[key]);
+  for(const key of ['workspace','appData','theme','settings','desktops','profiles','installed','disabled'])assert.deepEqual(structuredClone(r.state[key]),before[key]);
   const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage']}),services});
   assert.equal((await restarted.run({type:'read'})).state.session.entryRequired,true);
   assert.equal((await restarted.run({type:'service.probe',app:'lab'})).ok,false);
@@ -553,4 +554,107 @@ test('base contrast scoring and correction never worsen the weakest tested pair'
     assert.ok(Math.min(...contrastReport(fixed).map(x=>x.ratio))>=Math.min(...contrastReport(t).map(x=>x.ratio)));
   }
   for(const wall of ['contours','stars','scanlines'])assert.equal(decodeTheme({wall}).wall,wall);
+});
+
+test('disabled application lifecycle stops services and closes every desktop while retaining settings and layout profiles',async()=>{
+  const calls=[];
+  const service={id:'lab',app:'lab',title:'Probe',permissions:[],origins:[],start(){calls.push('start');return {
+    dispose(){calls.push('stop');},probe(){return {ok:true,message:'ok'};}
+  };}};
+  const f=fixture({services:createServiceManager([service])});
+  await start(f);await f.run(install());await f.run(w('open','lab'));
+  await f.run({type:'app.data',id:'lab',value:{label:'keep on disable'}});
+  await f.run({type:'profile.save',desktopId:'main',name:'Enabled layout'});
+  let r=await f.run({type:'desktop.create',desktopId:'main',name:'Second'});const second=r.state.desktops.active.id;
+  await f.run({...w('open','lab'),desktopId:second});
+  const toggle=enabled=>f.run({type:'activation',id:'lab',enabled});
+  assert.equal((await f.run({type:'activation',id:'appearance',enabled:false})).ok,false);
+  f.block(true);assert.equal((await toggle(false)).ok,false);assert.deepEqual(calls,['start']);f.block(false);
+  r=await toggle(false);assert.ok(r.ok);assert.deepEqual(calls,['start','stop']);
+  assert.ok(r.state.installed.includes('lab'));assert.deepEqual(r.state.disabled,['lab']);
+  assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  assert.equal(r.state.desktops.inactive[0].workspace.windows.some(w=>w.id==='lab'),false);
+  assert.equal(r.state.profiles[0].workspace.windows.some(w=>w.id==='lab'),true);
+  assert.equal(r.state.appData.lab.value.label,'keep on disable');
+  assert.equal(r.diagnostics.services[0].available,false);
+  assert.equal((await f.run({...w('open','lab'),desktopId:second})).ok,false);
+  assert.equal((await f.run({type:'app.data',id:'lab',value:{label:'blocked'}})).ok,false);
+  assert.equal((await f.run({type:'service.probe',app:'lab'})).ok,false);
+  r=await f.run({type:'profile.restore',desktopId:second,name:'Enabled layout'});
+  assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  assert.equal(r.state.profiles[0].workspace.windows.some(w=>w.id==='lab'),true);
+  const restarted=createAuthority({registry:productionRegistry,repository:f.repository,readGrants:async()=>({permissions:['storage']})});
+  r=await restarted.run({type:'read'});assert.deepEqual(r.state.disabled,['lab']);assert.equal(r.diagnostics.services[0].available,false);
+  r=await toggle(true);assert.deepEqual(calls,['start','stop','start']);assert.deepEqual(r.state.disabled,[]);
+  assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),false);
+  r=await f.run({type:'profile.restore',desktopId:second,name:'Enabled layout'});
+  assert.equal(r.state.workspace.windows.some(w=>w.id==='lab'),true);
+  await toggle(false);r=await f.run(install('lab',false));
+  assert.deepEqual(r.state.disabled,[]);assert.equal(r.state.profiles[0].workspace.windows.some(w=>w.id==='lab'),false);
+  assert.equal(r.state.appData.lab.value.label,'keep on disable');
+});
+test('activation dependencies are explicit and corrupted disabled state closes transitive dependents',()=>{
+  const core={...desc('core'),system:true},provider={...desc('provider'),requires:['core']},client={...desc('client'),requires:['provider']},end={...desc('end'),requires:['client']};
+  const registry=createRegistry([core,provider,client,end]),installed=decodeInstalled(undefined,registry);
+  assert.deepEqual(decodeDisabled(['core','provider','unknown'],registry,installed),['provider','client','end']);
+  assert.equal(changeActivation(installed,[],registry,'provider',false).ok,false);
+  assert.equal(changeActivation(installed,['provider','client','end'],registry,'client',true).ok,false);
+  assert.equal(changeInstallation(['core','provider'],registry,'client',true,['provider']).ok,false);
+  const enabled=changeActivation(installed,['provider','client','end'],registry,'provider',true);
+  assert.deepEqual(enabled.disabled,['client','end']);
+  assert.equal(changeInstallation(installed,registry,'provider',false,enabled.disabled).ok,false);
+  const records=catalog(registry,installed,enabled.disabled);
+  assert.deepEqual(records.find(x=>x.id==='client').activeDependents,[]);
+  assert.deepEqual(records.find(x=>x.id==='end').disabledRequirements,['client']);
+});
+test('desktop backup round-trips only configuration, excludes local private records and rejects stale or failed restore',async()=>{
+  const inventory=connectionFixture(),f=fixture({connections:inventory.service()});await start(f);
+  await f.run(install());await f.run(w('open','lab'));await f.run({type:'app.data',id:'lab',value:{label:'private app data'}});
+  await f.run({type:'theme',patch:{preset:'forest'}});await f.run({type:'theme.save',name:'Favorite'});
+  await f.run({type:'settings.display',patch:{clock:'12h'}});await f.run({type:'profile.save',desktopId:'main',name:'Original'});
+  let r=await f.run({type:'desktop.create',desktopId:'main',name:'Second'});const second=r.state.desktops.active.id;
+  await f.run({type:'activation',id:'lab',enabled:false});
+  r=await f.run({type:'backup.export'});assert.ok(r.ok);const backup=r.backup,doc=JSON.parse(backup),original=doc.configuration;
+  assert.deepEqual(Object.keys(doc).sort(),['configuration','format','version']);
+  assert.deepEqual(Object.keys(original).sort(),['desktops','disabled','installed','profiles','settings','theme','workspace']);
+  assert.ok(!backup.includes('private app data')&&!backup.includes(inventory.get().id));
+  assert.deepEqual(original.disabled,['lab']);
+  assert.ok(validateBackup(backup,productionRegistry).ok);
+  const preview=await f.run({type:'backup.preview',backup});assert.equal(preview.preview.summary.desktops,2);
+  assert.equal(preview.preview.revision,f.get().revision);
+  await f.run({type:'theme',patch:{preset:'azure'}});
+  const changed=f.get();
+  assert.equal((await f.run({type:'backup.restore',backup,expectedRevision:preview.preview.revision,confirm:true})).ok,false);
+  assert.deepEqual(f.get(),changed);
+  const expectedRevision=f.get().revision;
+  assert.equal((await f.run({type:'backup.restore',backup,expectedRevision})).ok,false);
+  f.block(true);assert.equal((await f.run({type:'backup.restore',backup,expectedRevision,confirm:true})).ok,false);assert.deepEqual(f.get(),changed);f.block(false);
+  r=await f.run({type:'backup.restore',backup,expectedRevision,confirm:true});
+  assert.ok(r.ok);for(const key of Object.keys(original))assert.deepEqual(r.state[key],original[key]);
+  assert.equal(r.state.desktops.active.id,second);assert.equal(r.state.appData.lab.value.label,'private app data');
+  assert.deepEqual(r.state.session,changed.session);assert.equal(r.diagnostics.connections.installation.id,inventory.get().id);
+  assert.equal(r.state.notices[0].event,'backupRestored');
+  await f.run({type:'session.exit'});
+  assert.equal((await f.run({type:'backup.export'})).ok,false);
+  assert.equal((await f.run({type:'backup.preview',backup})).ok,false);
+});
+test('backup import rejects unsupported or lossy configuration and extra authority fields',async()=>{
+  const f=fixture();await start(f);const result=await f.run({type:'backup.export'});
+  const base=JSON.parse(result.backup);
+  const candidates=[
+    '{bad', 'x'.repeat(MAX_BACKUP_CHARS+1),
+    JSON.stringify({...base,version:99}),
+    JSON.stringify({...base,credential:'claimed'}),
+    JSON.stringify({...base,configuration:{...base.configuration,session:{mode:'account'}}}),
+    JSON.stringify({...base,configuration:{...base.configuration,installed:[...base.configuration.installed,'unknown']}}),
+    JSON.stringify({...base,configuration:{...base.configuration,disabled:['system']}}),
+    JSON.stringify({...base,configuration:{...base.configuration,theme:{...base.configuration.theme,wall:'https://example.invalid/img'}}}),
+    JSON.stringify({...base,configuration:{...base.configuration,workspace:{windows:[]}}})
+  ];
+  const before=f.get();for(const backup of candidates){
+    assert.equal((await f.run({type:'backup.preview',backup})).ok,false);
+    assert.equal((await f.run({type:'backup.restore',backup,expectedRevision:before.revision,confirm:true})).ok,false);
+    assert.deepEqual(f.get(),before);
+  }
+  assert.throws(()=>createRegistry([{...desc('test'),capabilities:['backup']}]));
 });

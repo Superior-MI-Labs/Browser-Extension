@@ -235,3 +235,9 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
 .display-settings label{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);gap:6px;align-items:center}
 @media(max-width:380px){.display-settings label{grid-template-columns:1fr}}
 @media(forced-colors:active){#desktop-app .area .wall,#desktop-app .entry-backdrop{display:none}}
+
+/* Compatible local configuration backups, deliberately separate from app data. */
+.backup-panel input[type="file"]{display:block;width:100%;max-width:100%;color:var(--ink);padding:5px 0;font-size:11px}
+.backup-panel input[type="file"]::file-selector-button{color:var(--ink);background:var(--title);border:1px solid var(--edge);padding:5px 8px;margin-right:6px;font:inherit}
+.backup-summary{margin-top:8px;padding:9px;border:1px solid var(--gold);background:color-mix(in srgb,var(--surface) 80%,var(--title))}
+.backup-summary strong{display:block}

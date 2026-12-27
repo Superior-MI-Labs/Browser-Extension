@@ -58,9 +58,9 @@ export function mountDesktop(mount,registry,store,surface){
       store.get().workspace.active===id&&(document.activeElement===prior||document.activeElement===document.body))views.get(id)?.focusTitle();
   }
   function appButton(a,klass){return button('Open '+a.title,()=>open(a.id),{glyph:a.icon,text:a.title,className:klass,title:a.description});}
-  function installedApps(){const ids=new Set(store.get().installed);return registry.list().filter(a=>ids.has(a.id));}
+  function installedApps(){const ids=new Set(store.enabled());return registry.list().filter(a=>ids.has(a.id));}
   function renderMenu(){
-    const matches=commands(registry,store.get().installed,search.value,{includeActions:commandMode});
+    const matches=commands(registry,store.enabled(),search.value,{includeActions:commandMode});
     list.replaceChildren(...(matches.length?matches.map(c=>c.app?appButton(registry.get(c.app),'launcher-app'):
       button(c.title,()=>runCommand(c.action),{className:'launcher-app'})):[el('p',{text:'No matching commands.'})]));
   }
@@ -107,7 +107,7 @@ export function mountDesktop(mount,registry,store,surface){
     header.inert=area.inert=footer.inert=blocked;
     if(blocked)setMenu(false);
     const visibleWindows=blocked?{windows:[],taskOrder:[],active:null}:s;
-    const installedKey=JSON.stringify(state.installed);
+    const installedKey=JSON.stringify([state.installed,state.disabled]);
     if(installedKey!==previousInstalled){
       previousInstalled=installedKey;
       const focused=document.activeElement?.dataset.shortcut;
@@ -131,7 +131,8 @@ export function mountDesktop(mount,registry,store,surface){
         theme:(type,name,replace)=>active?store.savedTheme(type,name,replace):unavailable});
       if(caps.has('manage-apps'))Object.assign(c,{
         catalog:()=>active?store.catalog():[],
-        installation:(id,install,options)=>active?store.installation(id,install,options):unavailable
+        installation:(id,install,options)=>active?store.installation(id,install,options):unavailable,
+        activation:(id,enabled)=>active?store.activation(id,enabled):unavailable
       });
       if(caps.has('app-storage'))c.storage=Object.freeze({
         get:()=>active?store.appData(app.id):null,
@@ -146,8 +147,13 @@ export function mountDesktop(mount,registry,store,surface){
       });
       if(caps.has('system-view'))c.system=Object.freeze({
         get:()=>({notices:structuredClone(store.get().notices),diagnostics:structuredClone({grants:store.diagnostics()?.grants,services:store.diagnostics()?.services}),
-          apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,capabilities:[...capabilities]}))}),
+          apps:registry.list().filter(a=>store.get().installed.includes(a.id)).map(({id,title,capabilities})=>({id,title,enabled:!store.get().disabled.includes(id),capabilities:[...capabilities]}))}),
         notices:(type,id)=>active?store.notices(type,id):unavailable,pause:()=>active?store.pause():unavailable,exit:()=>active?store.exitLocal():unavailable
+      });
+      if(caps.has('backup'))c.backup=Object.freeze({
+        export:()=>active?store.exportBackup():unavailable,
+        preview:text=>active?store.previewBackup(text):unavailable,
+        restore:(text,revision)=>active?store.restoreBackup(text,revision):unavailable
       });
       if(caps.has('connection-view'))c.connections=Object.freeze({
         get:()=>active?structuredClone(store.diagnostics()?.connections):null,

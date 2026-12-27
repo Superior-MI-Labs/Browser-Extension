@@ -203,6 +203,20 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         appcenter=full.get_by_role("region",name="Apps")
         # The Apps task is active after reloading; maximize it for the catalog controls.
         appcenter.get_by_role("button",name="Maximize Apps").click()
+        appcenter.get_by_role("button",name="Disable Window Lab").click()
+        for page in (full,p):
+            expect(page.get_by_role("region",name="Window Lab")).to_have_count(0)
+            expect(page.locator(".task[data-task='lab']")).to_have_count(0)
+            expect(page.get_by_role("navigation",name="Desktop shortcuts").get_by_role("button",name="Open Window Lab")).to_have_count(0)
+        assert not full.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'service.probe',app:'lab'}).then(r=>r.ok)")
+        appcenter.get_by_role("button",name="Disabled",exact=True).click()
+        expect(appcenter.get_by_role("button",name="Enable Window Lab")).to_be_visible()
+        appcenter.get_by_role("button",name="Enable Window Lab").click()
+        expect(appcenter.get_by_role("button",name="Enable Window Lab")).to_have_count(0)
+        appcenter.get_by_role("button",name="Discover",exact=True).click()
+        appcenter.get_by_role("button",name="Open Window Lab").click()
+        expect(full.get_by_role("region",name="Window Lab").get_by_role("textbox",name="Persistent test value")).to_have_value("catalog-retention")
+        full.locator(".task[data-task='apps']").click()
         appcenter.get_by_role("button",name="Uninstall Window Lab").click()
         appcenter.get_by_role("button",name="Keep app data").click()
         for page in (full,p):
@@ -261,6 +275,24 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         sys.get_by_role("button",name="Services",exact=True).click()
         expect(sys.get_by_text("Available",exact=True)).to_be_visible()
         full.screenshot(path=str(out/"system-center.png"),animations="disabled")
+        # Exercise actual local export, file-picker import and confirmed restore.
+        sys.get_by_role("button",name="Backup",exact=True).click()
+        with full.expect_download() as downloaded:
+            sys.get_by_role("button",name="Export desktop backup").click()
+        backup_path=tmp/"desktop-backup.json"
+        downloaded.value.save_as(str(backup_path))
+        backup_doc=json.loads(backup_path.read_text())
+        assert set(backup_doc["configuration"])=={"installed","disabled","workspace","desktops","profiles","theme","settings"}
+        assert backup_doc["configuration"]["theme"]["wall"]=="contours"
+        assert p.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.framework.v2',type:'theme',patch:{preset:'azure'}}).then(r=>r.ok)")
+        expect(full.locator("#desktop-app")).to_have_attribute("data-wall","grid")
+        expect(sys.get_by_role("button",name="Review desktop backup")).to_be_disabled()
+        sys.get_by_label("Desktop backup file").set_input_files(str(backup_path))
+        sys.get_by_role("button",name="Review desktop backup").click()
+        expect(sys.get_by_text("Configuration to restore",exact=True)).to_be_visible()
+        sys.get_by_role("button",name="Confirm restore desktop backup").click()
+        expect(sys.get_by_text("Desktop configuration restored.",exact=True)).to_be_visible()
+        for page in (full,p):expect(page.locator("#desktop-app")).to_have_attribute("data-wall","contours")
         sys.get_by_role("button",name="Session",exact=True).click()
         sys.get_by_role("button",name="Pause workspace").click()
         for page in (full,p):
@@ -336,7 +368,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not denied["ok"]
         assert not errors,errors
         assert not network,network
-        print("PASS storage-only MV3 package, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
+        print("PASS storage-only MV3 package, activation lifecycle, local configuration backup, local entry and return, default popup, window lifecycle, pointer/keyboard geometry, launcher, appearance, expansion, live preference exchange, stable task order, catalog install/uninstall, app data retention/deletion, cross-surface cleanup, workspace profiles, command registry, notices, actual permissions, service probe, pause/resume, serialized storage and responsive bounds")
     finally:ctx.close()
     # Reopen the same unpacked extension and browser profile, with a new worker.
     restarted=pw.chromium.launch_persistent_context(str(tmp/"profile"),headless=True,viewport={"width":780,"height":570},

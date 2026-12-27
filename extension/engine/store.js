@@ -1,4 +1,4 @@
-import {catalog} from './applications.js';
+import {catalog,enabledIds} from './applications.js';
 import {STATE_KEY,LEGACY_KEY} from './authority.js';
 export {LEGACY_KEY as KEY};
 /** Renderer proxy. Window and app data writes all go through one background owner. */
@@ -32,14 +32,18 @@ export async function createStore(api,registry,legacyStorage){
   await send({type:'read'});
   return Object.freeze({
     get:()=>state,isPersistent:()=>persistent,diagnostics:()=>diagnostics,
-    catalog:()=>catalog(registry,state.installed),
+    catalog:()=>catalog(registry,state.installed,state.disabled),
+    enabled:()=>enabledIds(state.installed,state.disabled),
     dispatch:(action,bounds,desktopId=state.desktops.active.id)=>send({type:'window',action,bounds,desktopId}),
     theme:patch=>send({type:'theme',patch}),
     settings:()=>structuredClone(state.settings),
     display:patch=>send({type:'settings.display',patch}),
     savedTheme:(type,name,replace=false)=>send({type:'theme.'+type,name,replace}),
     installation:(id,install,{erase=false}={})=>send({type:'installation',id,install,erase}),
-    appData:id=>state.installed.includes(id)&&Object.hasOwn(state.appData,id)?structuredClone(state.appData[id].value):null,
+    activation:(id,enabled)=>send({type:'activation',id,enabled}),
+    exportBackup:()=>send({type:'backup.export'}),previewBackup:backup=>send({type:'backup.preview',backup}),
+    restoreBackup:(backup,expectedRevision)=>send({type:'backup.restore',backup,expectedRevision,confirm:true}),
+    appData:id=>state.installed.includes(id)&&!state.disabled.includes(id)&&Object.hasOwn(state.appData,id)?structuredClone(state.appData[id].value):null,
     saveAppData:(id,value)=>send({type:'app.data',id,value}),
     profile:(type,name,replace=false)=>send({type:'profile.'+type,name,replace,desktopId:state.desktops.active.id}),
     desktop:(type,id,name,desktopId=state.desktops.active.id)=>send({type:'desktop.'+type,id,name,desktopId}),
