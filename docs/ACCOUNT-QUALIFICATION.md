@@ -247,3 +247,15 @@ No new permission, identity schema, gateway change or production deployment.
 The paired staging gateway remains suspended. Unit regressions cover A/B
 replacement, restart and delayed cancellation; packaged browser qualification
 and real-provider qualification remain separate gates.
+
+Exact source `df28cf48e648eaa05a62d6b08f76cc9395d35711` passed
+[CI 52217408953](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52217408953):
+157 Node tests, three packaging checks, real Chromium with synthetic
+provider transport, and pinned upgrade. The
+[controlled artifact 18018074582](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52217408953/artifacts/18018074582)
+was independently reproduced and verified against the exact source and
+gateway receipt; archive SHA-256
+`469f829b347feaf59cea10a2c8e49aaabd6f14959aae923dccb39dec5b8c458a`.
+The real-provider gate remains open. Install the 0.22.0 candidate in
+separate normal Chrome and Vivaldi test profiles before reopening a bounded
+staging window. Do not enable production account authority.

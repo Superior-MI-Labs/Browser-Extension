@@ -164,3 +164,8 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   actions across account switches, worker restarts and login transactions,
   without automatically replaying them. No gateway or permission changes.
   Milestones 3, 9 and 10 remain open (7/10).
+
+- **0.22.0 exact software qualification:** [CI 52217408953](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52217408953)
+  passed all packaged browser and pinned upgrade tests; exact artifact
+  verified against independent build and paired gateway. No change to
+  live-provider gate or V1 milestone closure. Staging remains suspended.
