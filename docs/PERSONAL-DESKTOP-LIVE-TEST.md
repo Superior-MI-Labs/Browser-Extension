@@ -1,5 +1,69 @@
 # Actual desktop account qualification, controlled staging only
 
+## Current operator runbook — 0.22.0 (2026-12-28)
+
+This section supersedes all older version-specific instructions below.
+The independently verified 0.22.0 package is the only candidate for this
+window (extension ID `koibgedlmiccjjjoccjeabhppokdhkpo`, archive SHA-256
+`469f829b347feaf59cea10a2c8e49aaabd6f14959aae923dccb39dec5b8c458a`).
+[Qualified artifact and receipt](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52217408953/artifacts/18018074582).
+The later GPU control qualification did not change package bytes.
+The previous live window expired without result; do not record a pass.
+The dedicated free gateway is suspended on paired commit
+`29e9a2f555db003c5cbf9b1a616ac4314401e966`, with automatic deployments off.
+Do not reopen it until the operator confirms both normal test profiles
+have 0.22.0 installed and are ready. Verify the exact 30-minute bounded
+startup and endpoint checks under the existing qualification protocol.
+
+### Operator sequence (use existing disposable staging A and B)
+
+1. Verify the extension version and ID in each browser; update/reload the
+   existing test unpacked extension in its existing profile and directory
+   to preserve account data. Do not clear cookies/storage, use private
+   profiles, or enable the retired extension. No account attempts before
+   the explicit gateway-ready notice.
+2. Initial entry: Chrome signs into A with Remember this browser checked;
+   Vivaldi signs into B with it unchecked. Full desktop opens automatically
+   after provider verification; accurate signed-in account and consistent
+   mini/full desktop, no redundant confirmation or locked-workspace loop.
+   Set a distinct non-sensitive theme for each account. Refresh and reopen
+   each desktop/popup without losing attached state.
+3. Retest same-profile switching in **each** browser with the provider's
+   existing authorized staging accounts: A→B→A (Chrome), B→A→B (Vivaldi).
+   Use distinct harmless theme markers per account within each browser.
+   Do not expect settings to synchronize across profiles. Same-account SSO
+   is not a successful switch. Verify the intended account label locally;
+   share only aliases A/B and outcomes. Set Remember explicitly on each
+   sign-in so the final A in Chrome is opted in and final B in Vivaldi is
+   opted out. No unexpected view of a prior account during a transition.
+4. Restart: fully exit and relaunch each browser, not just its window;
+   reopen the extension. Chrome should restore A and its settings without
+   another provider picker; Vivaldi should require an explicit sign-in
+   before showing B's account desktop. Sign in to B (opt-out) again.
+5. Lock: explicitly Lock desktop in each; both surfaces hide account data.
+   Unlock desktop restores the verified account/settings; confirm no
+   automatic unlock on a full restart after explicit lock if time permits.
+6. Log out: Sign out in each and verify both surfaces return to entry,
+   Sign out unavailable, restart does not restore. Continue locally must
+   show only the local desktop. Return to sign-in, explicitly choose the
+   other account, and confirm separate saved theme. Sign out at the end.
+   Cancel a new interactive sign-in once if time permits; no delayed
+   attachment. Record pending server revocation distinctly from success.
+
+Report PASS/FAIL/NOT RUN per browser and stage, and the exact displayed
+error if any (redact personal data, credentials, URLs with query strings).
+Stop and report immediately on a wrong-account attachment, prior-account
+data exposure, locked-loop or inability to select accounts; never workaround
+by clearing cookies. No production consent revocation or account changes.
+The provider denial/revocation and additional expiry gate are separate
+controlled tests, not implied by the above. If a window expires, report
+remaining tests NOT RUN; operator suspends and disables staging after the
+window. No production release before formal qualification.
+
+---
+
+## Historical runbooks (do not execute older candidates)
+
 **Live qualification blocked: 0.16.3 failed account switching and reliable restart restoration.** 0.16.5 is an internal regression candidate; do not reopen the staging window or ask the operator to repeat account tests yet. Earlier 0.15.1/0.16.1 steps are historical. The gateway is suspended and activation disabled until coordinated testing. Maintain separate profile folders and upgrade in place.
 
 This is **not** V1.0. Do not install into a profile containing the same staging unpacked ID until the old test candidate is removed or disabled. Existing local 0.14.0 development archive and legacy release are separate and need not be removed. If testing a clean profile, disable the legacy extension for clarity.
