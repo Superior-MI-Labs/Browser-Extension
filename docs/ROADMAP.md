@@ -169,3 +169,5 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   passed all packaged browser and pinned upgrade tests; exact artifact
   verified against independent build and paired gateway. No change to
   live-provider gate or V1 milestone closure. Staging remains suspended.
+
+- **GPU side-channel security requirement:** [GPUScope decision and qualification](GPU-SIDE-CHANNELS.md) records the explicit residual hardware risk and requires evidence before privileged integrations or any protection claim. Test the browser-enforced control in a disposable profile only; no desktop permissions, independent website changes or legacy code. Framework/account release gates remain unchanged.

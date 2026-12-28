@@ -90,6 +90,7 @@ browser API: [identity](https://developer.chrome.com/docs/extensions/reference/a
 | App permission escalation | Registered packaged capabilities, revocable context, actual grant checks, fixed dispatch, deny unreviewed authority; negative tests. |
 | Malformed storage/backup / write failure | Strict schemas, revision/scope fences, preserve recoverable records, no false logout or save acknowledgment. |
 | Supply chain / malicious update | Minimal permissions/CSP, deterministic archives and integrity receipts, dependency review, exact artifact test and rollback; production signing/provenance and release channel qualified before promotion. |
+| Shared GPU side channel (GPUScope) | Explicit residual risk in framework V1; browser-enforced restrictions qualification and separate real-hardware leakage evaluation before any coverage claim. See [GPU side-channel security decision](GPU-SIDE-CHANNELS.md). |
 | Cost / bandwidth | No persistent polling, no telemetry or remote code, on-demand bounded verification, staging only while needed. |
 
 ## Future privileged application contract (not implemented grants)
