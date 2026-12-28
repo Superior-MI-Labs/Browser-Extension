@@ -106,3 +106,19 @@ complete until the relevant gates have evidence.
 ### Initial feasibility evidence
 
 [First run 52222549368](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52222549368) passed actual script denial, cross-origin frame denial and top-level exception assertions. It failed the immediate post-restart effective-rule assertion. This is a meaningful startup gap: do not assume saved policy equals enforcement or guarantee a protected browser startup. The follow-up explicitly measures initial and settled restart state, verifies actual behavior, and tests re-establishing and clearing owned rules. A product must present unknown/unprotected until independent enforcement is verified, and must not claim this eliminates the startup interval. A fail-closed startup would require a browser/admin-managed protection boundary that is effective before page execution.
+
+### Follow-up exact qualification
+
+[CI 52222719892](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52222719892)
+passed at `1eebd644f6f3a1cf896c5cb7ea6b986911e67317`. The strict block,
+cross-origin frame, exception, explicit reconciliation and rollback
+assertions passed. On relaunch, both effective settings were `allow`
+immediately and after the bounded three-second observation. This confirms
+that persistence in this disposable unpacked-extension Chromium configuration
+cannot be assumed. Reapplication restored denial, and clearing restored
+normal execution. Product startup and actual GPU leakage remain unqualified.
+No real user policy was modified. The full 157-test suite, packaging,
+desktop browser lifecycle and pinned upgrade also passed; the 0.22.0
+candidate archive SHA-256 remained
+`469f829b347feaf59cea10a2c8e49aaabd6f14959aae923dccb39dec5b8c458a`.
+No new package or live staging test is necessary for this test-only change.
