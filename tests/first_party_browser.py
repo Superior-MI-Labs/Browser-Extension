@@ -120,7 +120,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.21.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.22.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -143,7 +143,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.21.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.22.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -180,6 +180,7 @@ def qualify_first_party_lifecycle(pw,config):
             page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");signed_in(page)
             assert state(page)["calls"].count("interactive")==1
             assert state(page)["calls"].count("renew")==3
+            prior_revision=status(page)["actionRevision"]
             patch(page,{"subject":"user_FixtureB"})
             p=panel(page);p.get_by_role("checkbox",name="Remember this browser (up to 7 days)").uncheck()
             p.get_by_role("button",name="Switch account").click();signed_in(page)
@@ -187,6 +188,10 @@ def qualify_first_party_lifecycle(pw,config):
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
             assert len(keys)==2
             assert status(page)["accountLabel"]=="user_fixtureb@example.test"
+            stale=page.evaluate("(revision)=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut',actionRevision:revision})",prior_revision)
+            assert stale=={"ok":False,"notice":"state-changed"}
+            assert status(page)["accountLabel"]=="user_fixtureb@example.test"
+            signed_in(page)
             patch(page,{"subject":"user_FixtureA"})
             panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
             expect(panel(page).get_by_text("Signed in as user_fixturea@example.test",exact=True)).to_be_visible()

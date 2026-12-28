@@ -157,3 +157,10 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
   Chrome/Vivaldi provider regression remain required. Milestones 3, 9 and 10
   remain open (7/10 earlier checkpoints).
 - **0.21.0 exact software qualification:** [CI 52167511654](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52167511654) passed 155 unit tests, packaging, real Chromium lifecycle and pinned upgrade. Exact staged archive verified. Live two-browser account qualification remains open; staging suspended. No release milestone closure yet.
+
+- **0.22.0 account action consistency:** the 0.21.0 live window expired
+  without a submitted result; activation flags disabled and staging
+  suspended. Worker-owned, revision-bound account commands reject stale
+  actions across account switches, worker restarts and login transactions,
+  without automatically replaying them. No gateway or permission changes.
+  Milestones 3, 9 and 10 remain open (7/10).

@@ -4,22 +4,30 @@
 export const ACCOUNT_CHANNEL='smi.personal-account.v1';
 export function createFirstPartyController({session,router,notify=()=>{},enabled=()=>true,hasPermission=async()=>true}){
  let job=null,generation=0,last='idle',bootChecked=false,bootJob=null;
+ // An opaque, worker-local revision binds user intent to the observed account
+ // presentation. It is not a credential and conveys no workspace authority.
+ let actionRevision=crypto.randomUUID();
+ const rotate=()=>{actionRevision=crypto.randomUUID()};
+ const begin=kind=>{const e=++generation;job={kind};rotate();return e};
+ const finish=e=>{if(current(e)){job=null;rotate();publish()}};
+ const stale=()=>reply(false,'state-changed');
  const publish=()=>{try{notify()}catch{}};
  const reply=(ok,notice)=>({ok,notice});
  const current=e=>generation===e;
- const working=()=>({ok:true,status:'working',busy:true,notice:'working',cancellable:job?.kind==='signIn'||job?.kind==='recheck'});
- async function status(){
-  if(!enabled())return {ok:true,status:'signed-out',busy:false,notice:'gateway-pending'};
+ const working=()=>({ok:true,status:'working',busy:true,notice:'working',actionRevision,cancellable:job?.kind==='signIn'||job?.kind==='recheck'});
+ async function status(retry=true){
+  if(!enabled())return {ok:true,status:'signed-out',busy:false,notice:'gateway-pending',actionRevision};
   if(job)return working();
-  const e=generation;
+  const e=generation,revision=actionRevision;
   try{
    const w=await router.inspectAccount(),s=await session.status(),permitted=await hasPermission();
-   if(!current(e)||job)return working();
+   if(job)return working();
+   if(!current(e)||revision!==actionRevision)return retry?status(false):{ok:false,status:'signed-out',busy:false,notice:'state-changed'};
    const account=['account','locked'].includes(w.mode);
    if(!permitted)session.lock();
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
-   return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,
+   return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
     notice:s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):last==='verified'?'verification-required':last,
     ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending};
@@ -28,7 +36,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  async function start(kind,remember=false,source){
   if(!enabled())return reply(false,'gateway-pending');
   if(job)return reply(false,'busy');
-  const e=++generation;job={kind};last='working';publish();
+  const e=begin(kind);last='working';publish();
   try{
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
    // One durable locked intent fences prior views before credential replacement.
@@ -62,11 +70,11 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!current(e))return reply(false,'cancelled');
    last=kind==='recheck'?'restore-unavailable':(['account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
-  }finally{if(current(e))job=null;publish()}
+  }finally{finish(e)}
  }
  async function stop(kind){
   if(job&& !['signIn','recheck'].includes(job.kind))return reply(false,'busy');
-  const e=++generation;job={kind};last='working';bootChecked=true;
+  const e=begin(kind);last='working';bootChecked=true;
   // Fence session and router before any asynchronous cleanup.
   session.lock();
   const op=kind==='local'?router.enterLocal():router.signOutAccount();publish();
@@ -76,8 +84,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!current(e))return reply(false,'cancelled');
    last=s.revocationPending?'revocation-pending':'idle';
    return reply(kind==='local'||!s.revocationPending,last);
-  }catch{last='unavailable';return reply(false,last)}
-  finally{if(current(e)){job=null;publish()}}
+  }catch{if(!current(e))return reply(false,'cancelled');last='unavailable';return reply(false,last)}
+  finally{finish(e)}
  }
  async function restoreForBoot(){
   if(!enabled())return;
@@ -97,16 +105,23 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  }
  async function run(message,{full=false,source}={}){
   if(!message||message.channel!==ACCOUNT_CHANNEL||typeof message.op!=='string'||
-   Object.keys(message).some(k=>!['channel','op',...(message.op==='signIn'?['remember']:[])].includes(k))||
+   Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
   if(message.op==='status')return status();
+  if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryRevocation'].includes(message.op))return reply(false,'invalid');
+  if(!full&&message.op!=='useLocal')return reply(false,'open-full');
+  const observed=message.actionRevision;
+  if(typeof observed!=='string'||observed!==actionRevision)return stale();
+  const stillCurrent=()=>observed===actionRevision;
   // A trusted popup can explicitly choose guest access, never account authority.
   if(message.op==='useLocal'){
+   if(job)return reply(false,full?'busy':'open-full');
    // A stale popup must not revoke an already attached account or interrupt a
    // full-desktop authentication transaction. Guest entry is allowed only
    // from a settled, non-authorizing surface.
    if(!full){
     const e=generation,s=await status();
+    if(!stillCurrent())return stale();
     if(!current(e)||job||!s.ok||s.status==='signed-in')return reply(false,'open-full');
    }
    return stop('local');
@@ -119,30 +134,34 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    case 'recheck':
    case 'restore':{
     const e=generation,s=await status();
+    if(!stillCurrent())return stale();
     if(!current(e)||job||s.canRecheck!==true)return reply(false,'invalid');
     return start('recheck');
    }
    case 'signOut':{
     const e=generation,s=await status();
+    if(!stillCurrent())return stale();
     if(!current(e)||job||s.canSignOut!==true)return reply(false,'idle');
     return stop('signOut');
    }
    case 'lock':{
     const e=generation,s=await status();
+    if(!stillCurrent())return stale();
     if(!current(e)||job||s.status!=='signed-in')return reply(false,'idle');
-    const n=++generation;job={kind:'lock'};bootChecked=true;session.lock();
+    const n=begin('lock');bootChecked=true;session.lock();
     const op=router.pauseAccount();publish();
     try{last=(await op).ok?'idle':'unavailable';return reply(last==='idle',last)}
     catch{last='unavailable';return reply(false,last)}
-    finally{if(current(n)){job=null;publish()}}
+    finally{finish(n)}
    }
    case 'retryRevocation':{
     const e=generation,s=await status();
+    if(!stillCurrent())return stale();
     if(!current(e)||job||!s.canRetryRevocation)return reply(false,'idle');
-    const n=++generation;job={kind:'retry'};publish();
+    const n=begin('retry');publish();
     try{const confirmed=await session.retryRevocation();last=confirmed?'idle':'revocation-pending';return reply(confirmed,last)}
     catch{last='revocation-pending';return reply(false,last)}
-    finally{if(current(n)){job=null;publish()}}
+    finally{finish(n)}
    }
    default:return reply(false,'invalid');
   }
@@ -152,8 +171,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  async function expire(){
   if(job)return;
   const e=generation;
-  try{const s=await session.status();if(current(e)&&!job&&s.status!=='signed-in'){bootChecked=true;session.lock();if(s.revocationPending)await session.retryRevocation();last='verification-required';publish()}}
-  catch{if(current(e)){bootChecked=true;session.lock();last='unavailable';publish()}}
+  try{const s=await session.status();if(current(e)&&!job&&s.status!=='signed-in'){bootChecked=true;session.lock();const n=begin('expiry');last='verification-required';publish();try{if(s.revocationPending)await session.retryRevocation()}finally{finish(n)}}}
+  catch{if(current(e)){bootChecked=true;session.lock();rotate();last='unavailable';publish()}}
  }
  async function permissionLost(){if(!await hasPermission()){session.lock();bootChecked=true;publish();return stop('signOut')}}
  return Object.freeze({run,restoreForBoot,expire,permissionLost});

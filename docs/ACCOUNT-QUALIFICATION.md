@@ -221,3 +221,29 @@ synthetic identity transport) and pinned upgrade qualification. The
 matches its receipt, archive digest and independent build:
 `e949cddfb1a0460c1dab3e7645b4b587dfa15e6994831d884f560396f6fa772b`.
 Live provider testing remains outstanding. The staging gateway is not activated.
+
+The bounded 0.21.0 live window expired on December 27 at 16:09 Eastern
+without a submitted operator result. On December 27 both activation flags
+were saved disabled and the free staging service suspended. Do not mark
+live selection, persistence or revocation qualified from that window.
+
+### 0.22.0 — account action consistency
+
+Previously, a delayed trusted desktop message could act on the current
+account instead of the account state that the originating view observed.
+A worker-local opaque action revision now accompanies account presentation.
+All state-changing account requests must present that exact revision; the
+controller rechecks it after asynchronous status inspection and rotates it
+at transaction boundaries and expiry. Restart creates a new revision.
+A stale cancellation cannot stop a newer login, and stale lock, switch,
+guest and logout requests cannot operate on a replacement account.
+A stale action is rejected without automatic replay; the renderer refreshes
+and offers deliberate retry. The revision is not a credential, a capability
+grant or a substitute for trusted sender validation or scope authorization.
+An unavailable worker status cannot authorize mutations. Offline provider
+availability is still separate from local worker access.
+
+No new permission, identity schema, gateway change or production deployment.
+The paired staging gateway remains suspended. Unit regressions cover A/B
+replacement, restart and delayed cancellation; packaged browser qualification
+and real-provider qualification remain separate gates.

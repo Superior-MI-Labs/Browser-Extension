@@ -23,7 +23,8 @@ function fixture(){
   const notifications=[];
   const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
   const rawCmd=(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full});
-  const cmd=rawCmd;
+  const cmd=async(op,fields={},full=true)=>op==='status'?rawCmd(op,fields,full):
+   rawCmd(op,{actionRevision:(await rawCmd('status')).actionRevision,...fields},full);
   return {session,router,controller,notifications,rawCmd,cmd,boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
  };
  return {disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
@@ -138,4 +139,31 @@ test('verified attachment clears obsolete entry or pause bits in its own account
   const restored=await f.boot();assert.equal(restored.state.session.entryRequired,false);assert.equal(restored.state.session.paused,false);
   assert.equal(restored.state.theme.preset,'forest');assert.equal((await f.cmd('status')).status,'signed-in');
  }
+});
+
+test('stale account commands and worker revisions never act on a replacement account',async()=>{
+ const f=fixture();assert.ok((await f.cmd('signIn',{remember:true})).ok);
+ const old=await f.cmd('status');f.choose('user_B');assert.ok((await f.cmd('signIn',{remember:true})).ok);
+ const b=await f.cmd('status'),n=f.calls.length;
+ assert.notEqual(b.actionRevision,old.actionRevision);
+ for(const op of ['signOut','lock','useLocal','signIn','recheck','restore','retryRevocation','cancel']){
+  assert.deepEqual(await f.rawCmd(op,{actionRevision:old.actionRevision}),{ok:false,notice:'state-changed'});
+ }
+ assert.deepEqual(await f.rawCmd('signOut'),{ok:false,notice:'state-changed'});
+ assert.equal((await f.cmd('status')).accountLabel,'user_b@example.test');assert.equal(f.calls.length,n);
+ const w=f.worker();await w.boot();const after=await w.cmd('status'),count=f.calls.length;
+ assert.notEqual(after.actionRevision,b.actionRevision);
+ assert.deepEqual(await w.rawCmd('signOut',{actionRevision:b.actionRevision}),{ok:false,notice:'state-changed'});
+ assert.equal((await w.cmd('status')).accountLabel,'user_b@example.test');assert.equal(f.calls.length,count);
+ assert.ok((await w.cmd('signOut')).ok);assert.equal((await w.cmd('status')).status,'signed-out');
+});
+test('a delayed cancel from a previous interactive transaction cannot cancel a new one',async()=>{
+ const f=fixture();let first,second;f.block(new Promise(r=>first=r));
+ const login=f.cmd('signIn');while(f.calls.length<1)await new Promise(r=>setTimeout(r,1));
+ const old=await f.cmd('status');assert.ok(old.cancellable);assert.ok((await f.cmd('cancel')).ok);
+ first();await login;
+ f.block(new Promise(r=>second=r));f.choose('user_B');
+ const next=f.cmd('signIn');while(f.calls.filter(x=>x==='interactive').length<2)await new Promise(r=>setTimeout(r,1));
+ assert.deepEqual(await f.rawCmd('cancel',{actionRevision:old.actionRevision}),{ok:false,notice:'state-changed'});
+ second();assert.ok((await next).ok);assert.equal((await f.cmd('status')).accountLabel,'user_b@example.test');
 });

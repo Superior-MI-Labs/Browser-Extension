@@ -122,3 +122,12 @@ No credential or partition identity is exposed to the entry renderer.
 The first-party renderer subscribes to changes in both current worker-owned
 continuation/session record keys (not their values) to immediately discard
 stale account state; it reboots through the same worker gate.
+
+**Account action consistency (0.22.0).** The account controller issues an
+opaque, transient presentation revision. A mutating command is accepted only
+against the current revision, including after asynchronous status checks;
+transaction start/end, expiry and worker restart invalidate older revisions.
+Stale commands are denied and never replayed automatically. This prevents
+misdirected intent across otherwise trusted concurrent desktop views. It is
+not authentication or an authorization grant: sender validation, session
+fencing and workspace authority remain independently mandatory.

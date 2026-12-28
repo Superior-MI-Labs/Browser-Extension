@@ -8,7 +8,7 @@ from build import package_sources, validate_manifest, write_archive, require
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.21.0"
+VERSION="0.22.0"
 def build(root=ROOT):
     q=root/"qualification"
     d=json.loads((q/"first-party-desktop-binding.json").read_text())

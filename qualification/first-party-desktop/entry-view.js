@@ -16,6 +16,7 @@ const notices={
  cancelled:'Sign-in cancelled.',
  'revocation-pending':'Signed out locally. Server revocation has not been confirmed. Retry before signing in again.',
  'permission-required':'Account access permission is unavailable.',
+ 'state-changed':'Account state changed. Review your current session and try again.',
  invalid:'This action is no longer available. Please try again.',
 };
 const notice=r=>notices[r?.notice]??'';
@@ -43,16 +44,18 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
  const intro=el('p',{text:'Sign in to access your personal desktop, or continue locally on this browser.'});
  const status=el('p',{role:'status','aria-live':'polite',class:'entry-status'});
  const remember=rememberControl();
- let acting=false,watch;
+ let acting=false,watch,actionRevision=null,actionNotice=null;
  const section=el('section',{class:'entry-screen auth-entry','aria-label':'Sign in to Superior MI','aria-busy':'true'});
  const actions=el('div',{class:'auth-actions'});
  const showBusy=()=>{section.setAttribute('aria-busy','true');status.textContent='Working…';for(const b of actions.querySelectorAll('button'))b.disabled=true;};
  const action=(label,op,primary=false)=>button(label,async()=>{
   if(acting&&op!=='cancel')return;
   if(!full&&op!=='useLocal'){fullDesktop();return;}
-  acting=true;showBusy();
+  if(!actionRevision){void watch.refresh();return;}
+  actionNotice=null;acting=true;showBusy();
   try{
-   const r=await request(op,op==='signIn'?{remember:remember.input.checked}:{});
+   const r=await request(op,{actionRevision,...(op==='signIn'?{remember:remember.input.checked}:{})});
+   if(r?.notice==='state-changed')actionNotice=notice(r);
    if(op==='useLocal'&&r?.ok){onReady();return;}
    status.textContent=notice(r);
   }catch{status.textContent='Account service unavailable. Please try again.';}
@@ -70,10 +73,11 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
   el('footer',{class:'entry-footer'},el('span',{text:full?'Your browser · Private desktop':'Mini desktop'}),full?null:el('a',{href:'desktop.html',target:'_blank',rel:'noopener',class:'entry-expand',text:'Open full desktop'}))));
  mount.replaceChildren(section);
  function render(r){
+  actionRevision=r?.actionRevision??null;
   if(!r){
    section.setAttribute('aria-busy','false');intro.textContent='The account service could not be reached.';
-   status.textContent='Try the connection again or continue locally.';
-   signIn.hidden=false;signIn.disabled=true;local.hidden=false;local.disabled=false;
+   status.textContent='Try the connection again.';
+   signIn.hidden=false;signIn.disabled=true;local.hidden=false;local.disabled=true;
    unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
    reconnect.hidden=false;reconnect.disabled=false;repair.hidden=!onRepair;repair.disabled=!onRepair;return;
   }
@@ -92,7 +96,7 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
   local.hidden=busy;local.disabled=busy;retry.hidden=busy||!r.canRetryRevocation;retry.disabled=busy;
   cancel.hidden=!r.busy||!r.cancellable||!full;cancel.disabled=cancel.hidden;
   repair.hidden=busy||!onRepair;repair.disabled=busy;
-  status.textContent=busy?'Waiting for account verification…':notice(r)||(bootError==='storage-damaged'||bootError==='storage-unsupported'?'Local data needs attention before it can be opened.':'');
+  status.textContent=busy?'Waiting for account verification…':actionNotice||notice(r)||(bootError==='storage-damaged'||bootError==='storage-unsupported'?'Local data needs attention before it can be opened.':'');
  }
  for(const b of actions.querySelectorAll('button'))b.disabled=true;
  unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
@@ -107,12 +111,14 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
  const trigger=button('Account controls',()=>{panel.hidden=!panel.hidden;trigger.setAttribute('aria-expanded',String(!panel.hidden));},{className:'chrome-action',text:'Account'});
  trigger.setAttribute('aria-expanded','false');
  const identity=el('p',{class:'auth-account-identity'}),status=el('p',{class:'entry-status',role:'status','aria-live':'polite'});
- let watch,acting=false;
+ let watch,acting=false,actionRevision=null,actionNotice=null;
  const control=(label,op)=>button(label,async()=>{
   if(acting)return;
   if(!full){fullDesktop();return;}
-  acting=true;
-  try{const r=await request(op,op==='signIn'?{remember:remember.input.checked}:{});status.textContent=notice(r);await watch.refresh();}
+  if(!actionRevision){void watch.refresh();return;}
+  actionNotice=null;acting=true;
+  try{const r=await request(op,{actionRevision,...(op==='signIn'?{remember:remember.input.checked}:{})});
+   if(r?.notice==='state-changed')actionNotice=notice(r);status.textContent=notice(r);await watch.refresh();}
   catch{status.textContent='Account service unavailable.';}
   finally{acting=false;}
  },{className:'btn',text:label});
@@ -125,6 +131,7 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
  for(const b of buttons)b.hidden=true;
  remember.row.hidden=true;
  watch=watchStatus(r=>{
+  actionRevision=r?.actionRevision??null;
   if(!r){
    if(store.workspaceMode()==='account'){onTransition();return;}
    identity.textContent='Local guest · Account service unavailable.';for(const b of buttons)b.hidden=true;leave.hidden=false;return;
@@ -136,7 +143,7 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
   remember.row.hidden=!full;switchAccount.hidden=!full||!signed;lock.hidden=!full||!signed;out.hidden=!full||!signed;manage.hidden=full||!signed;
   signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!full||!r.canRetryRevocation;
-  status.textContent=notice(r);
+  status.textContent=actionNotice||notice(r);
   if(['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
  });
  void watch.refresh();return watch.dispose;
