@@ -82,7 +82,7 @@ change requires a corresponding local policy decision.
 
 | Gate | Evidence required |
 | --- | --- |
-| Script restriction feasibility | Disposable Chromium profile, benign scripts, strict default deny, cross-origin embedded frame, explicit top-level exception limitation, restart, explicit rollback. Test only; no desktop permission changes. |
+| Script restriction feasibility | Disposable Chromium profile, benign scripts, strict default deny, cross-origin embedded frame, explicit top-level exception limitation, restart state observation, explicit reconciliation and rollback. Test only; no desktop permission changes. |
 | Product control | Optional grant flow, authoritative local service, strict mode + clear exceptions, accurate status and conflict handling, concurrent views and rollback, permission removal/uninstall, existing tabs/worker handling and negative authorization tests. |
 | Cross-browser | Exact supported Chrome/Vivaldi versions, normal/private profile policy and independent browsers; test supported browser-managed controls. No extrapolation from CI Chromium. |
 | Graphics/side channel | Controlled lab on real GPU/driver/browser combinations, safe purpose-built workload and independently measured leakage; validate mitigations and legitimate performance impacts. No hostile websites or real user activity. |
@@ -102,3 +102,7 @@ before enabling the privileged apps above, not an excuse to silently expand
 the desktop's permissions. Any framework-only release must state the absence
 of GPU side-channel protection. Do not call the full protection workstream
 complete until the relevant gates have evidence.
+
+### Initial feasibility evidence
+
+[First run 52222549368](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52222549368) passed actual script denial, cross-origin frame denial and top-level exception assertions. It failed the immediate post-restart effective-rule assertion. This is a meaningful startup gap: do not assume saved policy equals enforcement or guarantee a protected browser startup. The follow-up explicitly measures initial and settled restart state, verifies actual behavior, and tests re-establishing and clearing owned rules. A product must present unknown/unprotected until independent enforcement is verified, and must not claim this eliminates the startup interval. A fail-closed startup would require a browser/admin-managed protection boundary that is effective before page execution.
