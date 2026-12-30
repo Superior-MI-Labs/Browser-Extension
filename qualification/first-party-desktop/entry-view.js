@@ -5,12 +5,13 @@ import {icon} from '../engine/icons.js';
 export const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
 const notices={
  'account-storage-unavailable':'Your account data could not be opened. No data was replaced. Try again or continue locally.',
+ 'unlock-denied':'Desktop still locked. Choose the original account to unlock, or choose another account to switch.',
  denied:'Verification failed. No workspace opened. You can try again or continue locally.',
  timeout:'Sign-in timed out. Please try again.',
  'gateway-pending':'Account service is not available yet. You can continue locally.',
  'verification-required':'Your session is locked. Unlock or sign in again.',
  'remember-failed':'Signed in, but this browser could not save the remember preference.',
- 'same-account':'The same account was selected. Unlock it or choose a different account.',
+ 'same-account':'You chose the current account. Select Unlock desktop to return to it.',
  busy:'The account service is busy. Wait a moment and try again.',
  'restore-unavailable':'Session verification was unavailable. Try again or sign in.',
  unavailable:'Account verification unavailable. No account workspace opened.',
@@ -90,7 +91,8 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
      r.workspaceMode==='local'&&(desktopReady||r.workspaceEpoch!==epoch&&(epoch!==null||bootError==='workspace-changed')))){onReady();return;}
   const busy=r.busy||acting,locked=r.canRecheck===true;
   section.setAttribute('aria-busy',String(busy));
-  intro.textContent=busy?'Your desktop will open automatically when the operation finishes.':locked?(r.workspaceMode==='locked'?'Unlock with the previous account, choose a different Google account, or sign out. Continuing locally signs you out.':'Retry your session or sign in with another account.'):(full?'Choose a Google account for this test, or continue locally on this browser.':'Sign in opens your full desktop for authentication. Or continue locally here.');
+  intro.textContent=busy?'Complete verification in the sign-in tab.':locked?(r.workspaceMode==='locked'?'Unlock with your original Google account. If it’s missing, select “Use another account” on Google. Continuing locally signs you out.':'Retry your session or sign in with another account.'):(full?'Choose a Google account for this test, or continue locally on this browser.':'Sign in opens your full desktop for authentication. Or continue locally here.');
+  if(locked&&!full)intro.textContent='Open the full desktop to unlock or switch accounts. Continuing locally signs you out.';
   signIn.hidden=busy;signIn.disabled=r.canSignIn===false||busy;
   const label=locked?'Choose another Google account':'Sign in';signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
   signOut.hidden=busy||!full||!r.canSignOut;signOut.disabled=signOut.hidden;

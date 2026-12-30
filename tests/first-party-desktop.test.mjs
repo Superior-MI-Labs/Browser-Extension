@@ -18,7 +18,7 @@ function fixture(){
   if(op==='metadata')return Response.json(metaPatch({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'}));
   if(op==='start'){
    start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:[])]);
-   const params=new URLSearchParams({...(b.intent==='unlock'?{provider:'authkit',screen_hint:'sign-in',max_age:'0'}:{provider:'GoogleOAuth','provider_query_params[prompt]':'select_account'}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
+   const params=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.intent==='unlock'?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
    return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+routePatch(params)});
   }
   if(op==='complete'){assert.equal(b.ticket,start.state);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json({...active,expiresAt:at+120000,confirmation:true})}
@@ -28,7 +28,7 @@ function fixture(){
  const event=()=>{const listeners=new Set();return {addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f),emit:(...args)=>{for(const f of listeners)f(...args)}}};
  const onUpdated=event(),onRemoved=event();
  const api={runtime:{id:EXTENSION_ID},tabs:{onUpdated,onRemoved,
-  create:async v=>{assert.equal(v.active,true);const p=new URL(v.url).searchParams;assert.equal(p.get('provider'),start.intent==='unlock'?'authkit':'GoogleOAuth');return {id:42,url:v.url}},
+  create:async v=>{assert.equal(v.active,true);const p=new URL(v.url).searchParams;assert.equal(p.get('provider'),'GoogleOAuth');assert.equal(p.get('provider_query_params[prompt]'),'select_account');assert.equal(p.get('max_age'),start.intent==='unlock'?'0':null);return {id:42,url:v.url}},
   remove:async id=>closed.push(id),
   get:async()=>{const url=flowPatch(CALLBACK);if(url!==CALLBACK&&!url.startsWith(CALLBACK+'-')){queueMicrotask(()=>onRemoved.emit(42));return {id:42,url}}return {id:42,url}}}};
  const keys={load:async()=>p,create:async()=>p??=await pair()};
@@ -144,7 +144,7 @@ test('pending candidate cannot restore after worker loss; acceptance failure rev
  assert.equal((await durable.load()).kind,'disabled');
 });
 
-test('V5 pins selection and fresh unlock to different WorkOS routes',async()=>{
+test('V6 requires explicit Google selection for every intent and fresh authentication for unlock',async()=>{
  const f=fixture(),a=await f.client.signIn({remember:true});
  await f.client.signIn({remember:true,prior:a.handle,intent:'unlock'});
  await f.client.signIn({remember:false,prior:a.handle,intent:'switch'});
@@ -155,7 +155,12 @@ test('V5 pins selection and fresh unlock to different WorkOS routes',async()=>{
   ['switch',p=>p.set('screen_hint','sign-in')],
   ['unlock',p=>p.set('max_age','3600')],
   ['unlock',p=>p.delete('max_age')],
-  ['unlock',p=>p.set('provider','GoogleOAuth')],
+  ['unlock',p=>p.set('provider','authkit')],
+  ['unlock',p=>p.delete('provider_query_params[prompt]')],
+  ['unlock',p=>p.set('provider_query_params[prompt]','none')],
+  ['unlock',p=>{p.set('provider','authkit');p.delete('provider_query_params[prompt]');p.set('screen_hint','sign-in')}],
+  ['unlock',p=>p.append('max_age','0')],
+  ['switch',p=>p.set('max_age','0')],
  ]){
   f.route(p=>{patch(p);return p});
   await assert.rejects(f.client.signIn({prior:a.handle,intent}),{code:'denied'});

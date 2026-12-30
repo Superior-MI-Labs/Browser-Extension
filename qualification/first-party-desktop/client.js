@@ -1,7 +1,7 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v5';
+export const PROTOCOL='smi.desktop-auth.v6';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
 export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
@@ -44,8 +44,8 @@ function validAuthorize(v,unlock){
  if(typeof v!=='string'||v.length>2048)return false;
  try{
   const u=new URL(v),p=u.searchParams;
-  const route=unlock?{provider:'authkit',screen_hint:'sign-in',max_age:'0'}:
-   {provider:'GoogleOAuth','provider_query_params[prompt]':'select_account'};
+  const route={provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',
+   ...(unlock?{max_age:'0'}:{})};
   const expected={...route,client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256'};
   return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===Object.keys(expected).length+2&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
    p.getAll('state').length===1&&opaque(p.get('state'))&&p.getAll('code_challenge').length===1&&opaque(p.get('code_challenge'));

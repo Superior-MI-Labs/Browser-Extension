@@ -1,6 +1,38 @@
 # Actual desktop account qualification, controlled staging only
 
-## Current candidate 0.24.0 · controlled testing only
+## Current candidate 0.25.0 · controlled testing only
+
+0.24.0 is retired. The hosted unlock route twice returned the wrong
+identity after unchanged choices. V6 uses the same Google chooser through
+WorkOS for sign-in, switch and unlock. Google decides which identities
+appear. Do not infer enrollment or a verified account from this list.
+
+1. Verify both upgrades in place, the 0.25.0 receipt and package identity,
+   [gateway 53887a5](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/53887a59da432248d6d8cb375c4cb3c1970ca114)
+   and [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52694836384).
+   Only when ready, open a single 30-minute isolated V6 window for the
+   two enrolled staging accounts. Verify the deployment, health and metadata.
+   Do not clear browser data, remove the extension or sign out globally.
+2. Start in Chrome with A, Remember checked. Confirm the active account and
+   choose a harmless theme. Switch to A itself. Expect a closed return tab,
+   a locked desktop with recovery options and no visible account data.
+   Use Unlock desktop and deliberately choose A. If missing, use Google's
+   option to enter another account if available. Confirm the correct account,
+   theme and remember choice. Stop on the first unexpected result.
+3. Repeat in Vivaldi with B, Remember unchecked. Check the two views stay
+   isolated. Try locking and choosing the wrong account. Verify denial,
+   no workspace exposure, then a successful unlock with the original
+   account. Confirm both the callback and acceptance in the gateway.
+4. Switch A to B to A in Chrome and B to A to B in Vivaldi. Verify the
+   account and settings in each profile. Cancel a switch and restart the
+   worker. Require deliberate unlock. Verify signed-out and guest isolation,
+   opt-in and opt-out after browser restart, expiry and sign-out while locked.
+5. Keep only aliases, step, time and sanitized outcomes. Check provider
+   cleanup of exact test sessions separately from desktop logout. Never
+   revoke unrelated sessions. Disable and suspend only the isolated gateway
+   at the end. Record any unrun steps. No release based on fixture results.
+
+## Historical 0.24.0 · failed unlock, retired
 
 0.23.0 failed switching on December 30. Its live trial was stopped. Do not
 reopen V4. The two enrolled test accounts used Google. This test package

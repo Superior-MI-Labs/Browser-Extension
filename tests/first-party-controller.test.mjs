@@ -183,7 +183,10 @@ test('failed switch preserves locked A and requires deliberate matching interact
  f.volatile.clear();const w=f.worker();f.offline(false);
  assert.equal((await w.boot()).code,'workspace-locked');
  assert.ok((await w.cmd('status')).canSignOut);
- assert.equal((await w.cmd('recheck')).ok,false); // B cannot unlock A
+ assert.deepEqual(await w.cmd('recheck'),{ok:false,notice:'unlock-denied'}); // B cannot unlock A
+ const locked=await w.cmd('status');
+ assert.equal(locked.notice,'unlock-denied');assert.equal(locked.accountLabel,undefined);
+ assert.ok(locked.canRecheck&&locked.canSignIn&&locked.canSignOut);
  assert.equal((await w.boot()).code,'workspace-locked');
  f.choose('user_A');assert.ok((await w.cmd('recheck')).ok);
  assert.ok(!f.calls.includes('renew'));assert.equal(f.calls.at(-1),'interactive');

@@ -69,7 +69,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    session.lock();
    if(committed)try{await session.signOut()}catch{}
    if(!current(e))return reply(false,'cancelled');
-   last=kind==='recheck'?'restore-unavailable':(['same-account','account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
+   last=kind==='recheck'?'restore-unavailable':
+    kind==='unlock'&&error?.code==='denied'?'unlock-denied':
+    (['same-account','account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
   }finally{finish(e)}
  }
