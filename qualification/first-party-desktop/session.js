@@ -65,26 +65,60 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   await durable.save(revocation(p));await volatile.save(disabled);await onExpiry(null);
   return {providerRevoked:await cleanupPending(p)};
  }
- async function signIn({remember=false,source}={}){
+ async function signIn({remember=false,source,unlock=false}={}){
   if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   const e=fence();working=true;const abort=new AbortController();interactive=abort;
   try{
-   await queue(async()=>{check(e);const previous=await retire();check(e);if(!previous.providerRevoked&&!previous.expired)throw fault('unavailable')});
-   // Provider selection is itself the user's explicit authentication action.
-   // The preview/accept boundary is worker-only: never surface a second
-   // renderer confirmation or let an interrupted pending grant restore.
-   const p=validatePending(await client.signIn({remember,signal:abort.signal,source}),now());
+   const previous=await queue(async()=>{
+    check(e);const old=await read();check(e);
+    if(fresh(old))return old;
+    if(unlock)throw fault('denied');
+    const retired=await retire();check(e);
+    if(!retired.providerRevoked&&!retired.expired)throw fault('unavailable');
+    return null;
+   });
+   const intent=previous?(unlock?'unlock':'switch'):null;
+   // Retain only a locked continuation while choosing. The broker checks
+   // the same relationship before committing. Neither UI supplies a subject.
+   if(unlock)remember=previous.remember;
+   const p=validatePending(await client.signIn({remember,signal:abort.signal,source,prior:previous?.handle??null,intent}),now());
+   if(previous){
+    const same=previous.subject===p.subject;
+    const mismatch=unlock?(!same||p.absoluteExpiresAt>previous.absoluteExpiresAt):same;
+    if(mismatch||p.handle===previous.handle||p.remember!==remember||epoch!==e){
+     if(p.handle!==previous.handle)await client.revoke(p.handle).catch(()=>{});
+     check(e);throw fault(mismatch&&!unlock?'same-account':'denied');
+    }
+   }
    return await queue(async()=>{
+    // Never replace a newer sign-out journal with a delayed switch result.
+    const before=previous?decode(await durable.load()):null;
+    if(previous&&(epoch!==e||!await hasPermission()||epoch!==e)){
+     await client.revoke(p.handle).catch(()=>{});check(e);throw fault('denied');
+    }
+    let refused=false;
     try{
      await durable.save(revocation(p));check(e);
      if(p.remember!==remember||!await hasPermission())throw fault('denied');check(e);
-     const r=validateReceipt(await client.accept(p.handle),now());check(e);
+     let response;
+     try{response=await client.accept(p.handle)}
+     catch(error){refused=error.code==='denied';throw error}
+     const r=validateReceipt(response,now());check(e);
      if(!matches(p,r)||p.email!==r.email)throw fault('denied');
      const scope=await install(r,e);check(e);
      await durable.save(disabled);check(e);
      return scope;
     }catch(error){
      lease=null;
+     // A definitive refusal precedes any volatile installation. Keep the
+     // original consent only for explicit proof, never after logout/cancel.
+     if(previous&&refused&&epoch===e&&fresh(previous)){
+      try{
+       await client.revoke(p.handle).catch(()=>{});
+       check(e);await durable.save(before);
+      }catch{/* the revocation-only marker wins on storage failure */}
+      throw error;
+     }
      try{await durable.save(revocation(p));await volatile.save(disabled);await cleanupPending(p)}catch{await client.revoke(p.handle).catch(()=>{})}
      throw error;
     }

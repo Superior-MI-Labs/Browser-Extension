@@ -40,13 +40,13 @@ URLs, cross-origin fetch, browser automation or shell commands is added.
 | Authenticating/restoring | Busy, account data hidden; cancel fences old operation; no credential exposed. |
 | Verified and attached | Account workspace ready, account actions enabled; both views project the worker. |
 | Retained credential, detached | Locked until fresh matching provider check and attachment; never report signed-in. |
-| Explicit lock | Durable locked marker; no automatic unlocking even on worker/browser restart. Unlock requires explicit fresh verification or a matching remembered provider restoration. |
+| Explicit lock | Durable locked marker; no automatic unlocking even on worker/browser restart. Unlock requires a new interactive, same-subject authentication with a verified advanced authentication time. |
 | Signed out | Durable signed-out marker committed before cleanup. No automatic restoration from a stale preference or surviving credential. Guest access is explicit. |
 | Expired/unavailable | Account data remains separate; fresh sign-in or authorized restore only. No automatic guest fallback. |
 
 Sign-in/switch, lock, cancel, sign-out, restore operate on the one worker
 controller. An explicit switch fences the prior scope before opening provider
-UI; for current first-party candidates, a same-account SSO response reopens the same verified workspace with a no-switch notice (not switching success).
+UI; in 0.23.0 a same-account SSO result leaves the prior desktop locked and offers deliberate verification.
 Explicit interactive sign-in and switching request the standard OpenID Connect `prompt=select_account`; silent remembered login retains its previously tested path. WorkOS Connect’s documented authorize endpoint does not list this parameter, so honoring it and post-logout choice remain a real-provider qualification gate, not a guaranteed behavior or an excuse to clear provider cookies globally. A matching email is not proof
 of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. From 0.20.0 the worker accepts a verified candidate only during the explicit sign-in/switch transaction and the router hydrates its scoped desktop before reporting ready. No renderer confirmation or identity authority is required. See ACCOUNT-QUALIFICATION.md for the current first-party session and continuation contract; earlier Connect restoration below is historical. Recovery is

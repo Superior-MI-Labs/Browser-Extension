@@ -1,7 +1,7 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v3';
+export const PROTOCOL='smi.desktop-auth.v4';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
 export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
@@ -40,12 +40,12 @@ export function validatePending(v,now=Date.now()){
  if(checked.expiresAt>now+125000)throw fault('denied');
  return Object.freeze({...checked,confirmation:true});
 }
-function validAuthorize(v){
+function validAuthorize(v,unlock){
  if(typeof v!=='string'||v.length>2048)return false;
  try{
   const u=new URL(v),p=u.searchParams;
-  const expected={provider:'authkit',client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account'};
-  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===9&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
+  const expected={provider:'authkit',client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account',...(unlock?{max_age:'0'}:{})};
+  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===(unlock?10:9)&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
    p.getAll('state').length===1&&opaque(p.get('state'))&&p.getAll('code_challenge').length===1&&opaque(p.get('code_challenge'));
  }catch{return false}
 }
@@ -59,7 +59,7 @@ export async function browserReturn(api,url,signal,source){
  const settle=(code)=>{if(done)return;done=true;code?fail(fault(code)):finish()};
  const inspect=href=>{
   if(href===CALLBACK)settle();
-  else if(href===CALLBACK+'-mismatch')settle('account-mismatch');
+  else if(href===CALLBACK+'-mismatch')settle('same-account');
   else if(href===CALLBACK+'-denied')settle('denied');
   else if(href===CALLBACK+'-unavailable')settle('unavailable');
  };
@@ -113,16 +113,17 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
   };
   return {jwk,prove};
  }
- async function signIn({remember=false,signal,source}={}){
+ async function signIn({remember=false,signal,source,prior=null,intent=null}={}){
+  if(prior===null?intent!==null:!opaque(prior)||!['switch','unlock'].includes(intent))throw fault('denied');
   if(signingIn)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   signingIn=true;
   try{
    if(signal?.aborted)throw fault('cancelled');
    const m=await request('metadata');
    if(!exact(m,['protocol','namespace','clientId','callback','providerCallback'])||m.protocol!==PROTOCOL||m.namespace!==ORIGIN||m.clientId!==CLIENT_ID||m.callback!==CALLBACK||m.providerCallback!==PROVIDER_CALLBACK)throw fault('denied');
-   const {jwk,prove}=await key(true),state=random(),verifier=random(),challenge=await hash(verifier);
-   const r=await request('start',{state,challenge,remember,key:jwk,proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y])});
-   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl))throw fault('denied');
+   const {jwk,prove}=await key(prior===null),state=random(),verifier=random(),challenge=await hash(verifier);
+   const r=await request('start',{state,challenge,remember,key:jwk,...(prior?{prior,intent}:{}),proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y,...(prior?[prior,intent]:[])])});
+   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,intent==='unlock'))throw fault('denied');
    const closeReturn=await browserReturn(api,r.authorizationUrl,signal,source);
    if(signal?.aborted)throw fault('cancelled');
    const ticket=state;

@@ -8,7 +8,7 @@ from build import package_sources, validate_manifest, write_archive, require
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.22.0"
+VERSION="0.23.0"
 def build(root=ROOT):
     q=root/"qualification"
     d=json.loads((q/"first-party-desktop-binding.json").read_text())
@@ -18,7 +18,7 @@ def build(root=ROOT):
     require(d["schema"]==1 and d["track"]=="first-party-desktop-staging","Not staging")
     require(hashlib.sha256(b64decode(d["publicKey"],validate=True)).hexdigest()[:32].translate(str.maketrans("0123456789abcdef","abcdefghijklmnop"))==d["extensionId"]==ext,"Unexpected extension identity")
     require(d["redirectPath"]=="desktop-auth/return" and d["redirectUri"]==origin+"/desktop-auth/return","Unexpected redirect")
-    require(d["clientId"]=="client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z" and d["origin"]==origin and d["providerCallback"]==origin+"/desktop-auth/callback" and d["protocol"]=="smi.desktop-auth.v3","Unexpected first-party binding")
+    require(d["clientId"]=="client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z" and d["origin"]==origin and d["providerCallback"]==origin+"/desktop-auth/callback" and d["protocol"]=="smi.desktop-auth.v4","Unexpected first-party binding")
     require(re.fullmatch("[a-f0-9]{40}",d["gatewayCommit"]) and isinstance(d["gatewayCI"],int),"Missing broker pin")
     files=package_sources(root/"extension")
     manifest=json.loads(files["manifest.json"])

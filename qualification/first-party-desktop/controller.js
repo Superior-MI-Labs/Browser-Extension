@@ -14,7 +14,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  const publish=()=>{try{notify()}catch{}};
  const reply=(ok,notice)=>({ok,notice});
  const current=e=>generation===e;
- const working=()=>({ok:true,status:'working',busy:true,notice:'working',actionRevision,cancellable:job?.kind==='signIn'||job?.kind==='recheck'});
+ const working=()=>({ok:true,status:'working',busy:true,notice:'working',actionRevision,cancellable:['signIn','unlock','recheck'].includes(job?.kind)});
  async function status(retry=true){
   if(!enabled())return {ok:true,status:'signed-out',busy:false,notice:'gateway-pending',actionRevision};
   if(job)return working();
@@ -36,28 +36,29 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  async function start(kind,remember=false,source){
   if(!enabled())return reply(false,'gateway-pending');
   if(job)return reply(false,'busy');
-  const e=begin(kind);last='working';publish();
+  const e=begin(kind);last='working';
+  const interactive=kind==='signIn'||kind==='unlock';
+  let committed=false;
+  if(interactive)session.lock();
+  publish();
   try{
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
-   // One durable locked intent fences prior views before credential replacement.
-   // Do not publish signed-in until the router has booted the verified partition.
-   let previous=null;
-   if(kind==='signIn'){
-    previous=(await router.inspectAccount()).partition;
-    if(!current(e)||!(await router.beginAccount()).ok||!current(e))throw Error('Workspace unavailable');
+   if(interactive){
+    // Persist locked selection before opening any provider tab. Failure or
+    // cancellation can never trigger an automatic boot into the prior account.
+    if(!(await router.pauseAccount()).ok||!current(e))throw Error('Workspace unavailable');
     if((await session.status()).revocationPending)throw Error('Revocation pending');
     if(!current(e))return reply(false,'cancelled');
-    await session.signIn({remember,source});
+    await session.signIn({remember,source,unlock:kind==='unlock'});
+    committed=true;
    }else await session.recheck();
    if(!current(e))return reply(false,'cancelled');
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
    const attached=await router.attachAccount();
    if(!current(e))return reply(false,'cancelled');
    if(!attached.ok)throw Object.assign(Error('Workspace unavailable'),{code:attached.code});
-   // If the provider reused the prior account, open its verified desktop and
-   // report that no switch occurred, instead of stranding a signed-in user.
-   last=previous&&previous===attached.partition?'same-account':'verified';
-   if(kind==='signIn'&&remember){
+   last='verified';
+   if(interactive&&remember){
     try{await session.remember()}catch{if(current(e))last='remember-failed'}
    }
    return current(e)?reply(true,last):reply(false,'cancelled');
@@ -66,23 +67,23 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    // Failed renewals leave a non-authorizing continuation for deliberate
    // retry. An incomplete new login must not leave an attaching lease.
    session.lock();
-   if(kind==='signIn')try{await session.signOut()}catch{}
+   if(committed)try{await session.signOut()}catch{}
    if(!current(e))return reply(false,'cancelled');
-   last=kind==='recheck'?'restore-unavailable':(['account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
+   last=kind==='recheck'?'restore-unavailable':(['same-account','account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
   }finally{finish(e)}
  }
  async function stop(kind){
-  if(job&& !['signIn','recheck'].includes(job.kind))return reply(false,'busy');
+  if(job&& !['signIn','unlock','recheck'].includes(job.kind))return reply(false,'busy');
   const e=begin(kind);last='working';bootChecked=true;
   // Fence session and router before any asynchronous cleanup.
   session.lock();
-  const op=kind==='local'?router.enterLocal():router.signOutAccount();publish();
+  const op=kind==='local'?router.enterLocal():kind==='cancel'?router.pauseAccount():router.signOutAccount();publish();
   try{
    if(!(await op).ok)throw Error('Workspace unavailable');
    const s=await session.status();
    if(!current(e))return reply(false,'cancelled');
-   last=s.revocationPending?'revocation-pending':'idle';
+   last=s.revocationPending?'revocation-pending':kind==='cancel'?'cancelled':'idle';
    return reply(kind==='local'||!s.revocationPending,last);
   }catch{if(!current(e))return reply(false,'cancelled');last='unavailable';return reply(false,last)}
   finally{finish(e)}
@@ -130,13 +131,13 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   if(!enabled())return reply(false,'gateway-pending');
   switch(message.op){
    case 'signIn':return start('signIn',message.remember===true,source);
-   case 'cancel':return job&&['signIn','recheck'].includes(job.kind)?stop('cancel'):reply(false,'idle');
+   case 'cancel':return job&&['signIn','unlock','recheck'].includes(job.kind)?stop('cancel'):reply(false,'idle');
    case 'recheck':
    case 'restore':{
     const e=generation,s=await status();
     if(!stillCurrent())return stale();
     if(!current(e)||job||s.canRecheck!==true)return reply(false,'invalid');
-    return start('recheck');
+    return s.workspaceMode==='locked'?start('unlock',s.remembered,source):start('recheck');
    }
    case 'signOut':{
     const e=generation,s=await status();
@@ -166,12 +167,12 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    default:return reply(false,'invalid');
   }
  }
- // An expiry event is a fence/notification, not a renewal poll. Explicit
- // lock is persistent; expired access requires a deliberate verified recheck.
+ // An ordinary lease may revalidate on the next boot. Never auto-renew a
+ // manual lock, failed switch, sign-out or expired continuation.
  async function expire(){
   if(job)return;
   const e=generation;
-  try{const s=await session.status();if(current(e)&&!job&&s.status!=='signed-in'){bootChecked=true;session.lock();const n=begin('expiry');last='verification-required';publish();try{if(s.revocationPending)await session.retryRevocation()}finally{finish(n)}}}
+  try{const s=await session.status();if(current(e)&&!job&&s.status!=='signed-in'){bootChecked=false;session.lock();const n=begin('expiry');last='verification-required';publish();try{if(s.revocationPending)await session.retryRevocation()}finally{finish(n)}}}
   catch{if(current(e)){bootChecked=true;session.lock();rotate();last='unavailable';publish()}}
  }
  async function permissionLost(){if(!await hasPermission()){session.lock();bootChecked=true;publish();return stop('signOut')}}

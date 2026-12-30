@@ -1,6 +1,39 @@
 # Actual desktop account qualification, controlled staging only
 
-## Current operator runbook — 0.22.0 (2026-12-28)
+## Current candidate 0.23.0 · controlled testing only
+
+The failed 0.22.0 switch is recorded below. Its runbook and download are retired.
+The new archive requires the V4 Platform broker at
+[72febcb](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/72febcb48369957a08fca82dbed725ed2bee43bc)
+and the [gateway qualification](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52683615437).
+The same unpacked extension identity preserves existing local account partitions.
+Check the exact build receipt and the two enrolled test identities before a live
+trial. Keep the isolated service disabled until the operator is ready. Never use
+production accounts or clear cookies to force a different provider response.
+
+1. On Chrome, start with A and Remember selected. On Vivaldi start with B and
+   Remember cleared. Use distinct harmless themes within each profile. Confirm
+   both desktop surfaces. The server deadline caps both sessions at the end of
+   the test window, including remembered sessions.
+2. Cancel a switch. Confirm both views hide the old desktop. Restart the worker
+   and confirm the screen stays locked. Unlock via fresh authentication using
+   the previous account. Choosing the other identity while unlocking must fail.
+3. Try switching to the account already in use. Confirm it does not count as a
+   successful switch or reopen a desktop. Test deliberate unlock and direct
+   sign-out from the locked screen. A rejected provider choice must leave an
+   actionable retry, explicit unlock or local option without showing account data.
+4. Switch A to B to A and B to A to B, checking labels locally and restoration
+   of each account's theme in that profile. Give explicit consent for the next
+   account each time. After browser restart verify opt-in and opt-out separately.
+5. Check ordinary expiry, explicit lock across restart, sign-out, guest isolation,
+   and denial after revocation of only the approved disposable session. Stop on
+   any wrong identity or previous-account display. Record partial tests honestly.
+
+Use only redacted outcomes. Stop and disable the isolated staging service at the
+end of the window. A lost ledger, uncertain acceptance or unconfirmed upstream
+sign-out still requires conservative recovery. Never claim live acceptance from CI.
+
+## Historical 0.22.0 runbook (2026-12-28)
 
 This section supersedes all older version-specific instructions below.
 The independently verified 0.22.0 package is the only candidate for this
