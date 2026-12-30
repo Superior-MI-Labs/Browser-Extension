@@ -861,6 +861,45 @@ result. A digest alone cannot revoke a session after its handle disappears.
 Keep the browser open and retry any failed action before leaving a device.
 Complete server rollback protection and live provider acceptance remain open.
 
+#### V8 retained checkpoint qualification
+
+On December 30, 2026 the [0.31.0 client](https://github.com/Superior-MI-Labs/Browser-Extension/commit/5424caaa10a4b11a0c986e668e9db95d9912fcd9)
+passed [Chromium checks](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52836991352)
+including an exit before storage recovery. Its [archive](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52836991352/artifacts/18274609797)
+matched the independent build. The client ZIP stayed byte-identical for
+this pairing. Its receipt now pins [Platform ad33401](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ad334012fdff1f003faacac29f07c501e6289249)
+and [gateway run 52838652420](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52838652420).
+Use the receipt to identify the tested combination.
+
+The [Platform experiment](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ad334012fdff1f003faacac29f07c501e6289249/experiments/desktop-auth/README.md)
+keeps its existing checkpoint outside the directory restored from an
+application backup. It separates provisioning from restart. An absent,
+stale or unrecognized file prevents startup. The retained mode refuses
+to fall back to an adjacent copy. The hosted launcher remains unchanged.
+
+| Isolated verification | Result |
+| --- | --- |
+| Platform | 70 account tests and 43 gateway and identity checks passed. Provenance and package checks passed. |
+| Restore matrix | All 30 stale database combinations were rejected. The six combinations containing the latest database opened with the retained checkpoint. |
+| Extension | 283 Node tests and three packaging checks passed. |
+| Packaged extension with adjacent checkpoint | 190 paired cases passed. |
+| Packaged extension with retained checkpoint | The same 190 cases and eight combined browser and application restore cases passed. |
+
+The eight additional cases cover sign-out, a lost sign-out reply,
+pending provider cleanup and account replacement with both Remember
+settings. While the application backup was stale, the gateway did not
+start and the older browser could not open a workspace. After restoring
+the latest database, the old grant remained denied, pending cleanup
+could finish, and only the replacement account regained its own theme.
+Both runs include 72 upgrade cases. See the [commands](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+**Limits.** Disposable local directories simulate separate backup scopes.
+If a host restores the checkpoint along with the ledger, the two old
+files can still agree. Recovery requires a trusted current record outside
+that restore or a controlled reset and fresh verification. Local tests do
+not establish independent hosting, power-loss behavior or live acceptance.
+No hosted data, credentials or user installations were used in these tests.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

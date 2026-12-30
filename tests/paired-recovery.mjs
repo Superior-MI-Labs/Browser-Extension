@@ -1,10 +1,10 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [0.28.0.zip] [0.29.0.zip] [0.30.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,copyFileSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,copyFileSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -14,6 +14,7 @@ import {request} from 'node:http';
 import {execFileSync} from 'node:child_process';
 
 const platform=process.argv[2];
+const retained=process.argv[3]==='--retained';
 assert.ok(platform,'Pass the reviewed Platform checkout as the first argument');
 const root=mkdtempSync(join(tmpdir(),'desktop-pair-'));
 after(()=>rmSync(root,{recursive:true,force:true}));
@@ -22,7 +23,7 @@ const files={
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'c5adab61127b95b76f18d7c10305d035f831e690a797a5c34d0d10f53873232c',
  broker:'1da027bcc0ba636958656a49b1d3d96b610ecf1a03db5ab75540e6ff6d012df6',
- ledger:'1ef27c85d1ed24447adf944d199889a02fc559f1c93cae3e483673017e57f61d',
+ ledger:'69120404f7851374773786636d594662d3b1e7617c7e3c7266ddb4b2f73f3366',
  http:'2deeeae6e2d17ec2ba109e028ac8e074a3df1bd0498e92227b7fa21bddd708bd'
 };
 for(const [name,hash] of Object.entries(files)){
@@ -32,8 +33,8 @@ for(const [name,hash] of Object.entries(files)){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'7614397b74f5cd2efeb8947763d84bf0f5cb4069');
-assert.equal(receipt.gatewayCI,52824595360);
+assert.equal(receipt.gatewayCommit,'ad334012fdff1f003faacac29f07c501e6289249');
+assert.equal(receipt.gatewayCI,52838652420);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
@@ -45,7 +46,7 @@ writeFileSync(join(root,'package.json'),'{"type":"module"}');
 execFileSync('python3',['-m','zipfile','-e',zip,join(root,'package')]);
 const load=name=>import(pathToFileURL(join(root,name)).href);
 const {createBroker}=await load('broker.mjs');
-const {createLedger}=await load('ledger.mjs');
+const {createLedger,provisionRetainedLedger,openRetainedLedger}=await load('ledger.mjs');
 const {createDesktopAuthHttp}=await load('http.mjs');
 const {createFirstPartyClient,EXTENSION_ID,ORIGIN,PROTOCOL}=await load('package/account/client.js');
 const {createFirstPartySession}=await load('package/account/session.js');
@@ -66,7 +67,7 @@ const pins=new Map([
  ['893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc','0.30.0'],
 ]);
 const previousBuilds=new Map();
-for(const path of process.argv.slice(3)){
+for(const path of process.argv.slice(retained?4:3)){
  const bytes=readFileSync(path),version=pins.get(sha256(bytes));
  assert.ok(version&&!previousBuilds.has(version),'Unknown or duplicate upgrade archive');
  const file=join(root,version+'.zip');
@@ -92,7 +93,9 @@ function port(){
 async function fixture(t,build=currentBuild){
  const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
  let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
- let ledger,server,db=join(dir,'original.db'),scheduled=[],visits=0;
+ const local=join(dir,'local'),separate=join(dir,'separate');
+ mkdirSync(local);mkdirSync(separate);
+ let ledger,server,db=join(local,'original.db'),checkpointPath=join(separate,'original.db'),scheduled=[],visits=0;
  const sessions=new Map(),revoked=[],operations=[];
  const provider={
   async exchange(){
@@ -112,16 +115,19 @@ async function fixture(t,build=currentBuild){
   ledger?.close();ledger=null;
  }
  t.after(close);
- async function restart(loss=false){
+ async function restart(loss=false,first=false){
   await close();
-  if(loss)db=join(dir,'replacement.db');
-  ledger=createLedger({path:db,secret,now});
+  // A named replacement simulates an explicitly provisioned new generation.
+  // No ordinary restart or failed open is allowed to provision missing files.
+  if(loss){db=join(local,'replacement.db');checkpointPath=join(separate,'replacement.db')}
+  const open=first||loss?provisionRetainedLedger:openRetainedLedger;
+  ledger=retained?open({path:db,checkpointPath,secret,now}):createLedger({path:db,secret,now});
   const broker=createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
    schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
   server=createDesktopAuthHttp({broker,now,expectedHost:'localhost'});
   server.listen(0,'127.0.0.1');await once(server,'listening');
  }
- await restart();
+ await restart(false,true);
  // Only a loopback listener is reachable. WorkOS and Google are simulated.
  function send(path,init={},callback=false){
   return new Promise((resolve,reject)=>{
@@ -139,7 +145,7 @@ async function fixture(t,build=currentBuild){
  const fetchImpl=async(url,init)=>{
   const u=new URL(url);assert.equal(u.origin,ORIGIN);
   operations.push(u.pathname.split('/').at(-1));
-  if(offline)throw new TypeError('simulated gateway outage');
+  if(offline||!server)throw new TypeError('simulated gateway outage');
   const response=await send(u.pathname,init);
   if(loseReply===u.pathname&&response.ok){
    loseReply=null;throw new TypeError('simulated connection loss after commit');
@@ -196,9 +202,15 @@ async function fixture(t,build=currentBuild){
     return boot();
    };
   },
-  async snapshot(){await close();copyFileSync(db,db+'.old');await restart()},
+  async snapshot(){
+   await close();copyFileSync(db,db+'.old');
+   if(retained)copyFileSync(checkpointPath,db+'.old.checkpoint');
+   await restart();
+  },
   async restoreOlder(){
-   await close();copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);await restart();
+   await close();copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);
+   if(retained)copyFileSync(db+'.old.checkpoint',db+'.checkpoint');
+   await restart();
   },
   async restoreLatest(){await close();copyFileSync(db+'.latest',db);await restart()},
   async run(op,fields={},full=false){
@@ -608,5 +620,48 @@ for(const remember of [false,true]){
   assert.equal((await f.status()).canRetryRevocation,!confirmed);
   assert.deepEqual(attempts,['session_1','session_1']);
   assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
+ });
+}
+
+// The profile and the application backup can both be stale. Keep the
+// retained checkpoint outside both. Never start a listener on mismatch.
+if(retained)for(const remember of [false,true])for(const action of ['signOut','switch','pending','lost-reply']){
+ test('old browser and complete old application backup after '+action+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  const restoreOld=await f.captureBrowser(),revoke=f.provider.revoke;
+  await f.snapshot();await f.advance(3000);
+  let restoreCurrent;
+  if(action==='switch'){
+   f.choose('user_B');assert.ok((await f.run('signIn',{remember})).ok);
+   assert.equal(await f.theme('azure'),'azure');
+   restoreCurrent=await f.captureBrowser();
+  }else{
+   if(action==='pending')f.provider.revoke=async()=>false;
+   if(action==='lost-reply')f.loseNext('revoke');
+   assert.equal((await f.run('signOut')).ok,action==='signOut');
+  }
+  const seen=f.visits(),revoked=[...f.revoked];
+  await assert.rejects(f.restoreOlder(),{code:'storage'});
+  const blocked=await restoreOld();
+  assert.equal(blocked.status,'verification-required');assert.ok(!blocked.accountLabel);
+  assert.equal(await f.theme(),undefined);assert.equal((await f.run('recheck')).ok,false);
+  assert.equal(f.visits(),seen);assert.deepEqual(f.revoked,revoked);
+  await f.restoreLatest();
+  const current=await f.boot();
+  assert.equal(current.status,'signed-out');assert.ok(!current.accountLabel&&!current.canRecheck);
+  assert.equal(await f.theme(),undefined);assert.equal(f.visits(),seen);
+  if(action==='pending'){
+   assert.ok(current.canRetryRevocation&&!current.canSignIn);
+   f.provider.revoke=revoke;assert.ok((await f.run('retryRevocation')).ok);
+  }
+  assert.deepEqual(f.revoked,['session_1']);
+  if(restoreCurrent){
+   const next=await restoreCurrent();
+   assert.equal(next.accountLabel,'user_b@example.test');assert.equal(next.remembered,remember);
+   assert.equal(await f.theme(),'azure');assert.ok((await f.run('signOut')).ok);
+   assert.deepEqual(f.revoked,['session_1','session_2']);
+  }
  });
 }
