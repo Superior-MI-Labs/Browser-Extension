@@ -52,11 +52,12 @@ export function createFirstPartyClient({api,keys}){
    const prior=flow.prior&&s.grants[flow.prior].r;
    const same=prior&&s.subject===prior.subject,alternate=flow.intent==='unlock'&&!same;
    const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:same?prior.remember:alternate?false:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?prior.absoluteExpiresAt:now+604800000};
-   s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior,alternate};flow=null;await put(s);return json({...r,expiresAt:now+120000,confirmation:true});
+   const confirmUntil=now+(alternate&&s.shortOffer?5000:120000);
+   s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior,alternate,confirmUntil};flow=null;await put(s);return json({...r,expiresAt:confirmUntil,confirmation:true});
   }
   const grant=s.grants[b.handle];
   if(!grant||!await proof(grant.key,op,b,b.decision?[b.handle,b.decision]:[b.handle]))return json({},401);
-  if(op==='accept'){if(grant.revoked||grant.accepted||grant.alternate!==(b.decision==='switch'))return json({},401);if(grant.prior)s.grants[grant.prior].revoked=true;grant.accepted=true;await put(s);return json(grant.r)}
+  if(op==='accept'){if(grant.revoked||grant.accepted||Date.now()>=grant.confirmUntil||grant.alternate!==(b.decision==='switch'))return json({},401);if(grant.prior)s.grants[grant.prior].revoked=true;grant.accepted=true;await put(s);return json(grant.r)}
   if(op==='renew')return grant.revoked||!grant.accepted?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
   if(op==='revoke'){grant.revoked=true;await put(s);return json({protocol:PROTOCOL,revoked:true,providerRevoked:!s.pending})}
   return json({},401);
@@ -422,10 +423,29 @@ def qualify_locked_restart(pw,config,root,package):
         assert status(page)["accountLabel"]=="user_fixturea@example.test"
         assert status(page)["remembered"]
 
-        # Track just this pair. The synthetic transport has no upstream expiry timer.
+        # Shorten only the synthetic preview. Let the extension's real alarm
+        # dismiss it in the open view, then check a freshly opened popup.
         panel(page).get_by_role("button",name="Lock desktop").click()
         gate(page,"Desktop locked")
-        patch(page,{"subject":"user_FixtureB"})
+        patch(page,{"subject":"user_FixtureB","shortOffer":True})
+        page.get_by_role("button",name="Unlock desktop").click()
+        gate(page,"Switch accounts?")
+        assert status(page)["switchOffered"]
+        gate(page,"Desktop locked")
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup,"Desktop locked")
+        for view in (page,popup):
+            current=status(view)
+            assert "accountLabel" not in current and current["canRecheck"] and not current["switchOffered"]
+            expect(view.get_by_role("button",name="Switch to selected account")).to_have_count(0)
+            expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+        popup.close()
+        assert state(page)["calls"].count("accept")==2
+        print("PASS real worker alarm removes an unanswered alternate choice in full view and reopened popup")
+
+        # Track just this pair. The synthetic transport has no upstream expiry timer.
+        patch(page,{"shortOffer":False})
         previous=set(state(page)["grants"])
         page.get_by_role("button",name="Unlock desktop").click()
         gate(page,"Switch accounts?")
