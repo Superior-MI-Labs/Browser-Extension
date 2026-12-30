@@ -43,7 +43,11 @@ export function createFirstPartyClient({api,keys}){
   if(op==='start'){
    if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:b.intent==='recover'?['recover']:[])]))return json({},401);
    if(b.prior&&(!s.grants[b.prior]?.accepted||s.grants[b.prior].revoked))return json({},401);
-   if(b.intent==='recover')s.recoveries=(s.recoveries??0)+1;
+   if(s.expectRecovery&&b.intent!=='recover')return json({},401);
+   if(b.intent==='recover'){
+    if(b.prior||!s.expectRecovery)return json({},401);
+    s.recoveries=(s.recoveries??0)+1;s.expectRecovery=false;await put(s);
+   }
    flow={...b,ticket:b.state};
    const query=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.intent?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
    return json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+query});
@@ -324,7 +328,7 @@ def qualify_ledger_loss(pw,config,root,package):
         theme=page.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")
         theme.click()
         expect(theme).to_have_attribute("aria-pressed","true")
-        patch(page,{"grants":{},"ledgerId":None})
+        patch(page,{"grants":{},"ledgerId":None,"expectRecovery":True})
     finally:
         ctx.close()
 
@@ -343,7 +347,7 @@ def qualify_ledger_loss(pw,config,root,package):
         # A locked session must stay private until a separate explicit sign-in.
         panel(page).get_by_role("button",name="Lock desktop").click()
         gate(page,"Desktop locked")
-        patch(page,{"grants":{},"ledgerId":None,"subject":"user_FixtureB"})
+        patch(page,{"grants":{},"ledgerId":None,"subject":"user_FixtureB","expectRecovery":True})
         page.get_by_role("button",name="Unlock desktop").click()
         recovery_gate(page)
         assert state(page)["calls"].count("interactive")==2
