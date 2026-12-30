@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -40,7 +40,7 @@ assert.equal(receipt.gatewayCI,52842845104);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.33.0');
+assert.equal(receipt.version,'0.34.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -70,6 +70,7 @@ const pins=new Map([
  ['893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc','0.30.0'],
  ['5d2cb3ff7cede6c7c6afca204ff6fded0808fe2e76c664a691a03ea68360064a','0.31.0'],
  ['a75518d181c7e94f7f499920d364a730a0eb360eb8abb0e84cf2b853e59873d4','0.32.0'],
+ ['9dba7a1caa293538cad0deb25b62bd8d3f65ae2d15e9b93367fdff41430edab9','0.33.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of archives){
@@ -199,6 +200,12 @@ async function fixture(t,build=currentBuild){
  await boot();
  return {status,boot,restart,revoked,provider,operations,reviews,
   send:(op,fields)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields}),stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
+  async cleanClose(){
+   const documentId='paired-view',view=await controller.workspace({type:'boot'},documentId);
+   assert.ok(view.ok);assert.equal(view.workspace.mode,'account');assert.equal(stop?.kind,'locked');
+   const closed=await controller.run({channel:ACCOUNT_CHANNEL,op:'closeView',workspaceEpoch:view.workspace.epoch},{documentId});
+   assert.ok(closed.ok);assert.equal(stop,null);
+  },
   upgrade:browser=>{build=currentBuild;return boot(browser)},
   async retryFields(){return Object.keys(await durable.load()).sort()},
   async references(){
@@ -271,6 +278,7 @@ for(const loss of [false,true])for(const remember of [false,true])for(const mode
   assert.ok((await f.run('signIn',{remember})).ok);
   assert.equal(await f.theme('forest'),'forest');
   if(mode==='locked')assert.ok((await f.run('lock')).ok);
+  if(mode==='active')await f.cleanClose();
   await f.advance(3000);await f.restart(loss);
   if(mode==='signout')assert.equal((await f.run('signOut')).ok,!loss);
   const boot=await f.boot();
@@ -346,6 +354,7 @@ for(const remember of [false,true]){
    seen.push(token);return {...await refresh(seen[0]),refreshToken:next};
   };
   f.loseNext('renew');
+  await f.cleanClose();
   const state=await f.boot(remember);
   assert.equal(state.status,'verification-required');
   assert.ok(!state.accountLabel&&state.canRecheck);assert.equal(await f.theme(),undefined);
@@ -363,6 +372,7 @@ for(const remember of [false,true]){
    if(terminal)throw contract.fault('denied');
    return refresh(token);
   };
+  await f.cleanClose();
   const state=await f.boot(remember);
   assert.equal(state.status,'verification-required');assert.ok(!state.accountLabel&&state.canRecheck);
   assert.equal(await f.theme(),undefined);
@@ -521,7 +531,7 @@ for(const remember of [false,true])for(const mode of ['local','all'])for(const a
   assert.ok(!result.ok);assert.equal(result.notice,'storage-interrupted');
   assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
   if(mode==='local')await f.boot(); // session storage survived the worker
-  assert.equal((await f.status()).notice,mode==='local'&&!remember&&['lock','signIn'].includes(action)?'idle':'storage-interrupted');
+  assert.equal((await f.status()).notice,mode==='local'&&!remember&&['lock','signIn'].includes(action)?'verification-required':'storage-interrupted');
   await f.restart();f.outage(null);
   const repaired=await f.status();
   assert.ok(!repaired.accountLabel);assert.deepEqual(f.revoked,[]);
@@ -692,6 +702,9 @@ if(retained)for(const whole of [false,true])for(const remember of [false,true])f
   assert.equal(await f.theme(),undefined);assert.equal((await f.run('recheck')).ok,false);
   assert.equal(f.visits(),seen);assert.deepEqual(f.revoked,revoked);
   await f.restoreLatest(whole);
+  // Reconnect deliberately in the worker that protected the offline view.
+  // A replacement worker must lock rather than silently retry that grant.
+  assert.equal((await f.run('recheck')).ok,false);
   const current=await f.boot();
   assert.equal(current.status,'signed-out');assert.ok(!current.accountLabel&&!current.canRecheck);
   assert.equal(await f.theme(),undefined);assert.equal(f.visits(),seen);
@@ -726,6 +739,7 @@ if(retained)for(const remember of [false,true])for(const dropped of [false,true]
   assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
   assert.deepEqual(f.revoked,['session_1']);
   await f.advance(3000);await f.restart(true);
+  assert.equal((await f.run('recheck')).ok,false);
   const reset=await restoreOld();
   assert.equal(reset.status,'signed-out');assert.equal(reset.notice,'session-lost');
   assert.ok(reset.canSignIn&&!reset.canRecheck&&!reset.remembered&&!reset.accountLabel);
@@ -817,9 +831,9 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
   f.outage('total');
   assert.equal((await f.run(action,{},action==='useLocal')).notice,'storage-interrupted');
   const prior=[...f.operations];
-  assert.equal(f.stop(),null);assert.equal(await f.theme(),undefined);
+  assert.equal(f.stop()?.kind,'locked');assert.equal(await f.theme(),undefined);
   const s=await f.status();
-  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,false);
+  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,!logout);if(logout)assert.ok(s.lockProtected);
   assert.ok(!s.canRecheck&&!s.canSignIn&&!s.accountLabel);
   assert.equal((await f.run('retryStorage')).ok,false);
   await f.restart();f.outage(null);
@@ -846,10 +860,10 @@ for(const browser of [false,true])for(const action of ['lock','signOut']){
  test('continued write failure at restart after '+action+', browser exit '+browser,async t=>{
   const f=await fixture(t);assert.ok((await f.run('signIn',{remember:true})).ok);
   assert.equal(await f.theme('forest'),'forest');f.outage('total');
-  assert.equal((await f.run(action)).ok,false);assert.equal(f.stop(),null);
+  assert.equal((await f.run(action)).ok,false);assert.equal(f.stop()?.kind,'locked');
   const prior=[...f.operations];await f.restart();f.outage('total',false);
   const blocked=await f.boot(browser);
-  assert.equal(blocked.pendingSave,'lock');assert.equal(blocked.backupSaved,false);
+  assert.equal(blocked.pendingSave,'lock');assert.equal(blocked.backupSaved,true);
   assert.equal(await f.theme(),undefined);assert.ok(!blocked.canRecheck&&!blocked.accountLabel);
   f.outage(null);assert.ok((await f.run('retryStorage')).ok);
   const repaired=await f.boot(true);assert.equal(repaired.workspaceMode,'locked');
@@ -889,7 +903,10 @@ for(const op of ['lock','signOut']){
   };
   assert.equal((await stopDisplayedAccount(op,b.actionRevision,b.workspaceEpoch,changing)).notice,'state-changed');
   assert.deepEqual(calls,[op,'status',op]);assert.equal(f.operations.length,n);
-  assert.equal((await f.boot()).accountLabel,'user_b@example.test');
+  const locked=await f.boot();
+  assert.equal(locked.workspaceMode,'locked');assert.equal(await f.theme(),undefined);
+  await f.advance(3000);assert.ok((await f.run('recheck')).ok);
+  assert.equal((await f.status()).accountLabel,'user_b@example.test');
   assert.equal(await f.theme(),'azure');
  });
 }

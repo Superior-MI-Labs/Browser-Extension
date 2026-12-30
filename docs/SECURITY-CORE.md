@@ -90,9 +90,18 @@ Server cleanup remains separate.
 
 Before renewal the worker checks that the session store accepts its current
 value. A failed check requires explicit verification after repair. It must
-never trigger a guessed server sign-out. If all evidence was lost and the
-store accepts writes again before boot, ordinary remembered login may still
-occur. No guarantee survives loss of the user's last request.
+never trigger a guessed server sign-out.
+
+In [0.34.0](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340), commit a
+grant-bound lock before renewal and before attaching private data. Only
+its writing worker can treat the lock as provisional. Register each
+account view using the browser-supplied document ID and current workspace
+epoch. Clear the lock only after the last registered view reports a clean
+close with a live grant and no pending stop. Re-arm before returning a
+reopened account view. A missing close event or a replacement worker
+requires explicit unlock. Never infer remote logout from that lock.
+Deletion or rollback of the committed profile record is outside this
+guarantee.
 
 See the [unsaved action tests](ACCOUNT-QUALIFICATION.md#v8-unsaved-lock-and-sign-out-0320),
 [worker lifetime](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle),

@@ -8,6 +8,11 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  // presentation. It is not a credential and conveys no workspace authority.
  let actionRevision=crypto.randomUUID();
  const rotate=()=>{actionRevision=crypto.randomUUID()};
+ // Document identity comes only from browser message metadata. Never
+ // release a lock because a port vanished, a timer fired or a view reloaded.
+ const views=new Set();
+ let displayedEpoch=null;
+ function resetViews(){views.clear();displayedEpoch=null}
  const begin=kind=>{const e=++generation;job={kind};rotate();return e};
  const finish=e=>{if(current(e)){job=null;rotate();publish()}};
  const stale=()=>reply(false,'state-changed');
@@ -24,7 +29,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   if(s.revocationExpired&&['idle','revocation-pending','verification-required'].includes(last))return 'revocation-expired';
   if(attached)return ['remember-failed','same-account'].includes(last)?last:'verified';
   // A completed repair supersedes the transient error that triggered it.
-  if(s.requiresUnlock&&['storage-interrupted','restore-unavailable'].includes(last))return 'verification-required';
+  if(s.requiresUnlock&&['idle','storage-interrupted','restore-unavailable'].includes(last))return 'verification-required';
   return ['switch-offered','verified'].includes(last)?'verification-required':last;
  }
  async function status(retry=true){
@@ -43,7 +48,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const offer=!s.pendingSave&&permitted&&retained&&mode==='locked'&&s.switchOffered===true;
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
     notice:statusNotice(s,{offer,permitted,attached}),
-    ...(s.pendingSave?{pendingSave:s.pendingSave,backupSaved:s.backupSaved}:{}),
+    ...(s.pendingSave?{pendingSave:s.pendingSave,backupSaved:s.backupSaved,lockProtected:s.lockProtected}:{}),
     ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:!s.pendingSave&&permitted&&retained&&!attached&&!offer,switchOffered:offer,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:!s.pendingSave&&permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
@@ -91,6 +96,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    }else await session.recheck();
    if(!current(e))return reply(false,'cancelled');
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
+   await session.protectView();
+   if(!current(e))return reply(false,'cancelled');
+   resetViews();
    const attached=await router.attachAccount();
    if(!current(e))return reply(false,'cancelled');
    if(!attached.ok)throw Object.assign(Error('Workspace unavailable'),{code:attached.code});
@@ -131,6 +139,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     throw Error('Workspace unavailable');
    }
    if(resume&&current(e)&&await resume()){
+    await session.protectView();
+    resetViews();
     if(!current(e)||!(await router.attachAccount()).ok){session.lock();throw Error('Workspace unavailable')}
     last='verified';return reply(true,last);
    }
@@ -157,7 +167,41 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   })();
   try{await bootJob}finally{bootJob=null}
  }
- async function run(message,{full=false,source}={}){
+ // Register only a successful account boot. No document may clear a
+ // restriction unless it actually received this worker's current workspace.
+ async function workspace(message,documentId){
+  const denied={ok:false,code:'workspace-locked'};
+  if(message.type==='boot')await restoreForBoot();
+  // Deny stale writes before the router can apply them. Local workspaces
+  // have no account partition and retain their own request checks.
+  else if(!views.has(documentId)&&router.currentAccountPartition())return denied;
+  const e=generation;
+  const result=await router.run(message);
+  if(!result?.ok||result.workspace?.mode!=='account')return result;
+  if(!documentId||typeof documentId!=='string'||job||!current(e))return denied;
+  if(message.type!=='boot'){
+   return displayedEpoch===result.workspace.epoch&&views.has(documentId)?result:denied;
+  }
+  // Count this boot before waiting for storage, so a simultaneous last
+  // close cannot remove the lock between arming and delivering this view.
+  if(displayedEpoch!==result.workspace.epoch){resetViews();displayedEpoch=result.workspace.epoch}
+  views.add(documentId);
+  try{await session.protectView()}catch{return denied}
+  if(job||!current(e)||!views.has(documentId)||displayedEpoch!==result.workspace.epoch)return denied;
+  return result;
+ }
+ async function closeView(documentId,workspaceEpoch){
+  if(job||!documentId||!workspaceEpoch||displayedEpoch!==workspaceEpoch||!views.delete(documentId))return stale();
+  if(views.size)return reply(true,'idle');
+  displayedEpoch=null;
+  try{await session.releaseView();return reply(true,'idle')}
+  catch{return reply(false,'storage-interrupted')}
+ }
+ async function run(message,{full=false,source,documentId}={}){
+  if(message?.channel===ACCOUNT_CHANNEL&&message.op==='closeView'){
+   if(Object.keys(message).some(k=>!['channel','op','workspaceEpoch'].includes(k)))return reply(false,'invalid');
+   return closeView(documentId,message.workspaceEpoch);
+  }
   if(!message||message.channel!==ACCOUNT_CHANNEL||typeof message.op!=='string'||
    Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[]),...(['lock','signOut'].includes(message.op)?['workspaceEpoch']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
@@ -216,7 +260,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     if(!stillCurrent()||!sameView(s))return stale();
     // An open desktop may outlive the worker's lease. A current action
     // can still lock that retained selection without renewing it first.
-    const retained=s.workspaceMode==='account'&&s.status==='verification-required'&&s.canSignOut;
+    const retained=['account','locked'].includes(s.workspaceMode)&&s.status==='verification-required'&&
+     !s.switchOffered&&!s.pendingSave&&s.canSignOut;
     if(!current(e)||job||!(s.status==='signed-in'||retained))return reply(false,'idle');
     const n=begin('lock');bootChecked=true;session.lock();
     const op=pause(n);publish();
@@ -263,5 +308,5 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   }
  }
  async function permissionLost(){if(!await hasPermission()){session.lock();bootChecked=true;publish();return stop('signOut')}}
- return Object.freeze({run,restoreForBoot,expire,permissionLost});
+ return Object.freeze({run,workspace,restoreForBoot,expire,permissionLost});
 }

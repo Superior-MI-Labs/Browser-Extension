@@ -17,10 +17,10 @@ function fixture({lifetime=604800000,trace=false}={}){
   replace:async(before,after)=>{
    assert.deepEqual(before,stop);
    if(stopFault==='write'||stopFault==='clear'&&!after)throw Error('interruption store unavailable');
-   stop=structuredClone(after);
+   stop=structuredClone(after);checkpoint();
   }
  };
- const checkpoint=()=>{if(trace)cuts.push(structuredClone({disk,volatile,server}))};
+ const checkpoint=()=>{if(trace)cuts.push(structuredClone({disk,volatile,server,stop}))};
  const repo=(m,k)=>({
   load:async()=>{reads.push(k);return structuredClone(m.get(k))},
   save:async v=>{
@@ -53,7 +53,10 @@ function fixture({lifetime=604800000,trace=false}={}){
   const rawCmd=(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full});
   const cmd=async(op,fields={},full=true)=>op==='status'?rawCmd(op,fields,full):
    rawCmd(op,{actionRevision:(await rawCmd('status')).actionRevision,...fields},full);
-  return {session,router,controller,notifications,rawCmd,cmd,boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
+  const boot=(id='test-view')=>controller.workspace({type:'boot'},id);
+  const close=async(id='test-view',epoch)=>controller.run({channel:ACCOUNT_CHANNEL,op:'closeView',
+   workspaceEpoch:epoch??(await router.inspectAccount()).epoch},{documentId:id});
+  return {session,router,controller,notifications,rawCmd,cmd,boot,close};
  };
  return {cuts,stop:()=>structuredClone(stop),setStop:v=>stop=v,stopFault:v=>stopFault=v,refuse:v=>refuse=v,disk,volatile,server,calls,alarms,reads,worker,advance:v=>{elapsed+=v;now+=v},shift:v=>now+=v,tick:v=>elapsed+=v,
   onAlarm:v=>expiryHook=v,removeFault:v=>removeFault=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
@@ -82,10 +85,12 @@ test('actual first-party controller and router: one remembered grant, A/B/A, loc
 });
 test('worker restart and browser restart renew exactly once on boot, not status, and without OAuth',async()=>{
  const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
+ assert.ok((await f.close()).ok);assert.equal(f.stop(),null);
  for(const fullRestart of [false,true]){
   if(fullRestart)f.volatile.clear();const next=f.worker(),n=f.calls.length;
   assert.equal((await next.cmd('status')).status,'verification-required');assert.equal(f.calls.length,n);
   const [a,b]=await Promise.all([next.boot(),next.boot()]);assert.equal(a.state.theme.preset,'forest');assert.equal(b.state.theme.preset,'forest');assert.deepEqual(f.calls.slice(n),['renew']);
+  assert.ok((await next.close()).ok);assert.equal(f.stop(),null);
  }
  const next=f.worker();await next.boot();assert.ok((await next.cmd('signOut')).ok);f.volatile.clear();const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');assert.equal((await w.cmd('status')).status,'signed-out');assert.equal((await w.cmd('signOut')).ok,false);
 });
@@ -319,6 +324,7 @@ test('stale account commands and worker revisions never act on a replacement acc
  }
  assert.deepEqual(await f.rawCmd('signOut'),{ok:false,notice:'state-changed'});
  assert.equal((await f.cmd('status')).accountLabel,'user_b@example.test');assert.equal(f.calls.length,n);
+ await f.boot();assert.ok((await f.close()).ok);
  const w=f.worker();await w.boot();const after=await w.cmd('status'),count=f.calls.length;
  assert.notEqual(after.actionRevision,b.actionRevision);
  assert.deepEqual(await w.rawCmd('signOut',{actionRevision:b.actionRevision}),{ok:false,notice:'state-changed'});
@@ -371,6 +377,7 @@ test('cancelled open switch revives only the live prior scope and ignores late c
 test('ordinary lease expires consistently across sleeping and running workers, no automatic manual unlock',async()=>{
  for(const restart of [false,true]){
   const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+  if(restart)assert.ok((await f.close()).ok);
   f.advance(300001);await f.controller.expire();assert.equal(f.calls.length,1);
   const w=restart?f.worker():f;
   assert.equal((await w.boot()).workspace.mode,'account');
@@ -494,6 +501,7 @@ test('a lock-only record also fences a suspended lease and an already attached v
 // Re-open a new worker at every completed storage operation. The browser
 // variant also loses session storage. No pending async task is resumed.
 async function replay(f,cut,browser){
+ f.setStop(structuredClone(cut.stop));
  for(const name of ['disk','volatile','server']){
   f[name].clear();
   if(name==='volatile'&&browser)continue;
@@ -857,7 +865,7 @@ test('a failed interruption write leaves the live worker closed and warns the op
  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
  f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
  assert.deepEqual(await f.cmd('signOut'),{ok:false,notice:'storage-interrupted'});
- assert.equal(f.stop(),null);assert.equal(await f.session.acquireScope(),null);
+ assert.equal(f.stop()?.kind,'locked');assert.equal(await f.session.acquireScope(),null);
  assert.equal((await f.cmd('status')).notice,'storage-interrupted');
  f.stopFault(null);await f.controller.expire();assert.equal(f.stop()?.kind,'revoke');
  f.saveFault(null);f.removeFault(null);await f.controller.expire();
@@ -870,7 +878,7 @@ test('a restriction for one grant cannot block or revoke another login',async()=
  const b=fixture();b.choose('user_B');await b.cmd('signIn',{remember:true});await b.boot();
  b.setStop(a.stop());b.volatile.clear();
  const w=b.worker();assert.ok((await w.boot()).ok);assert.equal((await w.cmd('status')).accountLabel,'user_b@example.test');
- assert.deepEqual(b.calls,['interactive','renew']);assert.equal(b.stop(),null);
+ assert.deepEqual(b.calls,['interactive','renew']);assert.equal(b.stop()?.kind,'locked');assert.notDeepEqual(b.stop(),a.stop());
 });
 test('a hard expiry survives failed removal, browser exit and clock correction',async()=>{
  const f=fixture({lifetime:60000});await f.cmd('signIn',{remember:true});await f.boot();
@@ -915,7 +923,7 @@ for(const remember of [false,true])for(const op of ['lock','signIn','signOut','u
   f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
   assert.deepEqual(await f.cmd(op),{ok:false,notice:'storage-interrupted'});
   const calls=[...f.calls],s=await f.cmd('status');
-  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,false);
+  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,!logout);if(logout)assert.ok(s.lockProtected);
   assert.ok(!s.canRecheck&&!s.canSignIn&&!s.accountLabel&&!s.switchOffered);
   assert.equal(await f.session.acquireScope(),null);
   assert.deepEqual(await f.cmd('retryStorage',{},false),{ok:false,notice:'storage-interrupted'});
@@ -946,12 +954,12 @@ for(const browser of [false,true])for(const op of ['lock','signOut']){
  test('restart while all writes still fail skips renewal and requires proof, '+op+', browser exit '+browser,async()=>{
   const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
   f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
-  await f.cmd(op);assert.equal(f.stop(),null);
+  await f.cmd(op);assert.equal(f.stop()?.kind,'locked');
   f.offline(false);if(browser)f.volatile.clear();
   const w=f.worker(),n=f.reads.length;
   assert.equal((await w.boot()).code,'workspace-locked');
   assert.ok(!f.calls.includes('renew'));assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
-  const s=await w.cmd('status');assert.equal(s.pendingSave,'lock');assert.equal(s.backupSaved,false);
+  const s=await w.cmd('status');assert.equal(s.pendingSave,'lock');assert.equal(s.backupSaved,true);
   assert.ok(!s.canRecheck&&!s.accountLabel&&!s.canRetryRevocation);
   f.saveFault(null);f.removeFault(null);f.stopFault(null);
   const recovered=await w.cmd('status');
@@ -963,7 +971,7 @@ for(const browser of [false,true])for(const op of ['lock','signOut']){
 }
 for(const remember of [true,false])test('a refused session write before renewal keeps consent and requires fresh proof, Remember '+remember,async()=>{
  const f=fixture();await f.cmd('signIn',{remember});await theme(f,await f.boot(),'forest');
- const old=await f.cmd('status');
+ const old=await f.cmd('status');assert.ok((await f.close()).ok);
  f.saveFault(VOLATILE_KEY);
  const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
  assert.equal(await w.session.acquireScope(),null);assert.deepEqual(f.calls,['interactive']);
@@ -995,3 +1003,101 @@ for(const op of ['lock','signOut'])for(const remember of [false,true]){
   assert.deepEqual(f.calls,op==='lock'?['interactive']:['interactive','revoke']);
  });
 }
+
+for(const remember of [false,true])for(const browser of [false,true]){
+ test('last clean document close controls restoration, Remember '+remember+', browser exit '+browser,async()=>{
+  const f=fixture();assert.ok((await f.cmd('signIn',{remember})).ok);
+  const a=await f.boot('popup'),b=await f.boot('full');
+  assert.ok(a.ok&&b.ok);assert.equal(a.workspace.epoch,b.workspace.epoch);
+  const marker=f.stop();assert.equal(marker.kind,'locked');
+  assert.deepEqual(Object.keys(marker).sort(),['kind','schema','tag']);
+  assert.ok(!(await f.close('other')).ok);assert.ok(!(await f.close('popup','other')).ok);
+  assert.ok((await f.close('popup')).ok);assert.deepEqual(f.stop(),marker);
+  assert.ok(!(await f.close('popup')).ok);
+  assert.ok((await f.close('full')).ok);assert.equal(f.stop(),null);
+  // A warm reopen must protect the workspace again, without a provider trip.
+  assert.ok((await f.boot('third')).ok);assert.deepEqual(f.calls,['interactive']);
+  assert.deepEqual(f.stop(),marker);assert.ok(!(await f.close('full')).ok);
+  assert.ok((await f.close('third')).ok);assert.equal(f.stop(),null);
+  if(browser)f.volatile.clear();
+  const w=f.worker(),boot=await w.boot();
+  assert.equal(boot.ok,remember||!browser);
+  if(boot.ok){assert.equal(f.stop()?.kind,'locked');assert.deepEqual(f.calls,['interactive','renew'])}
+  else assert.deepEqual(f.calls,['interactive']);
+ });
+}
+for(const remember of [false,true])for(const failure of ['lost','write','late','overlap']){
+ test('uncertain close never counts as clean, '+failure+', Remember '+remember,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember});const page=await f.boot('first');
+  const marker=f.stop();
+  if(failure==='write'){
+   f.stopFault('clear');assert.equal((await f.close('first')).ok,false);f.stopFault(null);
+  }else if(failure==='late'){
+   const stale=f.worker();
+   assert.equal((await stale.close('first',page.workspace.epoch)).ok,false);
+  }else if(failure==='overlap'){
+   const [close,boot]=await Promise.all([f.close('first',page.workspace.epoch),f.boot('next')]);
+   assert.ok(close.ok&&boot.ok);
+  }
+  assert.deepEqual(f.stop(),marker);
+  const w=f.worker(),n=f.reads.length;
+  assert.equal((await w.boot()).code,'workspace-locked');assert.equal(await w.session.acquireScope(),null);
+  assert.deepEqual(f.calls,['interactive']);assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  const state=await w.cmd('status');assert.ok(state.canRecheck&&!state.accountLabel);
+  assert.equal(state.workspaceMode,'locked');assert.equal(state.remembered,remember);
+  assert.ok((await w.cmd('recheck')).ok);assert.equal((await w.cmd('status')).remembered,remember);
+  assert.deepEqual(f.calls,['interactive','interactive']);
+ });
+}
+test('initial lock must commit before private hydration and after every warm reopen',async()=>{
+ const f=fixture();f.stopFault('write');
+ assert.equal((await f.cmd('signIn',{remember:true})).ok,false);
+ assert.equal(await f.session.acquireScope(),null);
+ assert.ok(!f.reads.some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+ assert.ok(!(await f.cmd('status')).accountLabel);
+ f.stopFault(null);assert.ok((await f.cmd('signIn',{remember:true})).ok);
+ assert.ok((await f.boot()).ok);assert.ok((await f.close()).ok);
+ f.stopFault('write');const denied=await f.boot('blocked');
+ assert.equal(denied.ok,false);assert.ok(!denied.state);assert.equal(await f.session.acquireScope(),null);
+ assert.ok(!(await f.cmd('status')).accountLabel);
+});
+test('close acknowledgments cannot clear a pending stop or a replacement account',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});const a=await f.boot('first');
+ f.choose('user_B');await f.cmd('signIn',{remember:true});const b=await f.boot('second');
+ const current=f.stop();assert.equal((await f.close('first',a.workspace.epoch)).ok,false);
+ assert.ok(!(await f.close('first',b.workspace.epoch)).ok);
+ assert.ok(!(await f.rawCmd('closeView',{workspaceEpoch:b.workspace.epoch,documentId:'second'})).ok);
+ assert.deepEqual(f.stop(),current);
+ f.offline(true);f.saveFault('all');f.removeFault('all');f.stopFault('write');
+ await f.cmd('signOut');assert.ok(!(await f.close('second',b.workspace.epoch)).ok);
+ assert.deepEqual(f.stop(),current);
+ f.saveFault(null);f.removeFault(null);f.stopFault(null);f.offline(false);
+ const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');assert.ok(!f.calls.includes('renew'));
+});
+test('interrupted reconnect protects a later unsaved sign-out without guessing a revocation',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();assert.ok((await f.close()).ok);
+ assert.equal(f.stop(),null);
+ f.offline(true);const w=f.worker();
+ assert.equal((await w.boot()).code,'workspace-locked');
+ const reconnect=await w.cmd('status');
+ assert.equal(reconnect.workspaceMode,'account');assert.equal(reconnect.notice,'restore-unavailable');
+ assert.equal(f.stop()?.kind,'locked');
+ f.saveFault('all');f.removeFault('all');f.stopFault('write');
+ assert.equal((await w.cmd('signOut')).ok,false);
+ f.saveFault(null);f.removeFault(null);f.stopFault(null);f.offline(false);f.volatile.clear();
+ const next=f.worker(),n=f.calls.length;
+ assert.equal((await next.boot()).code,'workspace-locked');assert.equal(f.calls.length,n);
+ assert.equal((await next.cmd('status')).workspaceMode,'locked');
+});
+
+test('closed and unregistered views cannot change a warm account desktop',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});const a=await f.boot('first');
+ const change=id=>f.controller.workspace({type:'theme',workspaceEpoch:a.workspace.epoch,patch:{preset:'forest'}},id);
+ assert.ok(!(await change('unknown')).ok);
+ assert.ok((await f.close('first')).ok);
+ assert.ok(!(await change('first')).ok);
+ assert.equal(f.stop(),null);
+ assert.equal((await f.boot('new')).state.theme.preset,'harbor');
+ assert.ok((await change('new')).ok);
+ assert.equal((await f.boot('new')).state.theme.preset,'forest');
+});

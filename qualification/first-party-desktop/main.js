@@ -8,12 +8,13 @@ import {DURABLE_KEY,VOLATILE_KEY} from './account/record-keys.js';
 import {mountEntry,mountAccountMenu,request} from './account/entry-view.js';
 const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
-let navigating=false,disposeView=()=>{},disposeShell=()=>{},unsubscribe=()=>{};
+let cleanEpoch=null,navigating=false,disposeView=()=>{},disposeShell=()=>{},unsubscribe=()=>{};
 function reload(){
- if(navigating)return;navigating=true;
+ if(navigating)return;navigating=true;cleanEpoch=null;
  unsubscribe();disposeView();disposeShell();mount.replaceChildren();location.reload();
 }
 function stopDisplayed(op,send){
+ cleanEpoch=null;
  // Remove the rendered desktop immediately. Never boot a remembered
  // session merely because the worker did not acknowledge the click.
  mount.replaceChildren();
@@ -58,6 +59,7 @@ try{
    mount.replaceChildren();
    disposeShell=mountDesktop(mount,registry,store,surface,{managedEntry:true});
    unsubscribe=store.subscribe(state=>{if(!desktopAvailable(state.session))reload();});
+   if(store.workspaceMode()==='account')cleanEpoch=store.workspaceEpoch();
    disposeView=mountAccountMenu(mount.querySelector('.brandbar'),{surface,store,onTransition:reload,onStop:stopDisplayed});
   }
  }else store.dispose();
@@ -68,4 +70,9 @@ try{
    onRepair:repairable?()=>{disposeView();void mountRecovery(mount,chrome);}:null});
  }
 }
-window.addEventListener('pagehide',()=>{unsubscribe();disposeView();disposeShell();},{once:true});
+window.addEventListener('pagehide',event=>{
+ // Only a normal dismissal can acknowledge a clean exit. Silence, a
+ // cached page or a failed message leaves the worker's lock intact.
+ if(cleanEpoch&&!event.persisted)void request('closeView',{workspaceEpoch:cleanEpoch}).catch(()=>{});
+ unsubscribe();disposeView();disposeShell();
+},{once:true});

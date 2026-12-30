@@ -1079,6 +1079,48 @@ remained byte-identical. The account ZIP SHA-256 is
 Only the worker controller, two view modules and manifest version changed.
 Use the Chromium workflow on this revision for browser evidence.
 
+#### V8 protective lock 0.34.0
+
+The [0.33.0 workflow](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52852970889)
+passed its development suite, but the separate restart check above still
+reproduced six failures. A stop saved only at the moment of failure was
+too late. The new candidate commits an ordinary V8 lock in the existing
+profile store before attaching an account or attempting automatic renewal.
+This also protects the offline Reconnect screen. Only the live worker
+that committed the lock can use that grant without another unlock.
+
+Each successful account boot registers the browser's document ID for
+the current workspace. Only the last registered document can acknowledge
+a clean close. A stale window, duplicate close, missing event, pending
+stop, failed write or worker replacement leaves the desktop protected.
+A new view must restore the lock before receiving private state. A normal
+close permits server validation on the next eligible restart. Session-only
+access still ends at browser exit. A worker lost with an open view can
+require another Google choice, even if Remember is checked.
+
+| When storage recovered | Reopened on 0.33.0 | Reopened on 0.34.0 |
+| --- | --- | --- |
+| Before exit with a successful retry | 0 of 8 | 0 of 8 |
+| Between worker loss and the next boot | 6 of 8 | 0 of 8 |
+| After the next boot observed the failure | 0 of 8 | 0 of 8 |
+
+The unchanged [restart assertions](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check)
+passed 24 of 24 in each storage layout. Local checks passed 317 extension,
+three packaging and 138 gateway and shared tests. The complete paired
+runs passed 309 and 333 cases including those restart checks and 144
+upgrades per layout from 0.28.0 through 0.33.0. Backup recovery tests
+now explicitly reconnect the protected offline view before cold boot.
+The ordinary desktop is unchanged. The account ZIP SHA-256 is
+`43c03e7ad489f56671d52919a93be47bfe7aa4dc21bd5cfd7f28fd16960a8f3a`.
+Use the Chromium workflow on this revision for browser evidence.
+
+A surviving lock proves only local closure. If the sign-out request
+itself could not be saved or sent, provider cleanup is unconfirmed.
+The test assumes the committed profile entry survives. It does not
+repair discarded or rolled-back browser storage or protect an earlier
+client retroactively. Hosted recovery, real provider behavior and both
+installed browsers still need separate qualification.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

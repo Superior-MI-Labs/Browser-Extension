@@ -1,6 +1,6 @@
 # Actual desktop account qualification, controlled staging only
 
-## Automated recovery candidate 0.33.0 · V8
+## Automated recovery candidate 0.34.0 · V8
 
 **Keep staging suspended. No browser installation is requested.** The new
 candidate is for isolated qualification. The installed 0.26.0 clients
@@ -27,7 +27,8 @@ of [0.28.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d
 [0.29.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/4270a051ce1e04d115e36d61dd21c8d58734b583)
 [0.30.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7726ecb1436570f69e13e2a6e40256174c1fc077),
 [0.31.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7317753096a7668b83c7ea2278d73f9808ac7d2c),
-and [0.32.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/78346cd30f56d4902a65ae8e1d7d7f0abdfbe872)
+[0.32.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/78346cd30f56d4902a65ae8e1d7d7f0abdfbe872),
+and [0.33.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/b869aa4a6b62054c0b7010b607f4298651328361)
 with the same build commands above. The runner verifies the SHA-256
 before extraction. It loads the previous account modules on the same
 isolated profile, then switches to the current ones. Half of the cases
@@ -40,7 +41,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform \
   /path/to/0.29.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.30.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 To repeat the same matrix with the checkpoint outside the restored
@@ -58,7 +60,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
   /path/to/0.29.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.30.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 The paired runner checks the gateway and CI pins, five module digests
@@ -106,8 +109,9 @@ node --test-name-pattern='release privacy' tests/paired-recovery.mjs /path/to/Su
 
 Require 24 passes and zero failures per command. A workspace, identity
 or automatic gateway request after an interrupted stop fails the check.
-The [0.33.0 results](ACCOUNT-QUALIFICATION.md#v8-idle-worker-and-failed-stops-0330)
-block release. Keep the operator installations untouched.
+The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340)
+passed this isolated check in both layouts. Repeat it on the release
+candidate. Keep the operator installations untouched.
 
 ## Prior 0.26.0 observations · two enrolled Google accounts only
 
@@ -121,7 +125,7 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.33.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.34.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 
@@ -151,7 +155,7 @@ Use Chrome with A and Remember on, Vivaldi with B and Remember off. Start from t
 | 3. Expire | Request another alternate, leave it for two minutes and reopen the popup. | The proposal is gone, no account opens, and the original can still be unlocked with fresh proof. Verify provider cleanup separately. |
 | 4. Confirm | Request a fresh alternate. Open the full desktop and confirm from the other view within two minutes. | Both views show only the chosen desktop. No second chooser. Remember defaults to off for the alternate. The other browser is unchanged. |
 | 5. Isolate | Set a distinct theme for the alternate and switch back. Exercise A to B to A in Chrome and B to A to B in Vivaldi. Set Remember explicitly for the final switch. | Each local account recovers its own theme. A change in one view appears in its matching view only. |
-| 6. Restart | Save work first. Fully quit and reopen one browser at a time. Test a manually locked remembered profile across a second restart. Check worker suspension separately. | An open remembered desktop requires fresh server validation. Session-only access ends on browser exit. A manual lock cannot reopen automatically. Worker suspension alone must not act like browser exit. |
+| 6. Restart | Save work first. Close both views normally before restarting each browser. Separately test a manual lock and a lost worker with a view still open. | A clean remembered restart requires server validation. An uncertain exit or manual lock requires deliberate unlock. Session-only access ends on browser exit. |
 | 7. Sign out | With a pending choice, sign out in the other view. Check ordinary sign-out from both sizes. Enter guest mode and reopen both views. | The proposal and prior access disappear together. Guest has its own data. Failed server cleanup is visible and retryable. No other profile is signed out. |
 
 ### Close the window

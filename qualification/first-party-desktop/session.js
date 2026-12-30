@@ -40,7 +40,7 @@ const matches=(a,b)=>sameGrant(a,b)&&a.subject===b.subject&&a.remember===b.remem
 // cannot. This slot can only restrict a matching grant. The worker queue
 // serializes access and a compare-and-replace guards cleanup.
 function stopJournal(port){
- let cached;
+ let cached,owned=null;
  async function load(){
   if(!port)return null;
   if(cached===undefined){
@@ -52,8 +52,25 @@ function stopJournal(port){
   return cached;
  }
  async function replace(next){
+  owned=null;
   try{await port.replace(cached,next);cached=next}
   catch(error){cached=undefined;throw error}
+ }
+ // The durable format is an ordinary lock, including for older V8
+ // readers. Only this worker recognizes the exact object it committed.
+ async function arm(r){
+  if(!port)throw fault('storage');
+  const marker=await load(),tag=await stopTag(r);
+  if(marker){
+   if(marker===owned&&marker.tag===tag)return;
+   throw fault('storage');
+  }
+  await replace({schema:1,kind:'locked',tag});
+  owned=cached;
+ }
+ async function release(r){
+  if(!owned||owned!==cached||owned.tag!==await stopTag(r))throw fault('storage');
+  await replace(null);
  }
  async function save(r,kind){
   if(!port)return false;
@@ -66,6 +83,7 @@ function stopJournal(port){
   const marker=await load();
   if(!marker)return null;
   if(r.handle&&marker.tag===await stopTag(r)){
+   if(marker===owned&&r.kind==='active')return null;
    if(marker.kind==='expired')return 'expired';
    // A restriction in browser-session storage alone cannot survive exit.
    const lockSaved=marker.kind==='locked'&&(d.kind==='locked'||d===disabled&&r.kind==='locked');
@@ -79,7 +97,11 @@ function stopJournal(port){
  async function resolved(r){
   if(cached&&cached.tag===await stopTag(r))await replace(null);
  }
- return {save,restriction,resolved};
+ async function locked(r){
+  const marker=await load();
+  return marker?.kind==='locked'&&marker.tag===await stopTag(r);
+ }
+ return {save,restriction,resolved,arm,release,locked};
 }
 export function createFirstPartySession({client,durable,volatile,offers,interruptions,now=Date.now,elapsedNow=()=>performance.now(),onExpiry=async()=>{},hasPermission=async()=>true}){
  let ephemeralOffer=null;
@@ -212,6 +234,7 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
     pair.interrupted=true;
     // The profile database may have recovered since the failed action.
     pair.backupSaved=await journal.save(r,marker.kind).catch(()=>false);
+    if(!pair.backupSaved)pair.lockProtected=await journal.locked(r).catch(()=>false);
     // Session storage may recover sooner than disk.
     if(port===durable&&v.kind!==marker.kind){
      try{await volatile.save(marker)}catch{/* the worker still denies renewal */}
@@ -497,8 +520,12 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
     // Installation requires a writable session port. A restarted worker
     // may have lost the only evidence of an interrupted stop. Check the
     // port before renewal, without copying a remembered grant into it.
-    try{await volatile.save(v)}
-    catch{
+    try{
+     await volatile.save(v);check(e);
+     // Protect the Reconnect screen too. A lost network reply can leave
+     // a person with a Sign out button before a new lease exists.
+     if(interruptions)await journal.arm(r);
+    }catch{
      check(e);
      // We cannot infer sign-out or revoke on someone's behalf. Require
      // a deliberate unlock even if storage recovers later in this worker.
@@ -561,13 +588,35 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
    if(r===detached)return {status:'signed-out',recoveryRequired:true,revocationPending:false};
    if(r===disabled&&revocationExpired)return {status:'signed-out',revocationExpired:true,revocationPending:false};
    return {status:fresh(r)?'verification-required':'signed-out',...(pair.interrupted?{
-    storageInterrupted:true,pendingSave:r.kind==='revoke'?'signOut':'lock',backupSaved:pair.backupSaved===true
+    storageInterrupted:true,pendingSave:r.kind==='revoke'?'signOut':'lock',backupSaved:pair.backupSaved===true,lockProtected:pair.lockProtected===true
    }:{}),...(offer?{switchOffered:true}:{}),...(r.kind==='locked'&&fresh(r)?{requiresUnlock:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
+  });
+ }
+ // Serialize the last clean close with new views and all changes of grant.
+ // A failed write or a lost worker always leaves the ordinary lock in force.
+ function protectView(){
+  const e=epoch;
+  return queue(async()=>{
+   const pair=await inspect();check(e);
+   if(!lease||pair?.r.kind!=='active'||!lease.live())throw fault('denied');
+   try{await journal.arm(lease.receipt)}
+   catch{fence();throw fault('storage-interrupted')}
+   check(e);if(!lease.live())throw fault('denied');
+  });
+ }
+ function releaseView(){
+  const e=epoch;
+  return queue(async()=>{
+   const pair=await inspect();check(e);
+   if(!lease||pair?.r.kind!=='active'||!lease.live()||pendingFence)throw fault('denied');
+   try{await journal.release(lease.receipt)}
+   catch{fence();throw fault('storage-interrupted')}
+   check(e);
   });
  }
  async function acquireScope(){return queue(async()=>{try{await inspect();return lease?.scope??null}catch{return null}})}
  const scopeIsCurrent=scope=>!!lease&&scope===lease.scope&&lease.live();
- return Object.freeze({signIn,suspend,confirmSwitch,declineSwitch:()=>queue(discard),remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
+ return Object.freeze({protectView,releaseView,signIn,suspend,confirmSwitch,declineSwitch:()=>queue(discard),remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
   // A privacy lock preserves the server session, but never an active lease.
   lock:()=>{fence()},requireUnlock,
   retryRevocation:()=>queue(async()=>{

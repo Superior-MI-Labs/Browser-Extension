@@ -26,12 +26,13 @@ const notices={
 };
 const notice=r=>r?.pendingSave?(r.backupSaved?
  'A backup keeps this desktop closed. Retry saving to finish.':
+ r.lockProtected?'Your desktop stays locked. Retry saving to keep the sign-out request.':
  'The account could reopen if the extension restarts. Retry saving before leaving this device.'):notices[r?.notice]??'';
 const saveHeading=r=>r.pendingSave==='lock'?(r.backupSaved?'Desktop locked':'Lock not saved'):
  (r.backupSaved?'Sign-out pending':'Sign-out not saved');
 function rememberControl(next=false){
  const input=el('input',{type:'checkbox'});
- return {input,row:el('label',{class:'account-remember'},input,el('span',{text:next?'Remember the next account for this test window':'Remember this browser for this test window (up to 30 minutes)'}))};
+ return {input,row:el('label',{class:'account-remember'},input,el('span',{text:next?'Remember the next account after a clean close (up to 30 minutes)':'Remember this browser after a clean close (up to 30 minutes)'}))};
 }
 function watchStatus(render){
  let generation=0,disposed=false;
@@ -140,7 +141,6 @@ export async function stopDisplayedAccount(op,actionRevision,workspaceEpoch,send
  const s=await send('status');
  if(!s?.ok||s.busy||s.workspaceEpoch!==workspaceEpoch||s.status!=='verification-required'||
     !s.canSignOut||!s.actionRevision||s.actionRevision===actionRevision)return changed;
- if(s.workspaceMode==='locked'&&op==='lock')return changed;
  if(!['account','locked'].includes(s.workspaceMode))return changed;
  return send(op,{actionRevision:s.actionRevision,workspaceEpoch});
 }
@@ -190,9 +190,9 @@ export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
   const title=signed?'Account · signed in':r.pendingSave?saveHeading(r):r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
   trigger.setAttribute('aria-label',title);trigger.querySelector('span').textContent=title;
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
-  remembered.textContent=signed?(r.remembered?'Remembered for this test window':'Only until this browser closes or the test ends'):'';
+  remembered.textContent=signed?(r.remembered?'Remembered after a clean close. An interruption requires another unlock.':'Only until this browser closes or the test ends'):'';
   remember.row.hidden=r.canSignIn===false;
-  remember.row.querySelector('span').textContent=signed?'Remember the next account for this test window':'Remember this browser for this test window';
+  remember.row.querySelector('span').textContent=signed?'Remember the next account after a clean close (up to 30 minutes)':'Remember this browser after a clean close (up to 30 minutes)';
   switchAccount.hidden=lock.hidden=out.hidden=!signed;
   signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!r.canRetryRevocation;
   status.textContent=r.pendingSave?notice(r):actionNotice||notice(r);

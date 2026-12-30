@@ -135,7 +135,7 @@ def switch_to(page,expected_label):
 def gate(page,heading="Sign in to Superior MI"):
     expect(page.get_by_role("heading",name=heading,exact=True)).to_be_visible(timeout=20000)
 def enter(page,remember=True):
-    check=page.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)")
+    check=page.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")
     if remember:check.check()
     else:check.uncheck()
     page.get_by_role("button",name="Sign in with Google",exact=True).click()
@@ -152,13 +152,13 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.33.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.34.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
             assert "identity" not in manifest["permissions"] and "tabs" not in manifest["permissions"]
             expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
-            expect(entry.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)")).not_to_be_checked()
+            expect(entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")).not_to_be_checked()
             expect(entry.get_by_role("textbox",name="Account email")).to_have_count(0)
             entry.get_by_role("button",name="Sign in").click()
             gate(page)
@@ -175,8 +175,31 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.33.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.34.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
+
+def clean_close(ctx,*views):
+    """Close actual documents and observe the profile from an inert resource."""
+    observer=ctx.new_page()
+    observer.goto(ORIGIN+"/desktop.css")
+    check_interruption(observer,"locked")
+    for index,page in enumerate(views):
+        with page.expect_event("close",timeout=10000):
+            page.close(run_before_unload=True)
+        if index+1<len(views):
+            check_interruption(observer,"locked")
+    # No test command clears the lock. Only the last pagehide can do so.
+    observer.wait_for_function("""()=>new Promise((resolve,reject)=>{
+      const request=indexedDB.open('smi-first-party-account-v1');
+      request.onerror=()=>reject(Error('Cannot read test profile'));
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('key');
+        const slot=tx.objectStore('key').get('interrupted-stop-v8');
+        tx.onabort=()=>reject(Error('Cannot read lock'));
+        tx.oncomplete=()=>{db.close();resolve(slot.result===undefined)};
+      };
+    })""",timeout=10000)
+    return observer
 
 def qualify_first_party_lifecycle(pw,config):
     with TemporaryDirectory(prefix="smi-first-party-synthetic-") as tmp:
@@ -191,7 +214,7 @@ def qualify_first_party_lifecycle(pw,config):
             # No full desktop exists at dispatch or before the callback.
             popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html")
             gate(popup);patch(popup,{"hold":True})
-            popup.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)").check()
+            popup.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)").check()
             with ctx.expect_page(timeout=15000) as opened:
                 popup.get_by_role("button",name="Sign in with Google",exact=True).click()
             chooser=opened.value
@@ -220,11 +243,14 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==0
             assert state(page)["calls"].count("interactive")==2
             assert status(page)["remembered"]
-            popup.close()
-            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();signed_in(page)
+            observer=clean_close(ctx,popup,page)
+            _restart_worker(ctx,observer,ORIGIN+"/background.js")
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");signed_in(page)
+            observer.close()
             assert state(page)["calls"].count("interactive")==2
             assert state(page)["calls"].count("renew")==1
-            print("PASS actual worker stop/start, persistent key, explicit lock/interactive unlock, concurrent popup/full")
+            clean_close(ctx,page)
+            print("PASS last clean close allows remembered recovery, worker restart, popup and full desktop")
         finally:ctx.close()
         # Real full browser restart; the durable opt-in grant renews with the
         # same private key, without opening another provider window.
@@ -235,7 +261,7 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==2
             prior_revision=status(page)["actionRevision"]
             patch(page,{"subject":"user_FixtureB"})
-            p=panel(page);p.get_by_role("checkbox",name="Remember the next account for this test window").uncheck()
+            p=panel(page);p.get_by_role("checkbox",name="Remember the next account after a clean close (up to 30 minutes)").uncheck()
             switch_to(page,"user_fixtureb@example.test")
             assert state(page)["calls"].count("interactive")==3
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
@@ -442,9 +468,46 @@ def qualify_selection_failure(pw,config,root):
     qualify_offline_storage(pw,config,root,package)
     qualify_offline_storage(pw,config,root,package,abrupt=True)
     qualify_unsaved_stop(pw,config,root,package)
+    qualify_recovered_restart(pw,config,root,package)
+
+def qualify_recovered_restart(pw,config,root,package):
+    """Lose the original worker, then recover every write before the next boot."""
+    for logout in (False,True):
+        directory=root/("recovered-logout" if logout else "recovered-lock")
+        directory.mkdir()
+        ctx=launch(pw,config,directory,package)
+        try:
+            qualify_return_route(ctx)
+            page=ctx.new_page()
+            page.goto(ORIGIN+("/desktop.html" if logout else "/popup.html"))
+            gate(page)
+            enter(page,remember=True)
+            check_interruption(page,"locked")
+            flags={"blockSelection":True,"blockDisk":True,"blockSession":True,"blockProfile":True,"offline":True}
+            patch(page,flags)
+            panel(page).get_by_role("button",name="Sign out" if logout else "Lock desktop",exact=True).click()
+            gate(page,"Sign-out not saved" if logout else "Desktop locked")
+            expect(page.get_by_role("button",name="Retry saving",exact=True)).to_be_enabled()
+            before=state(page)["calls"]
+            assert before.count("interactive")==1 and "renew" not in before and before.count("revoke")==int(logout)
+            _restart_worker(ctx,page,ORIGIN+"/background.js")
+            # Only change the fixture flags. No app message until reload.
+            patch(page,{key:False for key in flags})
+            check_interruption(page,"locked")
+            page.reload()
+            gate(page,"Desktop locked")
+            assert "accountLabel" not in status(page)
+            expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+            assert state(page)["calls"]==before
+            page.get_by_role("button",name="Sign out",exact=True).click()
+            gate(page)
+            assert state(page)["calls"]==before+["revoke"]
+        finally:
+            ctx.close()
+    print("PASS total account write refusal, worker loss, all writes restored before boot, no automatic access or guessed logout")
 
 def qualify_unsaved_stop(pw,config,root,package):
-    """Only the live worker knows the user's choice when all writes fail."""
+    """The pre-existing lock survives even if the sign-out cannot be saved."""
     directory=root/"unsaved-stop"
     directory.mkdir()
     ctx=launch(pw,config,directory,package)
@@ -463,21 +526,22 @@ def qualify_unsaved_stop(pw,config,root,package):
             view=full if logout else popup
             action="Sign out" if logout else "Lock desktop"
             panel(view).get_by_role("button",name=action,exact=True).click()
-            title="Sign-out not saved" if logout else "Lock not saved"
+            title="Sign-out not saved" if logout else "Desktop locked"
             for page in (popup,full):
                 gate(page,title)
                 expect(page.get_by_role("button",name="Retry saving",exact=True)).to_be_enabled()
-                expect(page.get_by_text("The account could reopen",exact=False)).to_be_visible()
+                expect(page.get_by_text("Your desktop stays locked." if logout else "A backup keeps this desktop closed.",exact=False)).to_be_visible()
                 for label in ("Start menu","Sign in with Google","Unlock desktop","Reconnect"):
                     expect(page.get_by_role("button",name=label,exact=True)).to_have_count(0)
                 s=status(page)
-                assert s["pendingSave"]==("signOut" if logout else "lock") and not s["backupSaved"]
+                assert s["pendingSave"]==("signOut" if logout else "lock") and s["backupSaved"]== (not logout)
+                if logout:assert s["lockProtected"]
                 assert "accountLabel" not in s and not s["canRecheck"] and not s["canSignIn"]
-            check_interruption(full,None)
+            check_interruption(full,"locked")
             calls=state(full)["calls"]
             assert "renew" not in calls and calls.count("revoke")==int(logout)
             if not logout:
-                # Force loss of the worker's only copy. No network failure
+                # The new worker must honor the saved lock. No network failure
                 # can mask an unwanted renewal on the next desktop boot.
                 patch(full,{"offline":False})
                 _restart_worker(ctx,full,ORIGIN+"/background.js")
@@ -494,6 +558,7 @@ def qualify_unsaved_stop(pw,config,root,package):
                 expect(page.get_by_text("The account could reopen",exact=False)).to_have_count(0)
                 assert "accountLabel" not in status(page)
             assert state(full)["calls"]==calls
+            check_interruption(full,None)
             if logout:
                 popup.get_by_role("button",name="Retry server sign-out",exact=True).click()
                 for page in (popup,full):
@@ -629,6 +694,7 @@ def qualify_interrupted_restore(pw,config,root,package):
           }});
         }""")
         patch(full,{"offline":True})
+        clean_close(ctx,full)
     finally:
         ctx.close()
 
@@ -687,7 +753,7 @@ def qualify_ledger_loss(pw,config,root,package):
         assert current["canSignIn"] and not current["canRecheck"] and not current["remembered"]
         assert "accountLabel" not in current and "ledgerId" not in current
         expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
-        expect(view.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)")).not_to_be_checked()
+        expect(view.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")).not_to_be_checked()
     try:
         qualify_return_route(ctx)
         page=ctx.new_page()
@@ -699,6 +765,7 @@ def qualify_ledger_loss(pw,config,root,package):
         theme.click()
         expect(theme).to_have_attribute("aria-pressed","true")
         patch(page,{"grants":{},"ledgerId":None,"expectRecovery":True})
+        clean_close(ctx,page)
     finally:
         ctx.close()
 
@@ -795,7 +862,7 @@ def qualify_profile_isolation(pw,config,root,package):
             check(*other)
 
             patch(full,{"subject":original})
-            panel(full).get_by_role("checkbox",name="Remember the next account for this test window").set_checked(remember)
+            panel(full).get_by_role("checkbox",name="Remember the next account after a clean close (up to 30 minutes)").set_checked(remember)
             switch_to(full,original.lower()+"@example.test")
             check(*profiles[i])
             check(*other)
