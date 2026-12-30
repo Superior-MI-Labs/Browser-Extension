@@ -1134,6 +1134,46 @@ repair discarded or rolled-back browser storage or protect an earlier
 client retroactively. Hosted recovery, real provider behavior and both
 installed browsers still need separate qualification.
 
+#### V8 gateway shutdown with 0.34.0
+
+The [0.34.0 follow-up](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52860521815)
+passed 325 extension tests, packaging, upgrade and Chromium checks. Both
+downloaded archives matched the local builds. The account ZIP is unchanged
+for this pairing. Its new receipt pins [Platform 101cf41](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/101cf41587163eae7f9df4f3af4b94b9c3f0b2c3)
+and [Platform run 52862184791](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52862184791).
+That run passed 109 account and 43 shared tests, dependency audit, source
+parity and package checks.
+
+A loopback reproduction of the former shutdown sequence reset the
+sign-out connection and closed the ledger before a simulated provider
+replied. The [staging shutdown procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/101cf41587163eae7f9df4f3af4b94b9c3f0b2c3/experiments/desktop-auth/README.md#stopping-a-staging-worker)
+now stops admission first. It waits up to 20 seconds for admitted calls
+and active cleanup, even after a browser disconnect. A timeout leaves
+the outcome unconfirmed and cannot authorize a planned restore.
+
+The [paired runner](../tests/paired-recovery.mjs) passed 325 cases with
+an adjacent checkpoint and 349 with a separately retained checkpoint.
+Both include 144 upgrades, 24 restart privacy checks and 16 new shutdown
+cases using the packaged client, loopback HTTP, SQLite and a simulated
+provider. Both Remember settings were exercised.
+
+| Interrupted operation | Observed result after restart |
+| --- | --- |
+| Sign-in | Shutdown during key preparation avoided submission. After submission, an unclaimed ticket was cleaned up once. Only a deliberate retry opened the desktop. |
+| Account switch | A confirmed switch recovered the selected account and its theme. A lost acceptance reply kept both desktops hidden until cleanup and fresh sign-in. |
+| Renewal | The next check used the committed rotation, including when the response to the desktop was lost. No second chooser was needed. |
+| Sign-out | No automatic reopening. A lost confirmation could be retried without a second provider logout. |
+
+**Remaining hosted checks.** The current launcher stores the adjacent
+pair under temporary storage. A graceful stop cannot preserve a discarded
+filesystem. Before claiming continuity, verify the actual storage location,
+single-writer operation and independent recovery evidence on the selected
+host. Exercise a planned restart and an unplanned exit in an approved
+disposable environment. Check same-generation recovery, missing storage,
+provider reconciliation and the hard cutoff separately. Never infer a
+successful provider logout from an empty database. No live test, paid
+resource, deploy or operator installation was part of this pairing.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

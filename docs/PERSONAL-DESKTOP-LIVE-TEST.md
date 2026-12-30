@@ -65,7 +65,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ```
 
 The paired runner checks the gateway and CI pins, five module digests
-and the ZIP receipt. Its 141 base scenarios cover stale browser and database
+and the ZIP receipt. Its 157 base scenarios cover stale browser and database
 copies, dropped replies, restart during provider outages, retry timing,
 consent, sign-out, themes, clock changes, delayed wakeups and simultaneous
 storage and gateway failures, browser exit before repair and lost provider replies.
@@ -95,6 +95,20 @@ Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270
 and the [storage interruption checks](ACCOUNT-QUALIFICATION.md#v8-storage-interruption-candidate-0280)
 before considering live qualification. Never simulate data loss on a
 hosted service or a user's installation.
+
+### Gateway shutdown regression
+
+For a focused rerun use the same builds and pinned checkout as above.
+The test pauses the simulated provider inside an active request, starts
+shutdown, returns a reply and restarts from the same data. The retained
+variant requires a successful stop before taking the external record.
+Expect 16 passes per command. The extended paired suites include these
+checks. See [results and limits](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340).
+
+```sh
+node --test-name-pattern='drain ' tests/paired-recovery.mjs /path/to/Superior-MI-Platform
+node --test-name-pattern='drain ' tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained
+```
 
 ### Restart privacy release check
 

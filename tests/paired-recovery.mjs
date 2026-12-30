@@ -24,9 +24,9 @@ const sha256=b=>createHash('sha256').update(b).digest('hex');
 const files={
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'1312b56cf5316d07cca953a92bb3a045dc644125970a0d352daf4b76c4fb6bdd',
- broker:'7d706ac5e2946563853f3795ecd5442e9ec3c9d655d1b26963dc77b47b86b54b',
+ broker:'2a7724766521ec50c20e8a902e2f0435a15f0c6ad0eab1c9716c37dedbb9b428',
  ledger:'70bc12782adef515142c507c0e041f250237355711fb66bfefc75186185667a4',
- http:'2deeeae6e2d17ec2ba109e028ac8e074a3df1bd0498e92227b7fa21bddd708bd'
+ http:'1828659953b610779a68641c620156b7a4c28922efda667e5be74806fa9d2a08'
 };
 for(const [name,hash] of Object.entries(files)){
  const bytes=readFileSync(join(platform,'experiments','desktop-auth',name+'.mjs'));
@@ -35,8 +35,8 @@ for(const [name,hash] of Object.entries(files)){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'ae5cf3f536bb6674756e092a970e1c294bf7a769');
-assert.equal(receipt.gatewayCI,52842845104);
+assert.equal(receipt.gatewayCommit,'101cf41587163eae7f9df4f3af4b94b9c3f0b2c3');
+assert.equal(receipt.gatewayCI,52862184791);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
@@ -121,7 +121,11 @@ async function fixture(t,build=currentBuild){
  };
  async function close(planned=false){
   scheduled=[];
-  if(server){await new Promise(resolve=>server.close(resolve));server=null}
+  if(server){
+   if(planned)assert.equal(await server.shutdown(),true);
+   else await new Promise(resolve=>server.close(resolve));
+   server=null;
+  }
   if(planned)stopRecord=ledger.stopForRestore();
   else ledger?.close();
   ledger=null;
@@ -199,6 +203,12 @@ async function fixture(t,build=currentBuild){
  }
  await boot();
  return {status,boot,restart,revoked,provider,operations,reviews,
+  shutdown:()=>server.shutdown(),
+  async resumeDrained(){
+   assert.equal(await server.shutdown(),true);
+   await close(retained);
+   await restart(false,false,stopRecord);stopRecord=undefined;
+  },
   send:(op,fields)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields}),stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
   async cleanClose(){
    const documentId='paired-view',view=await controller.workspace({type:'boot'},documentId);
@@ -918,6 +928,99 @@ test('a lost stop response does not trigger an automatic retry or boot',async()=
  assert.equal((await stopDisplayedAccount('lock','revision',null,lost)).ok,false);
  assert.deepEqual(calls,['signOut']);
 });
+
+// Keep the real HTTP request in flight while the listener is stopping.
+// Control the simulated provider, never reach a hosted service.
+async function stopDuring(f,method,request){
+ const sent=Promise.withResolvers(),answer=Promise.withResolvers();
+ const original=f.provider[method];
+ f.provider[method]=async(...args)=>{
+  sent.resolve();await answer.promise;return original(...args);
+ };
+ const pending=request();
+ await Promise.race([sent.promise,pending.then(()=>assert.fail('operation completed before provider dispatch'))]);
+ const stopped=f.shutdown();
+ const tick=new Promise(resolve=>setImmediate(()=>resolve('waiting')));
+ assert.equal(await Promise.race([stopped,tick]),'waiting');
+ f.provider[method]=original;answer.resolve();
+ const result=await pending;
+ assert.equal(await stopped,true);
+ await f.resumeDrained();
+ return result;
+}
+for(const remember of [false,true]){
+ for(const dropped of [false,true]){
+  test('drain sign-out, dropped reply '+dropped+', Remember '+remember,async t=>{
+   const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+   assert.equal(await f.theme('forest'),'forest');
+   if(dropped)f.loseNext('revoke');
+   const result=await stopDuring(f,'revoke',()=>f.run('signOut'));
+   assert.equal(result.ok,!dropped);
+   const state=await f.boot(true);
+   assert.equal(state.status,'signed-out');assert.equal(state.canRetryRevocation,dropped);
+   assert.ok(!state.canRecheck&&!state.accountLabel);assert.equal(await f.theme(),undefined);
+   if(dropped)assert.ok((await f.run('retryRevocation')).ok);
+   assert.equal(await f.references(),false);assert.deepEqual(f.revoked,['session_1']);
+   assert.equal(f.visits(),1);assert.ok(!f.operations.includes('renew'));
+  });
+  test('drain switch during prior logout, dropped acceptance '+dropped+', Remember '+remember,async t=>{
+   const f=await fixture(t);assert.ok((await f.run('signIn',{remember:!remember})).ok);
+   assert.equal(await f.theme('forest'),'forest');await f.advance(3000);f.choose('user_B');
+   if(dropped)f.loseNext('accept');
+   const result=await stopDuring(f,'revoke',()=>f.run('signIn',{remember}));
+   assert.equal(result.ok,!dropped);assert.deepEqual(f.revoked,['session_1']);
+   if(dropped){
+    const state=await f.boot(true);
+    assert.ok(!state.accountLabel&&!state.canRecheck&&state.canRetryRevocation);
+    assert.equal(await f.theme(),undefined);assert.ok((await f.run('retryRevocation')).ok);
+   }else{
+    assert.equal(await f.theme(),'harbor');assert.equal(await f.theme('azure'),'azure');
+    await f.cleanClose();const next=await f.boot(remember);
+    assert.equal(next.accountLabel,'user_b@example.test');assert.equal(next.remembered,remember);
+    assert.equal(await f.theme(),'azure');assert.ok((await f.run('signOut')).ok);
+   }
+   assert.deepEqual(f.revoked,['session_1','session_2']);assert.equal(f.visits(),2);
+   f.choose('user_A');await f.advance(3000);
+   assert.ok((await f.run('signIn')).ok);assert.equal(await f.theme(),'forest');
+   assert.ok((await f.run('signOut')).ok);
+  });
+  test('drain renewal, dropped reply '+dropped+', Remember '+remember,async t=>{
+   const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+   assert.equal(await f.theme('forest'),'forest');await f.cleanClose();
+   const refresh=f.provider.refresh,seen=[],next='synthetic-rotated-token';
+   f.provider.refresh=async token=>{
+    seen.push(token);return {...await refresh(seen[0]),refreshToken:next};
+   };
+   if(dropped)f.loseNext('renew');
+   const result=await stopDuring(f,'refresh',()=>f.boot(remember));
+   if(dropped){
+    assert.ok(result.canRecheck&&!result.accountLabel);assert.equal(await f.theme(),undefined);
+    assert.ok((await f.run('recheck')).ok);
+   }else{
+    assert.equal(result.status,'signed-in');await f.cleanClose();
+    assert.equal((await f.boot(remember)).status,'signed-in');
+   }
+   assert.deepEqual(seen,['synthetic-refresh-1',next]);assert.equal(f.visits(),1);
+   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+   assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1']);
+  });
+ }
+ for(const sent of [false,true]){
+  test('drain sign-in with code submitted '+sent+', Remember '+remember,async t=>{
+   const f=await fixture(t);
+   const result=await stopDuring(f,sent?'exchange':'prepareExchange',()=>f.run('signIn',{remember}));
+   assert.equal(result.ok,false);assert.equal(f.visits(),Number(sent));assert.equal(f.reviews(),0);
+   const state=await f.boot(true);
+   assert.equal(state.status,'signed-out');assert.ok(!state.accountLabel&&!state.remembered);
+   assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
+   await f.advance(61000);assert.deepEqual(f.revoked,sent?['session_1']:[]);
+   assert.ok((await f.run('signIn',{remember})).ok);
+   assert.equal(f.visits(),Number(sent)+1);assert.equal((await f.status()).remembered,remember);
+   assert.ok((await f.run('signOut')).ok);
+   assert.deepEqual(f.revoked,sent?['session_1','session_2']:['session_1']);
+  });
+ }
+}
 
 // A release must pass every timing, even when nothing was writable until
 // after the last worker disappeared. Never treat a successful renewal as
