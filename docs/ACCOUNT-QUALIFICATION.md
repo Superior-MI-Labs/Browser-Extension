@@ -346,10 +346,38 @@ neither account enrollment nor fresh verification. V6 ignores previous trial
 continuations and retains the installation key and workspace partitions.
 See [the controlled trial](PERSONAL-DESKTOP-LIVE-TEST.md) for live acceptance.
 
-#### 0.25.0 evidence, live acceptance pending
+#### 0.25.0 pre-trial evidence
 
 - [Gateway 53887a5](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/53887a59da432248d6d8cb375c4cb3c1970ca114) and [CI 52694836384](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52694836384) passed. The new recovery test failed on the prior hosted route before the change. All 68 local tests passed with V6, including rejection of a stale proof before successful recovery. Source parity and package checks passed.
 - [Extension 022681c](https://github.com/Superior-MI-Labs/Browser-Extension/commit/022681c6613a7b63b83fceee63dd7108f2f64caf) and [CI 52695066747](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52695066747) passed. Locally, 163 Node and three build tests passed. CI tested the packaged entry point offline. Chromium with a synthetic provider exercised the unchanged choice, denial of a different subject on unlock, original-account recovery, return-tab cleanup and restart. No live provider result is inferred.
 - The paired local harness tested the gateway and packaged worker with simulated identities and browser APIs. All 34 lifecycle checks and 78 additional checks across two independent profiles passed. These included repeated wrong choices, worker restart, unlock, direct switching from the locked screen, theme isolation and sign-out.
 - [Artifact 18217419082](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52695066747/artifacts/18217419082) matched GitHub digest `sha256:ffec7aed7e294a9f7463e36da18228c6441e74c28c8fa9aeff29d61272172f72`. The inner ZIP matched the independent build byte for byte, SHA-256 `92667549665204a2e018846fa489394af52d285a9e3cbbc7d775537fcdea0934`. Only the version changed in the manifest.
 - After the 0.24.0 trial, five remaining sessions were individually matched to this application and the trial creation events, then revoked. WorkOS showed all eight created sessions revoked, including three previously retired by successful switches. The pre-existing session was left alone. Automated cleanup of rejected provider exchanges with provable ownership remains a separate release gate. The isolated gateway remains disabled and suspended pending the live 0.25.0 trial.
+
+#### 0.25.0 live test, December 30, 2026 · closed, further work required
+
+Both browser profiles used the V6 staging gateway above.
+The operator confirmed recovery after choosing the current account during
+switching in Chrome and Vivaldi, the expected theme in Chrome, and separate
+account displays. The gateway accepted two sign-ins, a round trip between
+accounts, and three unlocks. Both unchanged choices were rejected as switches.
+On the locked second desktop the other identity was rejected three times,
+followed by a successful unlock with the original account. The provider and
+gateway events confirm the identities and outcomes. They do not identify
+the browser or independently verify what appeared on screen.
+
+The operator found recovery confusing. The entry view uses the sign-in
+heading even for a locked workspace. The broker rejects an unchanged switch,
+the controller leaves the prior workspace locked, and unlocking requires a
+new provider interaction. The popup opens the full desktop, and the worker
+independently restricts interactive account operations to that full page.
+No interaction policy or authentication checks changed during this trial.
+
+Both final desktop sessions were revoked. Five rejected selections had
+created additional upstream sessions without desktop access. These were
+individually matched to this application, trial and callback events, then
+revoked with operator approval. All twelve new provider sessions were
+confirmed revoked. The gateway was disabled and suspended. Automatic cleanup
+of rejected attempts remains open. No claim of complete live acceptance for
+reciprocal switching in both browsers, cancellation, restart, persistence,
+expiry, guest isolation or cross-view state after failed unlock.
