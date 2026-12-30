@@ -7,7 +7,7 @@ import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from
 import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from '../qualification/first-party-desktop/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first-party-desktop/controller.js';
 import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
-function fixture(){
+function fixture({lifetime=604800000}={}){
  const disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
  const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
@@ -16,7 +16,10 @@ function fixture(){
    const old=server.get(prior),same=old?.subject===subject;
    if(same)remember=old.remember;
    else if(intent==='unlock')remember=false;
-   const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?old.absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return {...r,expiresAt:now+120000,confirmation:true}},
+   const handle=randomBytes(32).toString('base64url'),absoluteExpiresAt=same?old.absoluteExpiresAt:now+lifetime;
+   const r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,
+    expiresAt:Math.min(now+300000,absoluteExpiresAt),idleExpiresAt:Math.min(now+86400000,absoluteExpiresAt),absoluteExpiresAt};
+   server.set(handle,r);if(block)await block;return {...r,expiresAt:Math.min(now+120000,absoluteExpiresAt),confirmation:true}},
   accept:async h=>{const r=server.get(h);if(refuse||!r)throw fault('denied');return r},
   renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:now+300000,idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
   revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
@@ -78,6 +81,50 @@ test('remote logout pending is local denial and a dedicated retry, never a resto
  assert.deepEqual(await f.cmd('signOut'),{ok:false,notice:'revocation-pending'});const s=await f.cmd('status');assert.equal(s.status,'signed-out');assert.equal(s.canRetryRevocation,true);assert.equal(s.canSignOut,false);
  f.volatile.clear();const next=f.worker();assert.equal((await next.boot()).code,'workspace-locked');assert.equal((await next.cmd('status')).canRecheck,false);assert.equal((await next.cmd('signIn')).ok,false);
  f.pending(false);assert.ok((await next.cmd('retryRevocation')).ok);assert.equal((await next.cmd('status')).canRetryRevocation,false);assert.ok((await next.cmd('signIn')).ok);
+});
+test('a new staging window on the same installation needs fresh consent and keeps each desktop separate',async()=>{
+ for(const remember of [false,true])for(const scenario of ['active','offer','revocation']){
+  const f=fixture({lifetime:60000});
+  assert.ok((await f.cmd('signIn',{remember},false)).ok);
+  const first=await f.boot();
+  assert.ok((await theme(f,first,'forest')).ok);
+  f.choose('user_B');
+  if(scenario==='offer'){
+   assert.ok((await f.cmd('lock')).ok);
+   assert.equal((await f.cmd('recheck')).notice,'switch-offered');
+  }else if(scenario==='revocation'){
+   f.pending(true);
+   assert.equal((await f.cmd('signOut')).notice,'revocation-pending');
+  }
+  f.advance(59999);
+  const before=await f.cmd('status');
+  assert.equal(before.status==='signed-in',scenario==='active');
+  assert.equal(before.switchOffered,scenario==='offer');
+  assert.equal(before.canRetryRevocation,scenario==='revocation');
+  // Drop the staging ledger exactly at the cutoff. Keep this profile's
+  // storage, including any proposal. No alarm or browser exit helps cleanup.
+  f.advance(1);
+  f.server.clear();
+  f.pending(false);
+  const reads=f.reads.length,calls=f.calls.length;
+  assert.equal((await f.router.run({type:'read',workspaceEpoch:first.workspace.epoch})).ok,false);
+  const next=f.worker();
+  assert.equal((await next.boot()).code,'workspace-locked');
+  const s=await next.cmd('status');
+  assert.equal(s.status,'signed-out');
+  assert.equal(s.accountLabel,undefined);
+  assert.equal(s.canSignIn,true);
+  assert.ok(!s.switchOffered&&!s.canRecheck&&!s.canRetryRevocation&&!s.remembered);
+  assert.equal((await next.rawCmd('confirmSwitch',{actionRevision:before.actionRevision})).notice,'state-changed');
+  assert.ok(!f.reads.slice(reads).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  assert.ok((await next.cmd('signIn',{remember:!remember},false)).ok);
+  assert.equal((await next.cmd('status')).remembered,!remember);
+  assert.equal((await next.boot()).state.theme.preset,'harbor');
+  f.choose('user_A');
+  assert.ok((await next.cmd('signIn',{remember})).ok);
+  assert.equal((await next.boot()).state.theme.preset,'forest');
+  assert.deepEqual(f.calls.slice(calls),['interactive','interactive']);
+ }
 });
 test('permission removal, changed record and failed durable cleanup never open new account authority',async()=>{
  const f=fixture();await f.cmd('signIn',{remember:true});const a=await f.boot();f.permission(false);

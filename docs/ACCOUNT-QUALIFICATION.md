@@ -433,8 +433,22 @@ comparison of staging events through 18:46 UTC matched four revocations to
 five session creations for this application during the trial. One creation
 lacks a matching revocation event at that checkpoint. That observation
 alone cannot establish the current session state. Keep provider cleanup
-open and reconcile only this application's trial sessions. No provider
-account changes were made during this review.
+open until the provider confirms the state of those specific sessions.
+
+**First trial cleanup verified at 18:51 UTC.** The staging session list
+confirmed one session was still issued. The application, provider, enrolled
+subject, creation event and isolated callback timing matched. The operator
+authorized ending that session. A new read showed all five trial sessions
+revoked, with matching revocation events. No older session was targeted.
+The gateway cutoff alone does not demonstrate upstream sign-out.
+
+When testing a fresh window, keep the same installation and local settings.
+The controller regression covers expired access, an outstanding alternate
+choice and an unconfirmed sign-out at the cutoff with both Remember settings.
+The next worker must start signed out without reading an account workspace
+or sending the old grant to a new ledger. Only a new interactive sign-in
+can open the selected desktop. Expiring an old local record does not discharge
+the separate provider cleanup check.
 
 Continue with the [remaining browser checks](PERSONAL-DESKTOP-LIVE-TEST.md).
 Live cancellation, alternate unlock, workspace isolation, persistence,
