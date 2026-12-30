@@ -1025,6 +1025,60 @@ session can look like a normal restart. The desktop may reopen. No live
 provider or user profile was used. See the [storage contract](SECURITY-CORE.md#first-party-storage-lifetime)
 and [reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
 
+#### V8 idle worker and failed stops 0.33.0
+
+The [0.32.0 workflow](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52848065594)
+passed. The downloaded account and ordinary archives matched their local
+builds. A separate test stopped the worker while leaving a desktop open.
+The previous controller refused Lock on a retained selection even after
+the replacement worker returned a current action revision. Both Remember
+settings reproduced this behavior.
+
+In 0.33.0 the view clears its desktop immediately on Lock or Sign out.
+If a response is lost, the view stays hidden and offers a deliberate
+retry. This protects only the initiating screen. The worker coordinates
+the other views once it receives the action.
+
+When the worker rejects an old revision, the page may request a new one
+once. The original workspace epoch must still match a detached account.
+The worker checks the epoch again before acting. A new selection, a
+busy worker or another change of revision ends the attempt. A stale click
+cannot silently reopen a desktop or sign out the replacement account.
+The browser test drops the initiating request in a disposable page and
+tests both controls across real worker stops with a simulated provider.
+
+**Release blocked on total write loss.** The [paired runner](../tests/paired-recovery.mjs)
+has a separate [release check](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check).
+Each row covers lock and sign-out, both Remember settings and worker or
+browser loss. Both gateway storage layouts gave the same results.
+
+| When the browser could save again | Reopened without fresh verification |
+| --- | --- |
+| Before exit, with a successful local retry | 0 of 8 |
+| After losing the worker, before a new boot | 6 of 8 |
+| After the next boot had already observed the failure | 0 of 8 |
+
+The network was also unavailable during the action. In the middle row,
+all four worker-only replacements and both remembered browser restarts
+reopened the previous desktop. The two session-only browser restarts
+had no remaining grant. The six failures are reproduced on both 0.32.0
+and 0.33.0. These are selected test conditions, not incident rates.
+
+A failed stop that leaves no evidence looks like a normal restart.
+A proposed policy is to save a protective lock before displaying private
+data and permit remembered recovery only after the last view confirms
+a clean exit. That would require fresh verification after an uncertain
+exit. This candidate keeps the previous Remember behavior pending a decision.
+
+Local development checks passed 301 extension, three packaging and 138
+gateway and shared tests. The paired suites passed 261 and 285 cases
+respectively, including 120 upgrade cases per layout. The separate
+release check failed six of 24 in each layout. The ordinary desktop
+remained byte-identical. The account ZIP SHA-256 is
+`9dba7a1caa293538cad0deb25b62bd8d3f65ae2d15e9b93367fdff41430edab9`.
+Only the worker controller, two view modules and manifest version changed.
+Use the Chromium workflow on this revision for browser evidence.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

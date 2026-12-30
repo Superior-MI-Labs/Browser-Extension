@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -14,7 +14,9 @@ import {request} from 'node:http';
 import {execFileSync} from 'node:child_process';
 
 const platform=process.argv[2];
-const retained=process.argv[3]==='--retained';
+const args=process.argv.slice(3);
+const retained=args.includes('--retained'),release=args.includes('--release-check');
+const archives=args.filter(v=>!['--retained','--release-check'].includes(v));
 assert.ok(platform,'Pass the reviewed Platform checkout as the first argument');
 const root=mkdtempSync(join(tmpdir(),'desktop-pair-'));
 after(()=>rmSync(root,{recursive:true,force:true}));
@@ -38,7 +40,7 @@ assert.equal(receipt.gatewayCI,52842845104);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.32.0');
+assert.equal(receipt.version,'0.33.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -51,6 +53,7 @@ const {createDesktopAuthHttp}=await load('http.mjs');
 const {createFirstPartyClient,EXTENSION_ID,ORIGIN,PROTOCOL}=await load('package/account/client.js');
 const {createFirstPartySession}=await load('package/account/session.js');
 const {createFirstPartyController,ACCOUNT_CHANNEL}=await load('package/account/controller.js');
+const {stopDisplayedAccount}=await load('package/account/entry-view.js');
 const {createWorkspaceRouter}=await load('package/engine/workspace-router.js');
 const {createAuthority}=await load('package/engine/authority.js');
 const {registry}=await load('package/catalog.js');
@@ -66,9 +69,10 @@ const pins=new Map([
  ['7ec16045ac0e77a97535824ae9d6cec940b4c68d7c6069fd9dfce37a1441f21f','0.29.0'],
  ['893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc','0.30.0'],
  ['5d2cb3ff7cede6c7c6afca204ff6fded0808fe2e76c664a691a03ea68360064a','0.31.0'],
+ ['a75518d181c7e94f7f499920d364a730a0eb360eb8abb0e84cf2b853e59873d4','0.32.0'],
 ]);
 const previousBuilds=new Map();
-for(const path of process.argv.slice(retained?4:3)){
+for(const path of archives){
  const bytes=readFileSync(path),version=pins.get(sha256(bytes));
  assert.ok(version&&!previousBuilds.has(version),'Unknown or duplicate upgrade archive');
  const file=join(root,version+'.zip');
@@ -182,7 +186,7 @@ async function fixture(t,build=currentBuild){
   }
  };
  const status=()=>controller.run({channel:ACCOUNT_CHANNEL,op:'status'});
- async function boot(browser=false){
+ async function boot(browser=false,open=true){
   if(browser){volatile=port();volatile.block(blockBackup);offers=port()}
   const client=build.createFirstPartyClient({api,keys,fetchImpl,now:clientTime});
   const session=build.createFirstPartySession({client,durable,volatile,offers,interruptions,now:clientTime,elapsedNow:now});
@@ -190,10 +194,11 @@ async function fixture(t,build=currentBuild){
    accountRepository:id=>{if(!accounts.has(id))accounts.set(id,port());return accounts.get(id)},
    makeAuthority:args=>createAuthority({...args,registry,readGrants:async()=>({permissions:['storage','alarms']})})});
   controller=build.createFirstPartyController({session,router});
-  await controller.restoreForBoot();return status();
+  if(open)await controller.restoreForBoot();return status();
  }
  await boot();
- return {status,boot,restart,revoked,provider,operations,reviews,stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
+ return {status,boot,restart,revoked,provider,operations,reviews,
+  send:(op,fields)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields}),stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
   upgrade:browser=>{build=currentBuild;return boot(browser)},
   async retryFields(){return Object.keys(await durable.load()).sort()},
   async references(){
@@ -852,3 +857,81 @@ for(const browser of [false,true])for(const action of ['lock','signOut']){
   assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1']);
  });
 }
+
+for(const op of ['lock','signOut'])for(const remember of [true,false]){
+ test('displayed desktop handles '+op+' after idle worker loss, Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  const old=await f.status();await f.boot(false,false);
+  const i=f.operations.length;
+  assert.ok((await stopDisplayedAccount(op,old.actionRevision,old.workspaceEpoch,f.send)).ok);
+  const next=await f.boot();assert.equal(await f.theme(),undefined);
+  assert.equal(next.status,op==='lock'?'verification-required':'signed-out');
+  assert.deepEqual(f.operations.slice(i),op==='lock'?[]:['revoke']);
+ });
+}
+for(const op of ['lock','signOut']){
+ test('displayed desktop cannot redirect '+op+' to a replacement or a second worker',async t=>{
+  const f=await fixture(t);await f.run('signIn',{remember:true});
+  const a=await f.status();
+  await f.advance(3000);f.choose('user_B');assert.ok((await f.run('signIn',{remember:true})).ok);
+  assert.equal(await f.theme('azure'),'azure');
+  const b=await f.status(),n=f.operations.length;
+  assert.equal((await stopDisplayedAccount(op,b.actionRevision,a.workspaceEpoch,f.send)).notice,'state-changed');
+  const stale=()=>stopDisplayedAccount(op,a.actionRevision,a.workspaceEpoch,f.send);
+  assert.equal((await stale()).notice,'state-changed');
+  await f.boot(false,false);
+  assert.equal((await stale()).notice,'state-changed');
+  const calls=[];
+  const changing=async(command,fields)=>{
+   calls.push(command);if(calls.length===3)await f.boot(false,false);
+   return f.send(command,fields);
+  };
+  assert.equal((await stopDisplayedAccount(op,b.actionRevision,b.workspaceEpoch,changing)).notice,'state-changed');
+  assert.deepEqual(calls,[op,'status',op]);assert.equal(f.operations.length,n);
+  assert.equal((await f.boot()).accountLabel,'user_b@example.test');
+  assert.equal(await f.theme(),'azure');
+ });
+}
+test('a lost stop response does not trigger an automatic retry or boot',async()=>{
+ const calls=[];
+ const lost=async op=>{calls.push(op);throw Error('connection dropped')};
+ await assert.rejects(stopDisplayedAccount('signOut','revision','epoch',lost),/connection dropped/);
+ assert.equal((await stopDisplayedAccount('signIn','revision','epoch',lost)).ok,false);
+ assert.equal((await stopDisplayedAccount('lock','revision',null,lost)).ok,false);
+ assert.deepEqual(calls,['signOut']);
+});
+
+// A release must pass every timing, even when nothing was writable until
+// after the last worker disappeared. Never treat a successful renewal as
+// an expected outcome or skip a case on account of a known defect.
+if(release)for(const action of ['lock','signOut'])for(const browser of [false,true])
+ for(const remember of [false,true])for(const repair of ['before exit','between workers','after boot']){
+ test('release privacy: '+action+', browser exit '+browser+', Remember '+remember+', repair '+repair,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');await f.advance(3000);
+  f.outage('total');
+  assert.equal((await f.run(action)).ok,false);
+  if(repair==='before exit'){
+   f.outage(null);
+   assert.ok((await f.run('retryStorage')).ok);
+  }else if(repair==='between workers')f.outage(null);
+  else f.outage('total',false);
+  // No status, cleanup or deadline in the original worker after failure.
+  const start=f.operations.length;
+  const next=await f.boot(browser);
+  const workspace=await f.theme();
+  assert.equal(workspace,undefined,'A private workspace reopened after a failed '+action);
+  assert.ok(!next.accountLabel,'Account identity appeared without verification');
+  assert.deepEqual(f.operations.slice(start),[],'Unexpected automatic gateway request');
+  if(repair==='after boot'){
+   f.outage(null);
+   await f.status();
+   const again=await f.boot(browser);
+   assert.ok(!again.accountLabel);assert.equal(await f.theme(),undefined);
+   assert.deepEqual(f.operations.slice(start),[]);
+  }
+ });
+}
+if(!release)console.log('Development checks only. Run --release-check separately before acceptance.');

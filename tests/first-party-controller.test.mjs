@@ -978,3 +978,20 @@ for(const remember of [true,false])test('a refused session write before renewal 
  assert.ok((await w.cmd('recheck')).ok);assert.equal((await w.boot()).state.theme.preset,'forest');
  assert.deepEqual(f.calls,['interactive','interactive']);
 });
+
+for(const op of ['lock','signOut'])for(const remember of [false,true]){
+ test('a still-open desktop can '+op+' after the worker stops, Remember '+remember,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember});const initial=await f.boot();
+  const seen=await f.cmd('status'),w=f.worker();
+  // The original action revision cannot cross a worker boundary.
+  assert.equal((await w.rawCmd(op,{actionRevision:seen.actionRevision})).notice,'state-changed');
+  const now=await w.cmd('status');
+  assert.equal(now.workspaceEpoch,initial.workspace.epoch);
+  assert.equal(now.status,'verification-required');assert.ok(!now.accountLabel);
+  assert.ok((await w.rawCmd(op,{actionRevision:now.actionRevision})).ok);
+  const next=f.worker();
+  assert.equal((await next.boot()).code,'workspace-locked');
+  assert.equal((await next.cmd('status')).status,op==='lock'?'verification-required':'signed-out');
+  assert.deepEqual(f.calls,op==='lock'?['interactive']:['interactive','revoke']);
+ });
+}

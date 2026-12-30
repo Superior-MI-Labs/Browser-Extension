@@ -129,7 +129,23 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
  heading.focus({preventScroll:true});
  return watch.dispose;
 }
-export function mountAccountMenu(header,{surface,store,onTransition}){
+// An idle worker can disappear while its desktop remains on screen.
+// Never transfer a stale click to a newly attached workspace. Only the
+// original detached account can supply a fresh revision for this retry.
+export async function stopDisplayedAccount(op,actionRevision,workspaceEpoch,send=request){
+ const changed={ok:false,notice:'state-changed'};
+ if(!['lock','signOut'].includes(op)||!workspaceEpoch||!actionRevision)return changed;
+ const result=await send(op,{actionRevision,workspaceEpoch});
+ if(result?.notice!=='state-changed')return result;
+ const s=await send('status');
+ if(!s?.ok||s.busy||s.workspaceEpoch!==workspaceEpoch||s.status!=='verification-required'||
+    !s.canSignOut||!s.actionRevision||s.actionRevision===actionRevision)return changed;
+ if(s.workspaceMode==='locked'&&op==='lock')return changed;
+ if(!['account','locked'].includes(s.workspaceMode))return changed;
+ return send(op,{actionRevision:s.actionRevision,workspaceEpoch});
+}
+
+export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
  const remember=rememberControl(true);
  const panel=el('section',{class:'launcher auth-account-menu','aria-label':'Account Center',hidden:true});
  const trigger=button('Account controls',()=>{panel.hidden=!panel.hidden;trigger.setAttribute('aria-expanded',String(!panel.hidden));},{className:'chrome-action',text:'Account'});
@@ -140,6 +156,11 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
   if(acting)return;
   if(!actionRevision){void watch.refresh();return;}
   actionNotice=null;acting=true;
+  if(op==='lock'||op==='signOut'){
+   const revision=actionRevision,epoch=store.workspaceEpoch();
+   onStop(op,()=>stopDisplayedAccount(op,revision,epoch));
+   return;
+  }
   try{const r=await request(op,{actionRevision,...(op==='signIn'?{remember:remember.input.checked}:{})});
    if(r?.notice==='state-changed')actionNotice=notice(r);status.textContent=notice(r);await watch.refresh();}
   catch{status.textContent='Account service unavailable.';}
@@ -160,7 +181,10 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
    if(store.workspaceMode()==='account'){onTransition();return;}
    remembered.textContent='';identity.textContent='Local guest · Account service unavailable.';for(const b of buttons)b.hidden=true;leave.hidden=false;return;
   }
-  if(r.busy||store.workspaceMode()==='account'&&r.status!=='signed-in'){onTransition();return;}
+  if(r.busy||store.workspaceMode()==='account'&&r.status!=='signed-in'||
+     r.status==='signed-in'&&(store.workspaceMode()!=='account'||r.workspaceEpoch!==store.workspaceEpoch())){
+   onTransition();return;
+  }
   const signed=r.status==='signed-in';
   save.hidden=!r.pendingSave;
   const title=signed?'Account · signed in':r.pendingSave?saveHeading(r):r.canRetryRevocation?'Account · sign-out pending':'Account · guest';

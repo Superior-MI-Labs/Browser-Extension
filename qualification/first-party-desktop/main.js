@@ -1,3 +1,4 @@
+import {el,button} from './engine/dom.js';
 import {registry} from './catalog.js';
 import {createStore} from './engine/store.js';
 import {mountDesktop} from './engine/shell.js';
@@ -11,6 +12,37 @@ let navigating=false,disposeView=()=>{},disposeShell=()=>{},unsubscribe=()=>{};
 function reload(){
  if(navigating)return;navigating=true;
  unsubscribe();disposeView();disposeShell();mount.replaceChildren();location.reload();
+}
+function stopDisplayed(op,send){
+ // Remove the rendered desktop immediately. Never boot a remembered
+ // session merely because the worker did not acknowledge the click.
+ mount.replaceChildren();
+ for(const cleanup of [unsubscribe,disposeView,disposeShell]){
+  try{cleanup()}catch{/* Cleanup must not prevent a lock or sign-out. */}
+ }
+ unsubscribe=disposeView=disposeShell=()=>{};
+ const title=el('h1',{tabindex:'-1'}),detail=el('p',{role:'status'});
+ const again=button('Try again',attempt,{className:'btn entry-primary'});
+ const review=button('Review current session',reload,{className:'btn auth-secondary'});
+ mount.replaceChildren(el('section',{class:'entry-screen auth-entry'},el('div',{class:'entry-card'},
+  el('div',{class:'entry-body'},title,detail,el('div',{class:'auth-actions'},again,review)))));
+ async function attempt(){
+  again.hidden=review.hidden=true;
+  title.textContent=op==='lock'?'Locking desktop…':'Signing out…';
+  detail.textContent='';title.focus({preventScroll:true});
+  let result;
+  try{result=await send()}catch{/* Keep the workspace hidden. */}
+  if(navigating)return;
+  if(result?.ok||['storage-interrupted','revocation-pending','session-lost'].includes(result?.notice)){
+   reload();return;
+  }
+  title.textContent=op==='lock'?'Lock unconfirmed':'Sign-out unconfirmed';
+  const changed=result?.notice==='state-changed';
+  detail.textContent=changed?'The session changed. Review it before trying again.':
+   'This view is hidden. Try again before leaving this device.';
+  again.hidden=changed;review.hidden=!changed;
+ }
+ void attempt();
 }
 mountEntry(mount,{surface,starting:true});
 try{
@@ -26,7 +58,7 @@ try{
    mount.replaceChildren();
    disposeShell=mountDesktop(mount,registry,store,surface,{managedEntry:true});
    unsubscribe=store.subscribe(state=>{if(!desktopAvailable(state.session))reload();});
-   disposeView=mountAccountMenu(mount.querySelector('.brandbar'),{surface,store,onTransition:reload});
+   disposeView=mountAccountMenu(mount.querySelector('.brandbar'),{surface,store,onTransition:reload,onStop:stopDisplayed});
   }
  }else store.dispose();
 }catch(error){

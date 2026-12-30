@@ -152,7 +152,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.32.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.33.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -175,7 +175,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.32.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.33.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -302,12 +302,68 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==2
             print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
         finally:ctx.close()
+        qualify_idle_actions(pw,config,root,package)
         qualify_locked_restart(pw,config,root,package)
         qualify_profile_isolation(pw,config,root,package)
         qualify_ledger_loss(pw,config,root,package)
         qualify_interrupted_restore(pw,config,root,package)
         qualify_selection_failure(pw,config,root)
         qualify_retention(pw,config,root,package)
+
+def qualify_idle_actions(pw,config,root,package):
+    """A still-open desktop has an old revision after the worker goes idle."""
+    directory=root/"idle-actions"
+    directory.mkdir()
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup)
+        enter(popup,remember=True)
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        signed_in(full)
+        for view,action in ((popup,"Lock desktop"),(full,"Sign out")):
+            view.bring_to_front()
+            control=panel(view).get_by_role("button",name=action,exact=True)
+            expect(control).to_be_enabled()
+            before=status(view)
+            if view==popup:
+                # Delay, then drop the first request in this disposable page.
+                # No worker reply should be needed to clear the initiating UI.
+                view.evaluate("""()=>{
+                  const send=chrome.runtime.sendMessage.bind(chrome.runtime);
+                  chrome.runtime.sendMessage=(msg,...rest)=>{
+                    if(msg?.channel==='smi.personal-account.v1'&&msg.op==='lock'){
+                      chrome.runtime.sendMessage=send;
+                      return new Promise((_,reject)=>{window.dropRequest=()=>reject(Error('offline'))});
+                    }
+                    return send(msg,...rest);
+                  };
+                }""")
+                control.click()
+                gate(view,"Locking desktop…")
+                expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+                assert "user_fixturea@" not in view.locator("body").inner_text()
+                view.evaluate("()=>window.dropRequest()")
+                gate(view,"Lock unconfirmed")
+                assert status(full)["actionRevision"]==before["actionRevision"]
+                control=view.get_by_role("button",name="Try again",exact=True)
+            _restart_worker(ctx,view,ORIGIN+"/background.js")
+            control.click()
+            for page in (popup,full):
+                gate(page,"Desktop locked" if view==popup else "Sign in to Superior MI")
+                assert "accountLabel" not in status(page)
+                expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+            calls=state(view)["calls"]
+            assert "renew" not in calls and calls.count("revoke")==int(view==full)
+            if view==popup:
+                popup.get_by_role("button",name="Unlock desktop",exact=True).click()
+                assert signed_in(popup)["remembered"] and signed_in(full)["remembered"]
+        print("PASS immediate privacy on a dropped click, explicit retry and idle worker replacement before popup lock and full sign-out")
+    finally:
+        ctx.close()
 
 def qualify_selection_failure(pw,config,root):
     """Simulate storage faults in a separate disposable worker."""

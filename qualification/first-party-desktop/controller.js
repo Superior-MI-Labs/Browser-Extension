@@ -159,10 +159,14 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  }
  async function run(message,{full=false,source}={}){
   if(!message||message.channel!==ACCOUNT_CHANNEL||typeof message.op!=='string'||
-   Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[])].includes(k))||
+   Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[]),...(['lock','signOut'].includes(message.op)?['workspaceEpoch']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
   if(message.op==='status')return status();
   if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryStorage','retryRevocation','confirmSwitch','declineSwitch'].includes(message.op))return reply(false,'invalid');
+  // A desktop command carries its displayed workspace. A fresh action
+  // revision from another view cannot redirect it to a different selection.
+  const sameView=s=>!Object.hasOwn(message,'workspaceEpoch')||
+   typeof message.workspaceEpoch==='string'&&message.workspaceEpoch===s.workspaceEpoch;
   const observed=message.actionRevision;
   if(typeof observed!=='string'||observed!==actionRevision)return stale();
   const stillCurrent=()=>observed===actionRevision;
@@ -203,14 +207,17 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    }
    case 'signOut':{
     const e=generation,s=await status();
-    if(!stillCurrent())return stale();
+    if(!stillCurrent()||!sameView(s))return stale();
     if(!current(e)||job||s.canSignOut!==true)return reply(false,'idle');
     return stop('signOut');
    }
    case 'lock':{
     const e=generation,s=await status();
-    if(!stillCurrent())return stale();
-    if(!current(e)||job||s.status!=='signed-in')return reply(false,'idle');
+    if(!stillCurrent()||!sameView(s))return stale();
+    // An open desktop may outlive the worker's lease. A current action
+    // can still lock that retained selection without renewing it first.
+    const retained=s.workspaceMode==='account'&&s.status==='verification-required'&&s.canSignOut;
+    if(!current(e)||job||!(s.status==='signed-in'||retained))return reply(false,'idle');
     const n=begin('lock');bootChecked=true;session.lock();
     const op=pause(n);publish();
     try{last=(await op).ok?'idle':'storage-interrupted';return reply(last==='idle',last)}
