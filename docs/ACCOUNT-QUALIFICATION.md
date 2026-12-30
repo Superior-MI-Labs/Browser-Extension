@@ -408,3 +408,11 @@ No new permissions, remote code, website or production changes.
 
 Use the [0.26.0 test plan](PERSONAL-DESKTOP-LIVE-TEST.md). A simulated
 provider cannot establish live Google behavior or actual toolbar dismissal.
+
+#### 0.26.0 automated evidence on December 30, 2026
+
+- [Gateway 8672990](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/8672990cbd2a3ebb9e71363a733deca035f0d6a7) and [CI 52699044340](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52699044340) passed. All 28 desktop and 43 shared tests passed locally with package and source checks. Tests cover signed alternate acceptance, reservation ownership and expiry, consent, cancellation and prior-session isolation.
+- [Extension 7545a89](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7545a89f88d0479756d176000348938b81932e2f) and [CI 52699746190](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52699746190) passed. All 167 local Node and three build tests passed. CI exercised the exact package offline and ran Chromium with a simulated provider. Closing the popup page before callback and reopening it worked without a full desktop tab. Lock, worker restart, unchanged choice, provider cancellation, decline, cross-surface confirmation and restart with both remember policies passed.
+- The packaged worker and V7 broker passed 132 paired lifecycle checks plus 40 additional checks with simulated profiles, browser APIs and provider. The local Chromium binary was unavailable, so browser evidence is from CI.
+- [Artifact 18219657324](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52699746190/artifacts/18219657324) matched GitHub digest `sha256:8899b630ae625c774ecb9d8c688300b642a90a1e4bba581c2e5fe92ae8c6b781`. The inner ZIP matched the independent build byte for byte, SHA-256 `0d7af79960ddcc56b0feb4053d24a203ed6620ffbb0d874e8087d88301fe6809`. The manifest changed only in version.
+- Live Google and WorkOS, the actual toolbar popup in Chrome and Vivaldi, and server cleanup in the controlled window remain unverified. Staging stays suspended until both installs are ready. No production deployment or release.
