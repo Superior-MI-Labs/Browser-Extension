@@ -30,7 +30,7 @@ The goal is for an independent creator to ship a useful application, update it a
 
 ## Phase 1 status
 
-**0.27.0 passed 40 [isolated V8 checks](ACCOUNT-QUALIFICATION.md#v8-restore-and-interruption-checks).** Old browser records stayed signed out after revocation. The gateway refused a stale database when its separate checkpoint survived. Recovery from a full host rollback still needs an independent record outside the backup. Next, test local storage retention, interrupted writes and recovery when browser storage is unavailable. Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open.
+**0.28.0 passed 48 [isolated V8 checks](ACCOUNT-QUALIFICATION.md#v8-storage-interruption-candidate-0280).** A rejected workspace write could cause 0.27.0 to renew after an unsuccessful lock or sign-out. The new candidate separately restricts restoration and attempts exact sign-out. Next, test interruption between committed browser writes and retention of expired records, including upgrade with pending cleanup. Recovery from a full host rollback still needs an independent record outside the backup. Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open.
 
 Both V7 windows are closed. The operator reported successful mini-desktop sign-in, no lockout on same-account selection and correct cancellation in Chrome and Vivaldi. A focused alternate unlock stayed closed and its pending provider session expired with confirmed cleanup. The [qualification record](ACCOUNT-QUALIFICATION.md#second-live-trial-on-december-30-2026) distinguishes these results from the [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md). Manual testing is paused.
 

@@ -23,16 +23,24 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const w=await router.inspectAccount(),s=await session.status(),permitted=await hasPermission();
    if(job)return working();
    if(!current(e)||revision!==actionRevision)return retry?status(false):{ok:false,status:'signed-out',busy:false,notice:'state-changed'};
-   const account=['account','locked'].includes(w.mode);
+   const mode=s.requiresUnlock?'locked':w.mode;
+   const account=['account','locked'].includes(mode);
    if(!permitted)session.lock();
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
-   const offer=permitted&&retained&&w.mode==='locked'&&s.switchOffered===true;
+   const offer=permitted&&retained&&mode==='locked'&&s.switchOffered===true;
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
     notice:offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
-    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
+    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
+ }
+ async function pause(e){
+  const result=await router.pauseAccount();
+  // The selection store and the session port are independent. A failed
+  // selection must not turn a deliberate lock into a normal boot restore.
+  if(!result.ok&&current(e))await session.requireUnlock();
+  return result;
  }
  async function start(kind,remember=false,source){
   if(!enabled())return reply(false,'gateway-pending');
@@ -56,7 +64,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     if(!current(e))return reply(false,'cancelled');
     if(state.revocationPending||!!state.switchOffered!==(kind==='confirmSwitch'))return reply(false,'invalid');
     const unlock=kind==='unlock'||!job.resume&&state.status==='verification-required';
-    if(!(await router.pauseAccount()).ok||!current(e))throw Error('Workspace unavailable');
+    if(!(await pause(e)).ok||!current(e))throw Object.assign(Error('Workspace unavailable'),{code:'storage-interrupted'});
     const result=kind==='confirmSwitch'?await session.confirmSwitch(committing):
      await session.signIn({remember,source,unlock,onCommit:committing});
     if(!current(e))return reply(false,'cancelled');
@@ -85,7 +93,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!current(e))return reply(false,'cancelled');
    last=error?.code==='ledger-changed'?'session-lost':kind==='recheck'?'restore-unavailable':
     kind==='unlock'&&error?.code==='denied'?'unlock-denied':
-    (['same-account','account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
+    (['same-account','account-storage-unavailable','storage-interrupted','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
   }finally{finish(e)}
  }
@@ -95,9 +103,15 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   const e=begin(kind);last='working';bootChecked=true;
   // Fence session and router before any asynchronous cleanup.
   session.lock();
-  const op=kind==='local'?router.enterLocal():kind==='cancel'?router.pauseAccount():router.signOutAccount();publish();
+  const op=kind==='local'?router.enterLocal():kind==='cancel'?pause(e):router.signOutAccount();publish();
   try{
-   if(!(await op).ok)throw Error('Workspace unavailable');
+   if(!(await op).ok){
+    if(kind!=='cancel'&&current(e)){
+     const state=await session.status();
+     if(current(e)&&state.status==='verification-required')await session.signOut();
+    }
+    throw Error('Workspace unavailable');
+   }
    if(resume&&current(e)&&await resume()){
     if(!current(e)||!(await router.attachAccount()).ok){session.lock();throw Error('Workspace unavailable')}
     last='verified';return reply(true,last);
@@ -106,7 +120,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!current(e))return reply(false,'cancelled');
    last=s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':kind==='cancel'?'cancelled':'idle';
    return reply(kind==='local'||(!s.revocationPending&&!s.recoveryRequired),last);
-  }catch{if(!current(e))return reply(false,'cancelled');last='unavailable';return reply(false,last)}
+  }catch{if(!current(e))return reply(false,'cancelled');last='storage-interrupted';return reply(false,last)}
   finally{finish(e)}
  }
  async function restoreForBoot(){
@@ -120,7 +134,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     const w=await router.inspectAccount();
     if(!current(e)||job||w.mode!=='account'||w.attached)return;
     const s=await session.status();
-    if(current(e)&&!job&&s.status==='verification-required')await start('recheck');
+    if(current(e)&&!job&&!s.requiresUnlock&&s.status==='verification-required')await start('recheck');
    }catch{/* no authority from an unreadable record */}
   })();
   try{await bootJob}finally{bootJob=null}
@@ -180,9 +194,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     if(!stillCurrent())return stale();
     if(!current(e)||job||s.status!=='signed-in')return reply(false,'idle');
     const n=begin('lock');bootChecked=true;session.lock();
-    const op=router.pauseAccount();publish();
-    try{last=(await op).ok?'idle':'unavailable';return reply(last==='idle',last)}
-    catch{last='unavailable';return reply(false,last)}
+    const op=pause(n);publish();
+    try{last=(await op).ok?'idle':'storage-interrupted';return reply(last==='idle',last)}
+    catch{last='storage-interrupted';return reply(false,last)}
     finally{finish(n)}
    }
    case 'retryRevocation':{

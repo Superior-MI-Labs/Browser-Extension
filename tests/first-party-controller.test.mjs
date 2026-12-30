@@ -10,7 +10,7 @@ import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client
 function fixture({lifetime=604800000}={}){
  const ledgerId=randomBytes(32).toString('base64url'),disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
- const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
+ const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k||saveFault==='all'||saveFault==='local'&&m===disk)throw Error('storage fault');m.set(k,structuredClone(v))},remove:async()=>{m.delete(k)}});
  const client={
   signIn:async({remember,prior,intent})=>{calls.push('interactive');if(offline)throw fault('unavailable');
    const old=server.get(prior),same=old?.subject===subject;
@@ -385,4 +385,86 @@ test('cancel cannot restore a locked desktop or an expired prior lease',async()=
   assert.equal((await f.boot()).code,'workspace-locked');
   assert.equal((await f.cmd('status')).status,'verification-required');
  }
+});
+
+for(const remember of [false,true])for(const op of ['lock','signIn','signOut','useLocal']){
+ test('a failed selection write during '+op+' cannot restore on restart, Remember '+remember,async()=>{
+  const f=fixture();assert.ok((await f.cmd('signIn',{remember})).ok);await theme(f,await f.boot(),'forest');
+  f.saveFault(WORKSPACE_SELECTION_KEY);
+  assert.equal((await f.cmd(op,{...(op==='signIn'?{remember}:{})})).ok,false);
+  assert.equal(await f.session.acquireScope(),null);
+  f.saveFault(null);
+  if(remember)f.volatile.clear();
+  const w=f.worker(),n=f.reads.length;
+  assert.equal((await w.boot()).code,'workspace-locked');
+  assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  const s=await w.cmd('status');
+  assert.ok(!s.accountLabel);assert.equal(f.calls.includes('renew'),false);
+  if(op==='lock'||op==='signIn'){
+   assert.equal(s.status,'verification-required');assert.equal(s.workspaceMode,'locked');
+   assert.equal(f.server.size,1);assert.deepEqual(f.calls,['interactive']);
+   await assert.rejects(w.session.recheck(),{code:'denied'});
+   assert.ok((await w.cmd('recheck')).ok);assert.deepEqual(f.calls,['interactive','interactive']);
+   assert.equal((await w.boot()).state.theme.preset,'forest');
+   assert.equal((await w.cmd('status')).remembered,remember);
+  }else{
+   assert.equal(s.status,'signed-out');assert.equal(f.server.size,0);
+   assert.deepEqual(f.calls,['interactive','revoke']);
+  }
+ });
+}
+for(const key of [DURABLE_KEY,VOLATILE_KEY,WORKSPACE_SELECTION_KEY,'local']){
+ test('sign-out attempts exact provider cleanup even if storage rejects writes to '+key,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+  f.saveFault(key);
+  assert.equal((await f.cmd('signOut')).ok,false);
+  assert.deepEqual(f.calls,['interactive','revoke']);assert.equal(f.server.size,0);
+  assert.equal((await f.cmd('status')).canRetryRevocation,false);
+  assert.equal(await f.session.acquireScope(),null);
+  f.saveFault(null);f.volatile.clear();const w=f.worker();
+  assert.equal((await w.boot()).code,'workspace-locked');
+  assert.equal((await w.cmd('status')).status,'signed-out');
+  assert.equal(f.calls.includes('renew'),false);
+ });
+}
+for(const op of ['lock','signOut']){
+ test('local writes refused plus outage during '+op+' keeps only restricted browser-session recovery',async()=>{
+  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+  f.saveFault('local');f.offline(true);
+  assert.equal((await f.cmd(op)).ok,false);
+  assert.equal(f.disk.has(DURABLE_KEY),false);
+  const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
+  const s=await w.cmd('status');assert.ok(!s.accountLabel&&!s.remembered);
+  assert.equal(f.calls.includes('renew'),false);
+  f.saveFault(null);f.offline(false);
+  if(op==='signOut'){
+   assert.ok(s.canRetryRevocation&&!s.canRecheck);
+   assert.ok((await w.cmd('retryRevocation')).ok);assert.equal(f.server.size,0);
+  }else{
+   assert.equal(s.workspaceMode,'locked');assert.deepEqual(f.calls,['interactive']);
+  }
+  f.volatile.clear();
+  const another=f.worker();assert.equal((await another.boot()).code,'workspace-locked');
+  assert.equal((await another.cmd('status')).status,'signed-out');
+ });
+}
+for(const remember of [true,false])test('both stores full, removal available, Remember '+remember,async()=>{
+ const f=fixture();await f.cmd('signIn',{remember});await f.boot();
+ f.saveFault('all');
+ assert.deepEqual(await f.cmd('lock'),{ok:false,notice:'storage-interrupted'});
+ assert.equal(await f.session.acquireScope(),null);
+ assert.equal(f.disk.get(DURABLE_KEY)?.handle,undefined);assert.equal(f.volatile.get(VOLATILE_KEY)?.handle,undefined);
+ f.saveFault(null);const w=f.worker();
+ assert.equal((await w.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);
+ assert.equal((await w.cmd('status')).status,'signed-out');
+});
+test('a lock-only record also fences a suspended lease and an already attached view',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ const resume=f.session.suspend(),record=f.disk.get(DURABLE_KEY);
+ f.disk.set(DURABLE_KEY,{...record,kind:'locked'});assert.equal(await resume(),false);
+ f.disk.set(DURABLE_KEY,record);await f.session.recheck();
+ const scope=await f.session.acquireScope();assert.ok(scope);
+ f.disk.set(DURABLE_KEY,{...record,kind:'locked'});
+ assert.equal(await f.session.acquireScope(),null);
+ assert.equal(f.session.scopeIsCurrent(scope),false);
 });

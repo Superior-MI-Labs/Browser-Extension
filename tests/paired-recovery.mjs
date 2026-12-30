@@ -37,7 +37,7 @@ assert.equal(receipt.gatewayCI,52824595360);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.27.0');
+assert.equal(receipt.version,'0.28.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -58,8 +58,11 @@ assert.equal(PROTOCOL,contract.PROTOCOL);assert.equal(EXTENSION_ID,contract.EXTE
 assert.equal(ORIGIN,contract.ORIGIN);
 
 function port(){
- let value;
- return {load:async()=>structuredClone(value),save:async v=>{value=structuredClone(v)}};
+ let value,blocked=false;
+ return {load:async()=>structuredClone(value),save:async v=>{
+  if(blocked)throw new Error('simulated storage write failure');
+  value=structuredClone(v);
+ },remove:async()=>{value=undefined},block:v=>{blocked=v}};
 }
 async function fixture(t){
  const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
@@ -140,6 +143,7 @@ async function fixture(t){
  }
  await boot();
  return {status,boot,restart,revoked,provider,visits:()=>visits,choose:next=>subject=next,
+  blockSelection:v=>selectionRepository.block(v),
   loseNext:op=>{loseReply='/desktop-auth/'+op},
   // Roll back only the browser continuation and its workspace selection.
   // Keep the actual profile key and both account workspaces intact.
@@ -155,8 +159,8 @@ async function fixture(t){
    await close();copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);await restart();
   },
   async restoreLatest(){await close();copyFileSync(db+'.latest',db);await restart()},
-  async run(op,fields={}){
-   return controller.run({channel:ACCOUNT_CHANNEL,op,actionRevision:(await status()).actionRevision,...fields},{full:false});
+  async run(op,fields={},full=false){
+   return controller.run({channel:ACCOUNT_CHANNEL,op,actionRevision:(await status()).actionRevision,...fields},{full});
   },
   async theme(preset){
    const {epoch}=await router.inspectAccount();
@@ -346,6 +350,31 @@ for(const remember of [false,true])for(const action of ['signOut','switch','expi
    assert.equal(current.accountLabel,'user_b@example.test');assert.equal(current.remembered,remember);
    assert.equal(await f.theme(),'harbor');assert.ok((await f.run('signOut')).ok);
    assert.deepEqual(f.revoked,['session_1','session_2']);
+  }
+ });
+}
+
+for(const remember of [false,true])for(const action of ['lock','signIn','signOut','useLocal']){
+ test('blocked selection write for '+action+', Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');await f.advance(3000);
+  f.blockSelection(true);
+  // A stale popup cannot send an active account straight into guest mode.
+  if(action==='useLocal')assert.equal((await f.run(action)).notice,'open-full');
+  const failed=await f.run(action,{},action==='useLocal');
+  assert.equal(failed.ok,false);assert.equal(failed.notice,'storage-interrupted');
+  assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
+  f.blockSelection(false);await f.restart();
+  const state=await f.boot(remember);
+  assert.equal(await f.theme(),undefined);assert.ok(!state.accountLabel);
+  if(action==='signOut'||action==='useLocal'){
+   assert.deepEqual(f.revoked,['session_1']);assert.equal(state.status,'signed-out');
+  }else{
+   assert.equal(state.workspaceMode,'locked');assert.ok(state.canRecheck);
+   assert.deepEqual(f.revoked,[]);assert.equal(f.visits(),1);
+   assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),2);
+   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+   assert.deepEqual(f.revoked,['session_1']);assert.ok((await f.run('signOut')).ok);
   }
  });
 }

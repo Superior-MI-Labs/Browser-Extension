@@ -1,8 +1,9 @@
 """Exact first-party package denial plus a disposable browser transport fixture.
 
-The fixture changes ONLY the client import in a temporary extracted archive.
-The worker, user interface, router, controller, session, IndexedDB key store and
-client protocol are the actual package code. No network or real provider tokens.
+The provider fixture changes the client import in a temporary extracted archive.
+A separate storage fixture also rejects writes to the selection key on demand.
+The UI, router, controller, session, IndexedDB key store and client protocol are
+the actual package code. No network or real provider tokens.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -150,7 +151,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.27.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.28.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -173,7 +174,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.27.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.28.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -304,6 +305,71 @@ def qualify_first_party_lifecycle(pw,config):
         qualify_profile_isolation(pw,config,root,package)
         qualify_ledger_loss(pw,config,root,package)
         qualify_interrupted_restore(pw,config,root,package)
+        qualify_selection_failure(pw,config,root)
+
+def qualify_selection_failure(pw,config,root):
+    """Fail a single storage boundary in a separate, disposable worker."""
+    directory=root/"write-failure"
+    directory.mkdir()
+    package=directory/"extension"
+    package.mkdir()
+    unpack(package)
+    (package/"account/fixture-client.js").write_text(FIXTURE)
+    worker=package/"background.js"
+    source=worker.read_text()
+    save="await chrome.storage.local.set({[key]:value})"
+    assert source.count(save)==1 and source.count("'./account/client.js'")==1
+    reject="if(key===WORKSPACE_SELECTION_KEY&&(await chrome.storage.local.get('smi.first-party.browser-fixture'))['smi.first-party.browser-fixture']?.blockSelection)throw Error('synthetic write failure');"
+    worker.write_text(source.replace("'./account/client.js'","'./account/fixture-client.js'").replace(save,reject+save))
+
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup)
+        enter(popup,remember=True)
+        patch(popup,{"blockSelection":True})
+        panel(popup).get_by_role("button",name="Lock desktop").click()
+        gate(popup,"Desktop locked")
+        assert "accountLabel" not in status(popup)
+        expect(popup.get_by_role("button",name="Start menu")).to_have_count(0)
+        patch(popup,{"blockSelection":False})
+    finally:
+        ctx.close()
+
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        gate(full,"Desktop locked")
+        before=state(full)["calls"]
+        assert before.count("interactive")==1 and "renew" not in before and "revoke" not in before
+        full.get_by_role("button",name="Unlock desktop",exact=True).click()
+        assert signed_in(full)["remembered"]
+        assert state(full)["calls"].count("interactive")==2
+        patch(full,{"blockSelection":True})
+        panel(full).get_by_role("button",name="Sign out",exact=True).click()
+        gate(full)
+        expect(full.get_by_text("This browser could not save the change. Keep this device with you and try again when storage is available.",exact=True)).to_be_visible(timeout=20000)
+        assert state(full)["calls"].count("revoke")==1
+        patch(full,{"blockSelection":False})
+    finally:
+        ctx.close()
+
+    ctx=launch(pw,config,directory,package)
+    try:
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup)
+        current=status(popup)
+        assert current["status"]=="signed-out" and "accountLabel" not in current
+        assert "renew" not in state(popup)["calls"]
+        expect(popup.get_by_role("button",name="Start menu")).to_have_count(0)
+        print("PASS selection write failure at lock and logout, two browser restarts, no automatic renewal")
+    finally:
+        ctx.close()
 
 def qualify_interrupted_restore(pw,config,root,package):
     """A transient outage keeps both surfaces private without asking Google again."""

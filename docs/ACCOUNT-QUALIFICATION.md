@@ -606,7 +606,7 @@ The isolated service must stay suspended between coordinated trials.
 
 #### V8 restore and interruption checks
 
-**Current offline pairing, December 30, 2026.** Use [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069)
+**0.27.0 offline pairing, December 30, 2026.** Use [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069)
 and [qualification run 52824595360](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52824595360).
 The prior V8 pairing above is historical. The new receipt references this
 gateway. No V8 extension runtime bytes changed. The 0.27.0 ZIP still has
@@ -651,6 +651,50 @@ Production needs an independently retained record outside the restore
 boundary. Provider exchanges lost before verified ownership and cleanup
 past cutoff still require independent reconciliation. No hosted restore,
 live provider interaction or installed-browser qualification was performed.
+
+#### V8 storage interruption candidate 0.28.0
+
+On December 30, 2026, [0.27.0 revision 79fd8aa](https://github.com/Superior-MI-Labs/Browser-Extension/commit/79fd8aa4323b1f28ce750163ee7861a9afc04b88)
+passed [Chromium qualification 52825008982](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52825008982).
+A remembered profile started offline, kept the popup and full desktop
+private and reconnected once without a second chooser. The downloaded
+[artifact](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52825008982/artifacts/18270059060)
+matched its CI digest, local ZIP and gateway pins. This evidence belongs
+to 0.27.0.
+
+**A separate fault test found an unsafe restart.** If the browser refused
+the workspace selection write, the current worker hid the desktop and
+reported an error. The next worker could still renew the saved session.
+The same failure could prevent the gateway from receiving sign-out.
+Fourteen new storage checks failed before the fix.
+
+The 0.28.0 qualification build keeps the V8 gateway and existing permissions.
+A failed pause saves a restricted continuation in the existing session
+store. It cannot renew, resume after cancellation or authorize an account
+view. An explicit interactive unlock is required. A failed logout or guest
+transition still attempts to retire the exact grant. Only confirmed server
+cleanup can clear a matching retry record. Storage failures are reported to
+the user even when remote cleanup succeeds.
+
+If persistent writes fail, the worker tries to save the restricted record
+in browser-session storage and removes only the matching remembered
+continuation. If both stores reject writes, removal can still prevent
+restoration. A missing continuation can require a fresh sign-in. No
+workspace, installation key or other account is removed. When both
+writing and removing fail, persistence across a restart cannot be assured.
+If the server is also unreachable, independent cleanup may still be
+necessary. A session-only retry marker cannot survive browser exit.
+
+Local evidence includes 191 Node tests, three packaging checks and
+48 [paired scenarios](../tests/paired-recovery.mjs). Eight new paired
+cases cover failed selection writes during lock, switch, sign-out and
+guest entry with both Remember settings. A separate Chromium fixture
+injects a selection failure only in a disposable extracted worker and
+checks two complete browser restarts. Verify the workflow result for this
+revision before counting that test. The staging archive has SHA-256
+`67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42`.
+The manifest changed only in version. Neither fixture is in the ZIP.
+There is no live qualification or release approval for this candidate.
 
 #### Phase 1 regression evidence on December 30, 2026
 

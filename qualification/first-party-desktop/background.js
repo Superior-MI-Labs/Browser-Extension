@@ -12,9 +12,11 @@ const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTE
 const sessionRestricted=chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const read=async key=>{await restricted;return (await chrome.storage.local.get(key))[key]};
 const write=async(key,value)=>{await restricted;await chrome.storage.local.set({[key]:value})};
-const durable={load:()=>read(DURABLE_KEY),save:v=>write(DURABLE_KEY,v)};
+const durable={load:()=>read(DURABLE_KEY),save:v=>write(DURABLE_KEY,v),
+ remove:async()=>{await restricted;await chrome.storage.local.remove(DURABLE_KEY)}};
 const volatile={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(VOLATILE_KEY))[VOLATILE_KEY]},
- save:async v=>{await sessionRestricted;await chrome.storage.session.set({[VOLATILE_KEY]:v})}};
+ save:async v=>{await sessionRestricted;await chrome.storage.session.set({[VOLATILE_KEY]:v})},
+ remove:async()=>{await sessionRestricted;await chrome.storage.session.remove(VOLATILE_KEY)}};
 // No preview in persistent storage. Losing it never activates an account.
 const offerKey=VOLATILE_KEY+'.offer';
 const offers={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(offerKey))[offerKey]},
