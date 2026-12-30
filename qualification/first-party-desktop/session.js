@@ -56,11 +56,11 @@ function stopJournal(port){
   catch(error){cached=undefined;throw error}
  }
  async function save(r,kind){
-  if(!port)return;
+  if(!port)return false;
   const prior=await load(),tag=await stopTag(r);
   // A second interruption can strengthen an earlier restriction only.
-  if(prior?.tag===tag&&(prior.kind===kind||prior.kind==='expired'||kind==='locked'))return;
-  await replace({schema:1,kind,tag});
+  if(prior?.tag===tag&&(prior.kind===kind||prior.kind==='expired'||kind==='locked'))return true;
+  await replace({schema:1,kind,tag});return true;
  }
  async function restriction(r,d){
   const marker=await load();
@@ -211,7 +211,7 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
    catch{
     pair.interrupted=true;
     // The profile database may have recovered since the failed action.
-    await journal.save(r,marker.kind).catch(()=>{});
+    pair.backupSaved=await journal.save(r,marker.kind).catch(()=>false);
     // Session storage may recover sooner than disk.
     if(port===durable&&v.kind!==marker.kind){
      try{await volatile.save(marker)}catch{/* the worker still denies renewal */}
@@ -491,7 +491,26 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
  async function recheck(){
   if(working)throw fault('busy');working=true;const e=fence();
   try{
-   const p=await queue(async()=>{check(e);const r=await read();if(r.kind!=='active'||!fresh(r))throw fault('denied');return r});
+   const p=await queue(async()=>{
+    check(e);const pair=await readPair(),{r,v}=pair;check(e);
+    if(r.kind!=='active'||!fresh(r))throw fault('denied');
+    // Installation requires a writable session port. A restarted worker
+    // may have lost the only evidence of an interrupted stop. Check the
+    // port before renewal, without copying a remembered grant into it.
+    try{await volatile.save(v)}
+    catch{
+     check(e);
+     // We cannot infer sign-out or revoke on someone's behalf. Require
+     // a deliberate unlock even if storage recovers later in this worker.
+     pendingFence={...revocation(r),kind:'locked'};
+     pair.r={...r,kind:'locked'};
+     await maintain(pair);
+     if(pair.interrupted)await schedule(Math.min(r.idleExpiresAt,now()+60000));
+     throw fault('storage-interrupted');
+    }
+    check(e);if(!fresh(r))throw fault('denied');
+    return r;
+   });
    let renewed;
    try{renewed=validateReceipt(await client.renew(p.handle),now())}catch(error){
     if(error.code==='denied')await queue(async()=>{if(e===epoch)await retire()});
@@ -541,7 +560,9 @@ export function createFirstPartySession({client,durable,volatile,offers,interrup
    await schedule(pair.interrupted?Math.min(next,now()+60000):next);
    if(r===detached)return {status:'signed-out',recoveryRequired:true,revocationPending:false};
    if(r===disabled&&revocationExpired)return {status:'signed-out',revocationExpired:true,revocationPending:false};
-   return {status:fresh(r)?'verification-required':'signed-out',...(pair.interrupted?{storageInterrupted:true}:{}),...(offer?{switchOffered:true}:{}),...(r.kind==='locked'&&fresh(r)?{requiresUnlock:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
+   return {status:fresh(r)?'verification-required':'signed-out',...(pair.interrupted?{
+    storageInterrupted:true,pendingSave:r.kind==='revoke'?'signOut':'lock',backupSaved:pair.backupSaved===true
+   }:{}),...(offer?{switchOffered:true}:{}),...(r.kind==='locked'&&fresh(r)?{requiresUnlock:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }
  async function acquireScope(){return queue(async()=>{try{await inspect();return lease?.scope??null}catch{return null}})}

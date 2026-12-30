@@ -827,7 +827,7 @@ profile database. It holds only an action, schema version and digest
 specific to one grant. It is never a login credential. The worker checks
 it before opening an account and clears it after repair. A lock still
 needs deliberate verification. A sign-out still needs server confirmation.
-See the [storage contract](SECURITY-CORE.md#first-party-storage-lifetime-in-the-0310-staging-candidate).
+See the [storage contract](SECURITY-CORE.md#first-party-storage-lifetime).
 
 The paired tests distinguish three lost responses.
 
@@ -976,6 +976,54 @@ before transmission. No identity, session identifier or credential is added
 to diagnostics or client metadata. A warning cannot establish ownership.
 Live provider reconciliation and the [remaining release checks](ROADMAP.md#phase-1-status)
 stay open. These tests made no hosted requests.
+
+#### V8 unsaved lock and sign-out 0.32.0
+
+The [previous candidate](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7317753096a7668b83c7ea2278d73f9808ac7d2c)
+passed [its Chromium run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52843097174).
+In a new offline test the workspace selection, both account stores and
+the profile backup all refused changes. After the worker or browser
+restarted, the network came back first. In all four lock and sign-out
+cases the previous worker code attempted renewal before discovering
+that it could not save the result. No desktop opened in those tests.
+
+The new worker checks that the browser accepts a session write before
+requesting renewal. It writes only the current session value, including
+an inert value when empty. Refusal blocks the request and starts a lock.
+After loss of the original worker, it cannot tell whether anyone asked
+to sign out. It never infers permission to revoke a session.
+
+| What the desktop knows | What the user sees | Next step |
+| --- | --- | --- |
+| Neither primary nor backup write succeeded | Lock not saved or Sign-out not saved | Keep the device private. Retry saving. |
+| The profile backup recorded the restriction | Desktop locked or Sign-out pending, with backup notice | Retry saving to finish local storage. |
+| The lock was saved | Desktop locked | Unlock explicitly. |
+| Local sign-out was saved and server cleanup is pending | Signed out locally, with a separate retry | Retry server sign-out. |
+
+Retry saving only runs existing worker maintenance. It accepts no account,
+storage key or action from the page. Neither surface can initiate a login
+or unlock while the save remains pending. Server sign-out can still be
+retried separately. Local repair never opens an account.
+
+Local checks passed 297 extension and three packaging tests. The pinned
+[Platform revision](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ae5cf3f536bb6674756e092a970e1c294bf7a769)
+passed 95 gateway and 43 shared tests. The [paired runner](../tests/paired-recovery.mjs)
+passed 230 cases with adjacent storage and 254 with a separate checkpoint,
+including 96 upgrades per layout. It checks that an old authentication
+time still fails after repair and fresh verification restores the correct
+theme. The browser fixture exercises both views with a simulated provider.
+Use this commit's Chromium workflow for the browser result.
+
+Staging ZIP SHA-256 `a75518d181c7e94f7f499920d364a730a0eb360eb8abb0e84cf2b853e59873d4`.
+Only the session, controller, entry view and manifest version changed in
+the ZIP. The ordinary desktop remained byte-identical.
+
+**Release limit.** A successful write check cannot guarantee the next
+write. If all local evidence and the worker are lost without a server
+revocation, and storage recovers before the next boot, the old remembered
+session can look like a normal restart. The desktop may reopen. No live
+provider or user profile was used. See the [storage contract](SECURITY-CORE.md#first-party-storage-lifetime)
+and [reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
 
 #### Phase 1 regression evidence on December 30, 2026
 

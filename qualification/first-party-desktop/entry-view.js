@@ -24,7 +24,11 @@ const notices={
  'state-changed':'Account state changed. Review your current session and try again.',
  invalid:'This action is no longer available. Please try again.',
 };
-const notice=r=>notices[r?.notice]??'';
+const notice=r=>r?.pendingSave?(r.backupSaved?
+ 'A backup keeps this desktop closed. Retry saving to finish.':
+ 'The account could reopen if the extension restarts. Retry saving before leaving this device.'):notices[r?.notice]??'';
+const saveHeading=r=>r.pendingSave==='lock'?(r.backupSaved?'Desktop locked':'Lock not saved'):
+ (r.backupSaved?'Sign-out pending':'Sign-out not saved');
 function rememberControl(next=false){
  const input=el('input',{type:'checkbox'});
  return {input,row:el('label',{class:'account-remember'},input,el('span',{text:next?'Remember the next account for this test window':'Remember this browser for this test window (up to 30 minutes)'}))};
@@ -64,7 +68,7 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
   }catch{status.textContent='Account service unavailable. Please try again.';}
   finally{acting=false;void watch.refresh();}
  },{className:primary?'btn entry-primary':'btn auth-secondary',text:label});
- const signOut=action('Sign out','signOut');
+ const signOut=action('Sign out','signOut'),save=action('Retry saving','retryStorage',true);
  const confirm=action('Switch to selected account','confirmSwitch',true),decline=action('Keep desktop locked','declineSwitch');
  const signIn=action('Sign in with Google','signIn',true),unlock=action('Unlock desktop','recheck',true),
   local=action('Continue locally','useLocal'),retry=action('Retry server sign-out','retryRevocation'),cancel=action('Cancel','cancel');
@@ -72,7 +76,7 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
  reconnect.hidden=true;
  const repair=button('Repair local data',()=>onRepair?.(),{className:'btn auth-secondary',text:'Repair local data'});
  repair.hidden=!onRepair;
- actions.append(confirm,decline,unlock,signIn,signOut,local,retry,cancel,reconnect,repair);
+ actions.append(save,confirm,decline,unlock,signIn,signOut,local,retry,cancel,reconnect,repair);
  const brand=el('header',{class:'entry-brand'},icon('harbor'),el('div',{},el('strong',{text:'Superior MI'}),el('small',{text:'Desktop Engine'})));
  section.append(el('div',{class:'entry-card'},brand,el('div',{class:'entry-body'},heading,intro,remember.row,actions,status),
   el('footer',{class:'entry-footer'},el('span',{text:full?'Your browser · Private desktop':'Mini desktop'}),full?null:el('a',{href:'desktop.html',target:'_blank',rel:'noopener',class:'entry-expand',text:'Open full desktop'}))));
@@ -83,7 +87,7 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
    section.setAttribute('aria-busy','false');intro.textContent='The account service could not be reached.';
    status.textContent='Try the connection again.';
    signIn.hidden=false;signIn.disabled=true;local.hidden=false;local.disabled=true;
-   confirm.hidden=decline.hidden=signOut.hidden=unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
+   save.hidden=confirm.hidden=decline.hidden=signOut.hidden=unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
    reconnect.hidden=false;reconnect.disabled=false;repair.hidden=!onRepair;repair.disabled=!onRepair;return;
   }
   reconnect.hidden=true;
@@ -92,32 +96,34 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
   if(!r.busy&&!acting&&(r.status==='signed-in'&&(desktopReady||r.workspaceEpoch!==epoch)||
      r.workspaceMode==='local'&&(desktopReady||r.workspaceEpoch!==epoch&&(epoch!==null||bootError==='workspace-changed')))){onReady();return;}
   const busy=r.busy||acting,locked=r.canRecheck===true,offer=r.switchOffered===true;
-  const manual=locked&&r.workspaceMode==='locked';
+  const manual=locked&&r.workspaceMode==='locked',saving=!!r.pendingSave;
   section.setAttribute('aria-busy',String(busy));
-  heading.textContent=busy?'Checking your account…':offer?'Switch accounts?':
+  heading.textContent=busy?'Checking your account…':saving?saveHeading(r):offer?'Switch accounts?':
    manual?'Desktop locked':locked?'Reconnect your desktop':'Sign in to Superior MI';
   section.setAttribute('aria-label',heading.textContent);
   intro.textContent=busy?(r.cancellable?'Finish in the Google tab. You can reopen this desktop afterward.':'Updating this desktop…'):
+   saving?(r.pendingSave==='lock'?'Your desktop is hidden. Browser storage is unavailable.':'Your desktop is hidden. Server sign-out is unconfirmed.'):
    offer?'You chose another Google account. Open its own desktop for this browser session? Your current desktop stays locked.':
    manual?'Choose your original Google account to unlock. Choose a different one to switch. Continuing locally signs you out.':
    locked?'Retry the connection to your account or sign out.':
    full?'Choose a Google account or continue locally on this browser.':
    'Google opens in a tab. Reopen this popup after signing in.';
   confirm.disabled=confirm.hidden=decline.disabled=decline.hidden=busy||!offer;
-  signIn.hidden=busy||locked||offer;signIn.disabled=r.canSignIn===false||signIn.hidden;
+  save.disabled=save.hidden=busy||!saving;
+  signIn.hidden=busy||locked||offer||saving;signIn.disabled=r.canSignIn===false||signIn.hidden;
   signOut.hidden=busy||!r.canSignOut;signOut.disabled=signOut.hidden;
   unlock.disabled=unlock.hidden=busy||!locked;
   const label=manual?'Unlock desktop':'Reconnect';
   unlock.setAttribute('aria-label',label);unlock.title=label;unlock.querySelector('span').textContent=label;
   remember.input.disabled=remember.row.hidden=busy||locked||offer||r.canSignIn===false;
-  local.disabled=local.hidden=busy||offer;
+  local.disabled=local.hidden=busy||offer||saving;
   retry.disabled=retry.hidden=busy||!r.canRetryRevocation;
   cancel.disabled=cancel.hidden=!r.busy||!r.cancellable;
   repair.hidden=busy||!onRepair;repair.disabled=busy;
-  status.textContent=busy?'':actionNotice||notice(r)||(bootError==='storage-damaged'||bootError==='storage-unsupported'?'Local data needs attention before it can be opened.':'');
+  status.textContent=busy?'':saving?notice(r):actionNotice||notice(r)||(bootError==='storage-damaged'||bootError==='storage-unsupported'?'Local data needs attention before it can be opened.':'');
  }
  for(const b of actions.querySelectorAll('button'))b.disabled=true;
- confirm.hidden=decline.hidden=signOut.hidden=unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
+ save.hidden=confirm.hidden=decline.hidden=signOut.hidden=unlock.hidden=retry.hidden=cancel.hidden=true;remember.row.hidden=true;
  if(starting){intro.textContent='Checking your session…';status.textContent='';return ()=>{};}
  watch=watchStatus(render);void watch.refresh();
  heading.focus({preventScroll:true});
@@ -142,7 +148,8 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
  const switchAccount=control('Switch account with Google','signIn'),lock=control('Lock desktop','lock'),out=control('Sign out','signOut'),signIn=control('Sign in','signIn'),retry=control('Retry server sign-out','retryRevocation');
  const leave=button('Return to sign-in',()=>store.exitLocal(),{className:'btn',text:'Return to sign-in'});
  const remembered=el('p',{class:'auth-account-identity'});
- const buttons=[switchAccount,lock,out,signIn,retry,leave];
+ const save=control('Retry saving','retryStorage');
+ const buttons=[save,switchAccount,lock,out,signIn,retry,leave];
  panel.append(identity,remembered,remember.row,el('div',{class:'auth-actions'},...buttons),status);
  header.append(trigger,panel);
  for(const b of buttons)b.hidden=true;
@@ -155,7 +162,8 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
   }
   if(r.busy||store.workspaceMode()==='account'&&r.status!=='signed-in'){onTransition();return;}
   const signed=r.status==='signed-in';
-  const title=signed?'Account · signed in':r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
+  save.hidden=!r.pendingSave;
+  const title=signed?'Account · signed in':r.pendingSave?saveHeading(r):r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
   trigger.setAttribute('aria-label',title);trigger.querySelector('span').textContent=title;
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
   remembered.textContent=signed?(r.remembered?'Remembered for this test window':'Only until this browser closes or the test ends'):'';
@@ -163,8 +171,8 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
   remember.row.querySelector('span').textContent=signed?'Remember the next account for this test window':'Remember this browser for this test window';
   switchAccount.hidden=lock.hidden=out.hidden=!signed;
   signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!r.canRetryRevocation;
-  status.textContent=actionNotice||notice(r);
-  if(['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
+  status.textContent=r.pendingSave?notice(r):actionNotice||notice(r);
+  if(r.pendingSave||['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
  });
  void watch.refresh();return watch.dispose;
 }

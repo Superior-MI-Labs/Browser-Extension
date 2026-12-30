@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -38,7 +38,7 @@ assert.equal(receipt.gatewayCI,52842845104);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.31.0');
+assert.equal(receipt.version,'0.32.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -65,6 +65,7 @@ const pins=new Map([
  ['67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42','0.28.0'],
  ['7ec16045ac0e77a97535824ae9d6cec940b4c68d7c6069fd9dfce37a1441f21f','0.29.0'],
  ['893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc','0.30.0'],
+ ['5d2cb3ff7cede6c7c6afca204ff6fded0808fe2e76c664a691a03ea68360064a','0.31.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of process.argv.slice(retained?4:3)){
@@ -171,14 +172,18 @@ async function fixture(t,build=currentBuild){
    return {id:1,url:landing};
   },get:async()=>({url:landing}),remove:async()=>{}}};
  const durable=port(),selectionRepository=port(),localRepository=port(),accounts=new Map();
- let volatile=port(),offers=port(),controller,router,stop=null;
+ let volatile=port(),offers=port(),controller,router,stop=null,blockBackup=false;
  const interruptions={
   load:async()=>structuredClone(stop),
-  replace:async(before,after)=>{assert.deepEqual(stop,before);stop=structuredClone(after)}
+  replace:async(before,after)=>{
+   assert.deepEqual(stop,before);
+   if(blockBackup)throw Error('simulated profile write failure');
+   stop=structuredClone(after);
+  }
  };
  const status=()=>controller.run({channel:ACCOUNT_CHANNEL,op:'status'});
  async function boot(browser=false){
-  if(browser){volatile=port();offers=port()}
+  if(browser){volatile=port();volatile.block(blockBackup);offers=port()}
   const client=build.createFirstPartyClient({api,keys,fetchImpl,now:clientTime});
   const session=build.createFirstPartySession({client,durable,volatile,offers,interruptions,now:clientTime,elapsedNow:now});
   router=createWorkspaceRouter({selectionRepository,localRepository,accountSession:session,
@@ -197,7 +202,8 @@ async function fixture(t,build=currentBuild){
   blockSelection:v=>selectionRepository.block(v),
   outage:(mode,disconnected=!!mode)=>{
    selectionRepository.block(!!mode);durable.block(!!mode);
-   volatile.block(mode==='all');offline=disconnected;
+   blockBackup=mode==='total';
+   volatile.block(mode==='all'||blockBackup);offline=disconnected;
   },
   shiftClock:ms=>clockOffset+=ms,
   loseNext:op=>{loseReply='/desktop-auth/'+op},
@@ -796,5 +802,53 @@ for(const remember of [false,true])for(const replacing of [false,true]){
   }
   assert.equal(f.visits(),before+1);assert.ok((await f.run('signOut')).ok);
   await f.restart();assert.equal(f.reviews(),0);
+ });
+}
+
+for(const remember of [false,true])for(const action of ['lock','signIn','signOut','useLocal']){
+ test('retry after complete storage failure during '+action+', Remember '+remember,async t=>{
+  const f=await fixture(t),logout=['signOut','useLocal'].includes(action);
+  assert.ok((await f.run('signIn',{remember})).ok);assert.equal(await f.theme('forest'),'forest');
+  f.outage('total');
+  assert.equal((await f.run(action,{},action==='useLocal')).notice,'storage-interrupted');
+  const prior=[...f.operations];
+  assert.equal(f.stop(),null);assert.equal(await f.theme(),undefined);
+  const s=await f.status();
+  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,false);
+  assert.ok(!s.canRecheck&&!s.canSignIn&&!s.accountLabel);
+  assert.equal((await f.run('retryStorage')).ok,false);
+  await f.restart();f.outage(null);
+  assert.ok((await f.run('retryStorage')).ok);
+  const repaired=await f.boot();
+  assert.equal(repaired.pendingSave,undefined);assert.equal(repaired.canRetryRevocation,logout);
+  assert.equal(repaired.canRecheck,!logout);assert.equal(repaired.remembered,remember&&!logout);
+  assert.deepEqual(f.operations,prior);assert.equal(await f.theme(),undefined);
+  if(logout){
+   assert.ok((await f.run('retryRevocation')).ok);
+   assert.deepEqual(f.revoked,['session_1']);assert.equal(await f.references(),false);
+  }else{
+   // The clock still shows the original authentication instant. Even
+   // after a successful repair, that proof must not reopen the account.
+   assert.equal((await f.run('recheck')).ok,false);assert.equal(f.visits(),2);
+   assert.equal(await f.theme(),undefined);assert.ok((await f.status()).canRecheck);
+   await f.advance(3000);
+   assert.ok((await f.run('recheck')).ok);assert.equal(await f.theme(),'forest');
+   assert.equal((await f.status()).remembered,remember);
+  }
+ });
+}
+for(const browser of [false,true])for(const action of ['lock','signOut']){
+ test('continued write failure at restart after '+action+', browser exit '+browser,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember:true})).ok);
+  assert.equal(await f.theme('forest'),'forest');f.outage('total');
+  assert.equal((await f.run(action)).ok,false);assert.equal(f.stop(),null);
+  const prior=[...f.operations];await f.restart();f.outage('total',false);
+  const blocked=await f.boot(browser);
+  assert.equal(blocked.pendingSave,'lock');assert.equal(blocked.backupSaved,false);
+  assert.equal(await f.theme(),undefined);assert.ok(!blocked.canRecheck&&!blocked.accountLabel);
+  f.outage(null);assert.ok((await f.run('retryStorage')).ok);
+  const repaired=await f.boot(true);assert.equal(repaired.workspaceMode,'locked');
+  assert.equal(await f.theme(),undefined);assert.deepEqual(f.operations,prior);
+  assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1']);
  });
 }

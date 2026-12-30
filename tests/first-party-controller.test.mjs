@@ -314,7 +314,7 @@ test('stale account commands and worker revisions never act on a replacement acc
  const old=await f.cmd('status');f.choose('user_B');assert.ok((await f.cmd('signIn',{remember:true})).ok);
  const b=await f.cmd('status'),n=f.calls.length;
  assert.notEqual(b.actionRevision,old.actionRevision);
- for(const op of ['signOut','lock','useLocal','signIn','recheck','restore','retryRevocation','cancel']){
+ for(const op of ['signOut','lock','useLocal','signIn','recheck','restore','retryStorage','retryRevocation','cancel']){
   assert.deepEqual(await f.rawCmd(op,{actionRevision:old.actionRevision}),{ok:false,notice:'state-changed'});
  }
  assert.deepEqual(await f.rawCmd('signOut'),{ok:false,notice:'state-changed'});
@@ -907,3 +907,74 @@ for(const exit of ['before','after'])for(const op of ['lock','signIn','signOut',
   assert.equal(count,op==='signIn'?64:128);
  });
 }
+
+for(const remember of [false,true])for(const op of ['lock','signIn','signOut','useLocal']){
+ test('no storage accepts '+op+' until local retry, Remember '+remember,async()=>{
+  const f=fixture(),logout=['signOut','useLocal'].includes(op);
+  await f.cmd('signIn',{remember});await theme(f,await f.boot(),'forest');
+  f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
+  assert.deepEqual(await f.cmd(op),{ok:false,notice:'storage-interrupted'});
+  const calls=[...f.calls],s=await f.cmd('status');
+  assert.equal(s.pendingSave,logout?'signOut':'lock');assert.equal(s.backupSaved,false);
+  assert.ok(!s.canRecheck&&!s.canSignIn&&!s.accountLabel&&!s.switchOffered);
+  assert.equal(await f.session.acquireScope(),null);
+  assert.deepEqual(await f.cmd('retryStorage',{},false),{ok:false,notice:'storage-interrupted'});
+  assert.equal((await f.cmd('recheck')).ok,false);
+  assert.equal((await f.cmd('signIn')).ok,false);
+  assert.deepEqual(f.calls,calls);
+  f.stopFault(null);await f.controller.expire();
+  const protectedState=await f.cmd('status');
+  assert.equal(protectedState.pendingSave,s.pendingSave);assert.equal(protectedState.backupSaved,true);
+  assert.equal(f.stop()?.kind,logout?'revoke':'locked');
+  const before=f.notifications.length;
+  f.saveFault(null);f.removeFault(null);
+  const retry=await f.rawCmd('retryStorage',{actionRevision:protectedState.actionRevision},false);
+  assert.ok(retry.ok);assert.ok(f.notifications.length>before);
+  assert.equal((await f.rawCmd('retryStorage',{actionRevision:protectedState.actionRevision})).notice,'state-changed');
+  const repaired=await f.cmd('status');
+  assert.ok(!repaired.pendingSave&&!repaired.accountLabel);assert.equal(f.stop(),null);
+  assert.equal(repaired.notice,logout?'revocation-pending':'verification-required');
+  assert.equal(repaired.canRecheck,!logout);assert.equal(repaired.canRetryRevocation,logout);
+  assert.equal(repaired.remembered,remember&&!logout);assert.deepEqual(f.calls,calls);
+  if(!logout&&!remember)assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));
+  f.offline(false);
+  if(logout)assert.ok((await f.cmd('retryRevocation')).ok);
+  else {assert.ok((await f.cmd('recheck')).ok);assert.equal((await f.boot()).state.theme.preset,'forest')}
+ });
+}
+for(const browser of [false,true])for(const op of ['lock','signOut']){
+ test('restart while all writes still fail skips renewal and requires proof, '+op+', browser exit '+browser,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+  f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
+  await f.cmd(op);assert.equal(f.stop(),null);
+  f.offline(false);if(browser)f.volatile.clear();
+  const w=f.worker(),n=f.reads.length;
+  assert.equal((await w.boot()).code,'workspace-locked');
+  assert.ok(!f.calls.includes('renew'));assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  const s=await w.cmd('status');assert.equal(s.pendingSave,'lock');assert.equal(s.backupSaved,false);
+  assert.ok(!s.canRecheck&&!s.accountLabel&&!s.canRetryRevocation);
+  f.saveFault(null);f.removeFault(null);f.stopFault(null);
+  const recovered=await w.cmd('status');
+  assert.ok(!recovered.pendingSave&&recovered.canRecheck);assert.equal(recovered.workspaceMode,'locked');
+  assert.equal(recovered.notice,'verification-required');
+  f.volatile.clear();const next=f.worker();assert.equal((await next.boot()).code,'workspace-locked');
+  assert.equal((await next.cmd('status')).workspaceMode,'locked');assert.ok(!f.calls.includes('renew'));
+ });
+}
+for(const remember of [true,false])test('a refused session write before renewal keeps consent and requires fresh proof, Remember '+remember,async()=>{
+ const f=fixture();await f.cmd('signIn',{remember});await theme(f,await f.boot(),'forest');
+ const old=await f.cmd('status');
+ f.saveFault(VOLATILE_KEY);
+ const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
+ assert.equal(await w.session.acquireScope(),null);assert.deepEqual(f.calls,['interactive']);
+ assert.equal((await w.rawCmd('retryStorage',{actionRevision:old.actionRevision})).notice,'state-changed');
+ assert.equal((await w.cmd('retryStorage',{kind:'active'})).notice,'invalid');
+ if(remember)assert.equal(f.disk.get(DURABLE_KEY).kind,'locked');
+ else {assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));assert.equal(f.stop()?.kind,'locked')}
+ f.saveFault(null);
+ const s=await w.cmd('status');
+ assert.ok(!s.pendingSave&&!s.accountLabel&&s.canRecheck);
+ assert.equal(s.remembered,remember);assert.equal(s.workspaceMode,'locked');
+ assert.ok((await w.cmd('recheck')).ok);assert.equal((await w.boot()).state.theme.preset,'forest');
+ assert.deepEqual(f.calls,['interactive','interactive']);
+});

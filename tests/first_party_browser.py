@@ -152,7 +152,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.31.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.32.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -175,7 +175,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.31.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.32.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -325,8 +325,11 @@ def qualify_selection_failure(pw,config,root):
     flags="(await chrome.storage.local.get('smi.first-party.browser-fixture'))['smi.first-party.browser-fixture']"
     reject=f"const flags={flags};if((key===WORKSPACE_SELECTION_KEY&&flags?.blockSelection)||(key===DURABLE_KEY&&flags?.blockDisk))throw Error('synthetic write failure');"
     keep=f"if({flags}?.blockDisk)throw Error('synthetic removal failure');"
-    # The provider fixture and profile IndexedDB stay available while
-    # ordinary local and browser-session account writes are refused.
+    # The profile stop entry can fail independently of the key store.
+    init="client,durable,volatile,offers,interruptions,hasPermission"
+    assert source.count(init)==1
+    profile="interruptions:{load:interruptions.load,replace:async(...args)=>{if("+flags+"?.blockProfile)throw Error('synthetic backup failure');return interruptions.replace(...args)}}"
+    source=source.replace(init,init.replace("interruptions",profile))
     for change in ("await chrome.storage.session.set({[VOLATILE_KEY]:v})","await chrome.storage.session.remove(VOLATILE_KEY)"):
         assert source.count(change)==1
         source=source.replace(change,f"if({flags}?.blockSession)throw Error('synthetic session storage failure');"+change)
@@ -382,6 +385,70 @@ def qualify_selection_failure(pw,config,root):
         ctx.close()
     qualify_offline_storage(pw,config,root,package)
     qualify_offline_storage(pw,config,root,package,abrupt=True)
+    qualify_unsaved_stop(pw,config,root,package)
+
+def qualify_unsaved_stop(pw,config,root,package):
+    """Only the live worker knows the user's choice when all writes fail."""
+    directory=root/"unsaved-stop"
+    directory.mkdir()
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup)
+        enter(popup,remember=True)
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        signed_in(full)
+        for logout in (False,True):
+            flags={"blockSelection":True,"blockDisk":True,"blockSession":True,"blockProfile":True,"offline":True}
+            patch(full,flags)
+            view=full if logout else popup
+            action="Sign out" if logout else "Lock desktop"
+            panel(view).get_by_role("button",name=action,exact=True).click()
+            title="Sign-out not saved" if logout else "Lock not saved"
+            for page in (popup,full):
+                gate(page,title)
+                expect(page.get_by_role("button",name="Retry saving",exact=True)).to_be_enabled()
+                expect(page.get_by_text("The account could reopen",exact=False)).to_be_visible()
+                for label in ("Start menu","Sign in with Google","Unlock desktop","Reconnect"):
+                    expect(page.get_by_role("button",name=label,exact=True)).to_have_count(0)
+                s=status(page)
+                assert s["pendingSave"]==("signOut" if logout else "lock") and not s["backupSaved"]
+                assert "accountLabel" not in s and not s["canRecheck"] and not s["canSignIn"]
+            check_interruption(full,None)
+            calls=state(full)["calls"]
+            assert "renew" not in calls and calls.count("revoke")==int(logout)
+            if not logout:
+                # Force loss of the worker's only copy. No network failure
+                # can mask an unwanted renewal on the next desktop boot.
+                patch(full,{"offline":False})
+                _restart_worker(ctx,full,ORIGIN+"/background.js")
+                popup.reload()
+                gate(popup,title)
+                full.reload()
+                gate(full,title)
+                assert state(full)["calls"]==calls
+            patch(full,{k:False for k in flags})
+            view.get_by_role("button",name="Retry saving",exact=True).click()
+            for page in (popup,full):
+                gate(page,"Sign in to Superior MI" if logout else "Desktop locked")
+                expect(page.get_by_role("button",name="Retry saving",exact=True)).to_have_count(0)
+                expect(page.get_by_text("The account could reopen",exact=False)).to_have_count(0)
+                assert "accountLabel" not in status(page)
+            assert state(full)["calls"]==calls
+            if logout:
+                popup.get_by_role("button",name="Retry server sign-out",exact=True).click()
+                for page in (popup,full):
+                    expect(page.get_by_role("button",name="Sign in with Google",exact=True)).to_be_enabled(timeout=20000)
+                assert state(full)["calls"].count("revoke")==2
+            else:
+                full.get_by_role("button",name="Unlock desktop",exact=True).click()
+                assert signed_in(full)["remembered"] and signed_in(popup)["remembered"]
+        print("PASS total account write refusal, visible unsaved state, restart before repair, local retry and separate server sign-out")
+    finally:
+        ctx.close()
 
 def check_interruption(page,kind):
     # Read only the stop entry. Return a boolean, never its contents or keys.
@@ -424,8 +491,9 @@ def qualify_offline_storage(pw,config,root,package,abrupt=False):
             view,action=(popup,"Lock desktop") if marker=="locked" else (full,"Sign out")
             panel(view).get_by_role("button",name=action,exact=True).click()
             for page in (popup,full):
-                gate(page,"Desktop locked" if marker=="locked" else "Sign in to Superior MI")
-                expect(page.get_by_text("This change may not survive a restart. Keep this browser open and try again before leaving this device.",exact=True)).to_be_visible(timeout=20000)
+                gate(page,"Desktop locked" if marker=="locked" else "Sign-out pending")
+                expect(page.get_by_text("A backup keeps this desktop closed. Retry saving to finish.",exact=True)).to_be_visible(timeout=20000)
+                assert status(page)["backupSaved"]
                 expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
                 assert "accountLabel" not in status(page)
             assert full.evaluate("""async kind=>{
@@ -443,7 +511,7 @@ def qualify_offline_storage(pw,config,root,package,abrupt=False):
                 ctx=launch(pw,config,directory,package)
                 full=ctx.new_page()
                 full.goto(ORIGIN+"/desktop.html")
-                gate(full,"Desktop locked" if marker=="locked" else "Sign in to Superior MI")
+                gate(full,"Desktop locked" if marker=="locked" else "Sign-out pending")
                 check_interruption(full,marker)
                 assert state(full)["calls"]==calls
             else:

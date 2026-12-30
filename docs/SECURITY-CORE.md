@@ -52,7 +52,7 @@ of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. From 0.20.0 the worker accepts a verified candidate only during the explicit sign-in/switch transaction and the router hydrates its scoped desktop before reporting ready. No renderer confirmation or identity authority is required. See ACCOUNT-QUALIFICATION.md for the current first-party session and continuation contract; earlier Connect restoration below is historical. Recovery is
 limited to an independently verified canonical subject.
 
-### First-party storage lifetime in the 0.31.0 staging candidate
+### First-party storage lifetime
 
 The workspace selection determines which view may be prepared. A durable
 continuation requests verification. Only a current in-memory lease permits
@@ -82,7 +82,21 @@ warn the operator, retry local persistence and keep the action failed.
 An immediate exit in this condition can lose the request. Recovery cannot
 guarantee sign-out after a whole-profile rollback or loss of all evidence.
 
-See the [interruption tests](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310),
+From 0.32.0, both views distinguish an unsaved request from a confirmed
+profile backup. Keep the workspace hidden and suppress sign-in and unlock
+until local repair completes. Retry saving shares the existing action
+revision and maintenance queue. It has no provider or workspace authority.
+Server cleanup remains separate.
+
+Before renewal the worker checks that the session store accepts its current
+value. A failed check requires explicit verification after repair. It must
+never trigger a guessed server sign-out. If all evidence was lost and the
+store accepts writes again before boot, ordinary remembered login may still
+occur. No guarantee survives loss of the user's last request.
+
+See the [unsaved action tests](ACCOUNT-QUALIFICATION.md#v8-unsaved-lock-and-sign-out-0320),
+[worker lifetime](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle),
+[interruption tests](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310),
 [Chrome extension storage](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies),
 [transaction durability](https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction)
 and [transaction completion](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event).

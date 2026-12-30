@@ -15,6 +15,18 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  const reply=(ok,notice)=>({ok,notice});
  const current=e=>generation===e;
  const working=()=>({ok:true,status:'working',busy:true,notice:'working',actionRevision,cancellable:['signIn','unlock','recheck'].includes(job?.kind)});
+ function statusNotice(s,{offer,permitted,attached}){
+  if(s.storageInterrupted)return 'storage-interrupted';
+  if(offer)return 'switch-offered';
+  if(s.recoveryRequired)return 'session-lost';
+  if(s.revocationPending)return 'revocation-pending';
+  if(!permitted)return 'permission-required';
+  if(s.revocationExpired&&['idle','revocation-pending','verification-required'].includes(last))return 'revocation-expired';
+  if(attached)return ['remember-failed','same-account'].includes(last)?last:'verified';
+  // A completed repair supersedes the transient error that triggered it.
+  if(s.requiresUnlock&&['storage-interrupted','restore-unavailable'].includes(last))return 'verification-required';
+  return ['switch-offered','verified'].includes(last)?'verification-required':last;
+ }
  async function status(retry=true){
   if(!enabled())return {ok:true,status:'signed-out',busy:false,notice:'gateway-pending',actionRevision};
   if(job)return working();
@@ -28,12 +40,12 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!permitted)session.lock();
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
-   const offer=permitted&&retained&&mode==='locked'&&s.switchOffered===true;
-   const expired=s.revocationExpired&&['idle','revocation-pending','verification-required'].includes(last);
+   const offer=!s.pendingSave&&permitted&&retained&&mode==='locked'&&s.switchOffered===true;
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
-    notice:s.storageInterrupted?'storage-interrupted':offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':expired?'revocation-expired':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
-    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
-    canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
+    notice:statusNotice(s,{offer,permitted,attached}),
+    ...(s.pendingSave?{pendingSave:s.pendingSave,backupSaved:s.backupSaved}:{}),
+    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:!s.pendingSave&&permitted&&retained&&!attached&&!offer,switchOffered:offer,
+    canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:!s.pendingSave&&permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
  }
  async function pause(e){
@@ -67,6 +79,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     // cancellation of an open switch may reattach the in-memory prior lease.
     const state=await session.status();
     if(!current(e))return reply(false,'cancelled');
+    if(state.pendingSave){last='storage-interrupted';return reply(false,last)}
     if(state.revocationPending||!!state.switchOffered!==(kind==='confirmSwitch'))return reply(false,'invalid');
     const unlock=kind==='unlock'||!job.resume&&state.status==='verification-required';
     if(!(await pause(e)).ok||!current(e))throw Object.assign(Error('Workspace unavailable'),{code:'storage-interrupted'});
@@ -149,7 +162,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
   if(message.op==='status')return status();
-  if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryRevocation','confirmSwitch','declineSwitch'].includes(message.op))return reply(false,'invalid');
+  if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryStorage','retryRevocation','confirmSwitch','declineSwitch'].includes(message.op))return reply(false,'invalid');
   const observed=message.actionRevision;
   if(typeof observed!=='string'||observed!==actionRevision)return stale();
   const stillCurrent=()=>observed===actionRevision;
@@ -202,6 +215,18 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     const op=pause(n);publish();
     try{last=(await op).ok?'idle':'storage-interrupted';return reply(last==='idle',last)}
     catch{last='storage-interrupted';return reply(false,last)}
+    finally{finish(n)}
+   }
+   case 'retryStorage':{
+    if(job)return reply(false,'busy');
+    // Reuse serialized local maintenance. No credentials or action type
+    // come from the view. Notify both surfaces even if no key changed.
+    const n=begin('retryStorage');
+    try{
+     const s=await session.status();
+     if(s.pendingSave)return reply(false,'storage-interrupted');
+     return reply(true,s.revocationPending?'revocation-pending':s.requiresUnlock?'verification-required':'idle');
+    }catch{return reply(false,'storage-interrupted')}
     finally{finish(n)}
    }
    case 'retryRevocation':{
