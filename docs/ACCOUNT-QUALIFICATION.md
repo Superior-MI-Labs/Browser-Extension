@@ -259,3 +259,27 @@ gateway receipt; archive SHA-256
 The real-provider gate remains open. Install the 0.22.0 candidate in
 separate normal Chrome and Vivaldi test profiles before reopening a bounded
 staging window. Do not enable production account authority.
+
+### 0.23.0 — verified replacement and locked-screen recovery
+
+This supersedes the 0.22.0 switch behavior after the operator's failed
+switch. The live observation establishes that the original session was
+revoked too early. It does not establish why the second identity was
+rejected. Keep live testing paused until the exact test pair is reconciled
+and both browser profiles are ready. Never expand the two-account policy.
+
+The worker hides prior views and stores a locked selection before interactive
+verification. V4 binds the previous handle and replacement intent to the
+installation proof. Only a different verified subject can switch. Unlock
+requires a new interactive authentication for the previous subject with
+advanced provider authentication time. A cancelled or rejected choice
+remains locked with deliberate recovery or direct logout. An ordinary
+expired lease can renew on the next eligible boot. Remembering a test
+session cannot extend the staging service window. A lost server ledger,
+interrupted commit, unavailable provider or failed local storage may still
+require recovery. No continuity or sign-out guarantee is inferred for these.
+
+- [Extension source](https://github.com/Superior-MI-Labs/Browser-Extension/commit/3b718b17161e64de2815f9adc39489ec920312ba) and [CI 52684087177](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52684087177) passed 161 Node tests, three build-audit checks, isolated Chromium, GPU control fixture and the pinned local desktop upgrade.
+- [Paired Platform gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/72febcb48369957a08fca82dbed725ed2bee43bc) and [CI 52683615437](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52683615437) passed. The desktop gateway suite passed 20 tests locally. A separate local harness checked 34 outcomes across both remember choices using this actual desktop and gateway, synthetic identities and simulated browser APIs.
+- [Staging package and receipt](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52684087177/artifacts/18212437981). GitHub artifact SHA-256 `511c690178f86425a10e61683bfc06f6d0259af5c160bc0167f99b77bb765212`. The contained ZIP matches the independently built archive byte for byte, SHA-256 `0f7cafdb23f9ff21548c8b66e793f74cd2e5cbf746db3fea833d6f32145bd4c0`. Both receipts match. No identity or browser grants changed.
+- Chromium lifecycle uses synthetic provider transport. Live WorkOS selection, matching unlock, Chrome and Vivaldi restarts, rejection recovery, expiry, targeted revocation and final distribution remain open. See the [current operator runbook](PERSONAL-DESKTOP-LIVE-TEST.md).
