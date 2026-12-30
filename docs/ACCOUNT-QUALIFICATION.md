@@ -802,6 +802,65 @@ The regular development package remains byte-identical. The staging
 manifest changed only its version. The gateway pin is unchanged. Live
 Chrome, Vivaldi and provider qualification remains open.
 
+#### V8 restart before storage recovery 0.31.0
+
+The [0.30.0 baseline](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7726ecb1436570f69e13e2a6e40256174c1fc077)
+passed [Chromium qualification](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52831933213).
+Its [archive](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52831933213/artifacts/18274857001)
+matched the local ZIP, receipt and gateway pin.
+
+**Isolated comparison on December 30, 2026.** Exit immediately after
+a failed action, before the original worker can repair anything. Keep
+the simulated profile database available. Vary the selection write,
+both account writes and both removals independently with both Remember
+settings and the gateway online or offline. Include lock, sign-out, guest
+entry and a switch interrupted at the selection write. These are
+deliberately chosen fault combinations, not estimates of real-world rates.
+
+| Packaged account code | Exit before repair, 448 cases | Exit after repair, 448 cases |
+| --- | --- | --- |
+| 0.30.0 | 24 reopened, 8 more attempted renewal | No automatic renewal |
+| 0.31.0 | No automatic renewal | No automatic renewal |
+
+A failed change can now leave a restriction in the existing IndexedDB
+profile database. It holds only an action, schema version and digest
+specific to one grant. It is never a login credential. The worker checks
+it before opening an account and clears it after repair. A lock still
+needs deliberate verification. A sign-out still needs server confirmation.
+See the [storage contract](SECURITY-CORE.md#first-party-storage-lifetime-in-the-0310-staging-candidate).
+
+The paired tests distinguish three lost responses.
+
+- If the gateway committed a sign-out, a repeated request confirmed that
+  operation without a second call to the simulated provider.
+- If the provider lost its revocation reply, retry targeted only the
+  verified session. Without confirmation the desktop stayed signed out
+  locally with cleanup pending.
+- If the provider created a session but the exchange reply never arrived,
+  the gateway had no verified session identifier. No desktop opened and
+  no unrelated session was revoked. Only the simulator could identify
+  the outstanding session. Provider reconciliation remains open.
+
+Local checks passed 283 extension tests (including both 448-case runs),
+three packaging checks, 47 unchanged gateway broker tests and 190
+[paired scenarios](../tests/paired-recovery.mjs). The latter include
+118 loopback HTTP and SQLite cases with a simulated provider and 24
+upgrades each from 0.28.0, 0.29.0 and 0.30.0. The Chromium fixture
+exercises real profile IndexedDB and browser restarts while the simulated
+storage outage is still active. Check the workflow for this revision
+for browser evidence. [Reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+Staging ZIP SHA-256 `5d2cb3ff7cede6c7c6afca204ff6fded0808fe2e76c664a691a03ea68360064a`.
+The ordinary package stayed byte-identical. Only the version changed in
+the staging manifest. No new permissions or gateway revision.
+
+**Limits.** If all writes fail, a worker can lose its last in-memory
+restriction on termination. A crash before a write commits, erasure of
+the profile database or rollback of all local records is outside this
+result. A digest alone cannot revoke a session after its handle disappears.
+Keep the browser open and retry any failed action before leaving a device.
+Complete server rollback protection and live provider acceptance remain open.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

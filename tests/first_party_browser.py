@@ -152,7 +152,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.30.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.31.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -175,7 +175,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.30.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.31.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -325,6 +325,11 @@ def qualify_selection_failure(pw,config,root):
     flags="(await chrome.storage.local.get('smi.first-party.browser-fixture'))['smi.first-party.browser-fixture']"
     reject=f"const flags={flags};if((key===WORKSPACE_SELECTION_KEY&&flags?.blockSelection)||(key===DURABLE_KEY&&flags?.blockDisk))throw Error('synthetic write failure');"
     keep=f"if({flags}?.blockDisk)throw Error('synthetic removal failure');"
+    # The provider fixture and profile IndexedDB stay available while
+    # ordinary local and browser-session account writes are refused.
+    for change in ("await chrome.storage.session.set({[VOLATILE_KEY]:v})","await chrome.storage.session.remove(VOLATILE_KEY)"):
+        assert source.count(change)==1
+        source=source.replace(change,f"if({flags}?.blockSession)throw Error('synthetic session storage failure');"+change)
     worker.write_text(source.replace("'./account/client.js'","'./account/fixture-client.js'").replace(save,reject+save).replace(remove,keep+remove))
 
     ctx=launch(pw,config,directory,package)
@@ -376,9 +381,27 @@ def qualify_selection_failure(pw,config,root):
     finally:
         ctx.close()
     qualify_offline_storage(pw,config,root,package)
+    qualify_offline_storage(pw,config,root,package,abrupt=True)
 
-def qualify_offline_storage(pw,config,root,package):
-    directory=root/"combined-outage"
+def check_interruption(page,kind):
+    # Read only the stop entry. Return a boolean, never its contents or keys.
+    assert page.evaluate("""kind=>new Promise((resolve,reject)=>{
+      const request=indexedDB.open('smi-first-party-account-v1');
+      request.onerror=()=>reject(Error('Profile unavailable'));
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('key');
+        const slot=tx.objectStore('key').get('interrupted-stop-v8');
+        tx.onabort=()=>reject(Error('Profile read failed'));
+        tx.oncomplete=()=>{
+          const v=slot.result;db.close();
+          resolve(kind===null?v===undefined:v?.kind===kind&&v.schema===1&&
+            Object.keys(v).sort().join(',')==='kind,schema,tag'&&/^[A-Za-z0-9_-]{43}$/.test(v.tag));
+        };
+      };
+    })""",kind)
+
+def qualify_offline_storage(pw,config,root,package,abrupt=False):
+    directory=root/("exit-before-repair" if abrupt else "combined-outage")
     directory.mkdir()
     for marker in ("locked","revoke"):
         ctx=launch(pw,config,directory,package)
@@ -397,7 +420,7 @@ def qualify_offline_storage(pw,config,root,package):
             full=ctx.new_page()
             full.goto(ORIGIN+"/desktop.html")
             signed_in(full)
-            patch(full,{"blockSelection":True,"blockDisk":True,"offline":True})
+            patch(full,{"blockSelection":True,"blockDisk":True,"blockSession":abrupt,"offline":True})
             view,action=(popup,"Lock desktop") if marker=="locked" else (full,"Sign out")
             panel(view).get_by_role("button",name=action,exact=True).click()
             for page in (popup,full):
@@ -409,13 +432,27 @@ def qualify_offline_storage(pw,config,root,package):
               const d='smi.desktop-auth.continuation.v8',v='smi.desktop-auth.browser-session.v8';
               return (await chrome.storage.local.get(d))[d]?.kind==='active'&&
                      (await chrome.storage.session.get(v))[v]?.kind===kind;
-            }""",marker)
+            }""","active" if abrupt else marker)
+            check_interruption(full,marker)
             calls=state(full)["calls"]
             assert "renew" not in calls and calls.count("revoke")==int(marker=="revoke")
-            _restart_worker(ctx,full,ORIGIN+"/background.js")
-            assert status(full)["notice"]=="storage-interrupted"
-            patch(full,{"blockSelection":False,"blockDisk":False})
+            if abrupt:
+                # Nothing is repaired before closing. The old remembered
+                # record is still active and session storage will be lost.
+                ctx.close()
+                ctx=launch(pw,config,directory,package)
+                full=ctx.new_page()
+                full.goto(ORIGIN+"/desktop.html")
+                gate(full,"Desktop locked" if marker=="locked" else "Sign in to Superior MI")
+                check_interruption(full,marker)
+                assert state(full)["calls"]==calls
+            else:
+                _restart_worker(ctx,full,ORIGIN+"/background.js")
+            blocked=status(full)
+            assert blocked["notice"]=="storage-interrupted" and "accountLabel" not in blocked
+            patch(full,{"blockSelection":False,"blockDisk":False,"blockSession":False})
             assert "accountLabel" not in status(full)
+            check_interruption(full,None)
             assert full.evaluate("""async kind=>{
               const k='smi.desktop-auth.continuation.v8',r=(await chrome.storage.local.get(k))[k];
               return r?.kind===kind&&(kind==='locked'||Object.keys(r).sort().join(',')==='absoluteExpiresAt,handle,kind,ledgerId,schema');
@@ -437,7 +474,10 @@ def qualify_offline_storage(pw,config,root,package):
         assert not status(full)["canRetryRevocation"]
         calls=state(full)["calls"]
         assert "renew" not in calls and calls.count("interactive")==2 and calls.count("revoke")==2
-        print("PASS simultaneous storage and gateway outage, both surfaces, worker and browser restarts, explicit retry")
+        if abrupt:
+            print("PASS browser exit before storage recovery, existing IndexedDB stop blocks renewal and clears after repair")
+        else:
+            print("PASS simultaneous storage and gateway outage, both surfaces, worker and browser restarts, explicit retry")
     finally:
         ctx.close()
 

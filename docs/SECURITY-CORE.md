@@ -52,22 +52,40 @@ of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. From 0.20.0 the worker accepts a verified candidate only during the explicit sign-in/switch transaction and the router hydrates its scoped desktop before reporting ready. No renderer confirmation or identity authority is required. See ACCOUNT-QUALIFICATION.md for the current first-party session and continuation contract; earlier Connect restoration below is historical. Recovery is
 limited to an independently verified canonical subject.
 
-### First-party storage lifetime in the 0.29.0 staging candidate
+### First-party storage lifetime in the 0.31.0 staging candidate
 
 The workspace selection determines which view may be prepared. A durable
-continuation is a request to reverify. Only a current in-memory lease
-permits attachment. An interrupted transition to signed-out or guest
-mode can recover only the option to finish sign-out. A cleanup marker
-has no subject, email, theme, provider token or Remember flag.
+continuation requests verification. Only a current in-memory lease permits
+attachment. An interrupted transition to signed-out or guest mode can
+recover only the option to finish sign-out. A cleanup marker has no
+subject, email, theme, provider token or Remember flag.
 
-The worker checks deadlines when it runs and uses a single alarm for the
+The worker checks wall and elapsed time and uses a single alarm for the
 nearest relevant event. An alarm cannot authorize renewal. At the final
-deadline the worker removes references in session storage before clearing
-the persistent record. Desktop partitions and the installation key remain
-separate. If storage rejects cleanup, keep access closed and retry when
-the worker can read the records again. See [expiry evidence](ACCOUNT-QUALIFICATION.md#v8-expiry-and-interrupted-sign-out-0290)
-and the Chrome [alarm](https://developer.chrome.com/docs/extensions/reference/api/alarms)
-and [storage](https://developer.chrome.com/docs/extensions/reference/api/storage) lifecycle documentation.
+deadline remove active copies before their lock or revocation markers.
+Desktop partitions and the installation key remain separate.
+
+If the ordinary account stores cannot record a restriction, the worker
+tries one separate entry in the existing profile IndexedDB. Its only
+fields are a schema version, a restriction (lock, revocation or expiry)
+and a digest of the grant's random identifiers and deadline. It cannot
+identify a person, prove ownership, restore an account or authorize a
+provider call. Reads precede renewal. A damaged or unreadable entry
+blocks restoration. Compare the previous value in the write transaction
+before replacing or deleting it. A stale entry cannot restrict a different
+grant or weaken an existing sign-out into a lock.
+
+Request strict durability and wait for transaction completion. This
+improves recovery when a storage API fails. The same device still holds
+both stores. If neither can commit, preserve the restriction in memory,
+warn the operator, retry local persistence and keep the action failed.
+An immediate exit in this condition can lose the request. Recovery cannot
+guarantee sign-out after a whole-profile rollback or loss of all evidence.
+
+See the [interruption tests](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310),
+[Chrome extension storage](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies),
+[transaction durability](https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction)
+and [transaction completion](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event).
 
 ### Remember this browser
 

@@ -16,6 +16,8 @@ export const subjectOk=v=>typeof v==='string'&&/^user_[A-Za-z0-9]{1,128}$/.test(
 export const fault=code=>Object.assign(Error('Desktop authentication '+code),{code});
 const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
 const hash=async v=>encode(new Uint8Array(await crypto.subtle.digest('SHA-256',utf8.encode(v))));
+// Correlate an interrupted stop with one random grant. Never send the tag.
+export const stopTag=({ledgerId,handle,absoluteExpiresAt})=>hash(JSON.stringify([PROTOCOL,'stop',ledgerId,handle,absoluteExpiresAt]));
 const proofAlgorithm={name:'ECDSA',hash:'SHA-256'};
 export async function validatePair(pair){
  const {privateKey,publicKey}=pair??{};

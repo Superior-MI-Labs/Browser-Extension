@@ -1,12 +1,12 @@
 # Actual desktop account qualification, controlled staging only
 
-## Automated recovery candidate 0.30.0 · V8
+## Automated recovery candidate 0.31.0 · V8
 
 **Keep staging suspended. No browser installation is requested.** The new
 candidate is for isolated qualification. The installed 0.26.0 clients
 use V7 and cannot be paired with this gateway. The extension identity,
 installation key and account workspaces stay in place across the upgrade.
-The upgrade from V7 changes the test session keys. A V8 lock-only record requires 0.28.0 or later. Compact retry records require 0.29.0 or later. Never downgrade a profile with pending cleanup. A V7 grant cannot open a V8 desktop.
+The upgrade from V7 changes the test session keys. A V8 lock-only record requires 0.28.0 or later. Compact retry records require 0.29.0 or later. The profile stop entry requires 0.31.0. Never downgrade a profile with pending cleanup or an interrupted action. A V7 grant cannot open a V8 desktop.
 
 Run the regular suite in the extension checkout. To exercise real gateway
 HTTP and SQLite locally, use Node 24 and Python 3. Point the last command
@@ -23,8 +23,9 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform
 ```
 
 Each pinned **inner ZIP** adds 24 upgrade checks. Use separate checkouts
-of [0.28.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d0c42d619431371cfc326e0599af447d26)
-and [0.29.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/4270a051ce1e04d115e36d61dd21c8d58734b583)
+of [0.28.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d0c42d619431371cfc326e0599af447d26),
+[0.29.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/4270a051ce1e04d115e36d61dd21c8d58734b583)
+and [0.30.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7726ecb1436570f69e13e2a6e40256174c1fc077)
 with the same build commands above. The runner verifies the SHA-256
 before extraction. It loads the previous account modules on the same
 isolated profile, then switches to the current ones. Half of the cases
@@ -34,14 +35,15 @@ with storage intact.
 ```sh
 node tests/paired-recovery.mjs /path/to/Superior-MI-Platform \
   /path/to/0.28.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.29.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.29.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.30.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 The paired runner checks the gateway and CI pins, five module digests
-and the ZIP receipt. Its 70 base scenarios cover stale browser and database
+and the ZIP receipt. Its 118 base scenarios cover stale browser and database
 copies, dropped replies, restart during provider outages, retry timing,
 consent, sign-out, themes, clock changes, delayed wakeups and simultaneous
-storage and gateway failures.
+storage and gateway failures, browser exit before repair and lost provider replies.
 It runs independently of the build and Chromium workflow. The separate
 Chromium test uses a simulated outage at browser restart and checks that
 both surfaces hide the workspace until a single reconnect succeeds.
@@ -52,7 +54,10 @@ They inspect both storage areas and both surfaces before and after expiry.
 The combined outage test blocks disk writes and removal, stops the worker,
 allows disk recovery before exiting the browser, then verifies that
 server sign-out can be retried without opening a desktop.
-See [0.30.0 qualification](ACCOUNT-QUALIFICATION.md#v8-clock-and-storage-recovery-0300).
+The abrupt exit variant also blocks session writes and removal. It closes
+the disposable browser before recovery, reopens it with the failure still
+active and checks the profile stop entry before and after local repair.
+See [0.31.0 qualification](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310).
 Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270)
 and the [storage interruption checks](ACCOUNT-QUALIFICATION.md#v8-storage-interruption-candidate-0280)
 before considering live qualification. Never simulate data loss on a
@@ -70,7 +75,7 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.30.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52824595360), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.31.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52824595360), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 

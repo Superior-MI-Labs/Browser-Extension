@@ -5,7 +5,7 @@ import {validWorkspaceRequest} from './engine/permissions.js';
 import {RECOVERY_KEY} from './engine/recovery.js';
 import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './engine/workspace-router.js';
 import {createFirstPartyClient,ORIGIN} from './account/client.js';
-import {profileKeys} from './account/profile-key.js';
+import {profileKeys,interruptions} from './account/profile-key.js';
 import {createFirstPartySession,pruneExpiredV7,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from './account/controller.js';
 const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
@@ -24,7 +24,7 @@ const offers={load:async()=>{await sessionRestricted;return (await chrome.storag
 const alarm='smi-first-party-account-expiry';
 const hasPermission=()=>chrome.permissions.contains({permissions:['storage','alarms'],origins:[ORIGIN+'/*']});
 const client=createFirstPartyClient({api:chrome,keys:profileKeys});
-const session=createFirstPartySession({client,durable,volatile,offers,hasPermission,
+const session=createFirstPartySession({client,durable,volatile,offers,interruptions,hasPermission,
  onExpiry:async expires=>{
   if(expires===null){await chrome.alarms.clear(alarm);return}
   // A restarted worker may have lost an in-memory lease. Preserve an

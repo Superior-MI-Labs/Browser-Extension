@@ -1,6 +1,6 @@
 // Dedicated identity-only IndexedDB namespace. Load never generates/replaces a key.
 // All data stay inside the extension; do not expose this store to app/renderer APIs.
-import {validatePair,fault} from './client.js';
+import {validatePair,fault,exact} from './client.js';
 const DB='smi-first-party-account-v1',STORE='key',ID='profile',MISSING=Symbol('missing');
 function open(){
  return new Promise((resolve,reject)=>{
@@ -11,12 +11,13 @@ function open(){
   r.onerror=r.onblocked=fail;
  });
 }
-async function transact(mode,fn){
+async function transact(mode,fn,id=ID){
  const db=await open();
  try{return await new Promise((resolve,reject)=>{
-  const tx=db.transaction(STORE,mode),s=tx.objectStore(STORE);let result;
+  const options=id!==ID&&mode==='readwrite'?{durability:'strict'}:undefined;
+  const tx=db.transaction(STORE,mode,options),s=tx.objectStore(STORE);let result;
   tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(fault('storage'));
-  const cursor=s.openCursor(ID);cursor.onsuccess=()=>{try{result=fn(s,cursor.result===null?MISSING:cursor.result.value)}catch{tx.abort()}};
+  const cursor=s.openCursor(id);cursor.onsuccess=()=>{try{result=fn(s,cursor.result===null?MISSING:cursor.result.value)}catch{tx.abort()}};
  })}finally{db.close()}
 }
 const read=()=>transact('readonly',(_s,v)=>v);
@@ -30,4 +31,22 @@ export const profileKeys=Object.freeze({
   const selected=await transact('readwrite',(s,v)=>{if(v!==MISSING)return v;s.add(pair,ID);return pair});
   return checked(selected);
  }
+});
+
+// An independent write path for a failed stop. No key material, grant,
+// subject or account settings. Only the session worker reads this slot.
+const STOP='interrupted-stop-v8';
+export const interruptions=Object.freeze({
+ load:()=>transact('readonly',(_s,v)=>{
+  if(v===MISSING)return null;
+  if(v===null||v===undefined)throw fault('storage');
+  return v;
+ },STOP),
+ replace:(before,after)=>transact('readwrite',(store,value)=>{
+  const same=before===null?value===MISSING:exact(value,['schema','kind','tag'])&&
+   value.schema===before.schema&&value.kind===before.kind&&value.tag===before.tag;
+  if(!same)throw fault('storage');
+  if(after===null)store.delete(STOP);
+  else store.put(after,STOP);
+ },STOP)
 });

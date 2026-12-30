@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [0.28.0.zip] [0.29.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [0.28.0.zip] [0.29.0.zip] [0.30.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -37,7 +37,7 @@ assert.equal(receipt.gatewayCI,52824595360);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.30.0');
+assert.equal(receipt.version,'0.31.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -63,6 +63,7 @@ const currentBuild={createFirstPartyClient,createFirstPartySession,createFirstPa
 const pins=new Map([
  ['67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42','0.28.0'],
  ['7ec16045ac0e77a97535824ae9d6cec940b4c68d7c6069fd9dfce37a1441f21f','0.29.0'],
+ ['893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc','0.30.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of process.argv.slice(3)){
@@ -92,7 +93,7 @@ async function fixture(t,build=currentBuild){
  const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
  let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
  let ledger,server,db=join(dir,'original.db'),scheduled=[],visits=0;
- const sessions=new Map(),revoked=[];
+ const sessions=new Map(),revoked=[],operations=[];
  const provider={
   async exchange(){
    const sid='session_'+(++visits),refreshToken='synthetic-refresh-'+visits;
@@ -137,6 +138,7 @@ async function fixture(t,build=currentBuild){
  const clientTime=()=>time+clockOffset;
  const fetchImpl=async(url,init)=>{
   const u=new URL(url);assert.equal(u.origin,ORIGIN);
+  operations.push(u.pathname.split('/').at(-1));
   if(offline)throw new TypeError('simulated gateway outage');
   const response=await send(u.pathname,init);
   if(loseReply===u.pathname&&response.ok){
@@ -155,12 +157,16 @@ async function fixture(t,build=currentBuild){
    return {id:1,url:landing};
   },get:async()=>({url:landing}),remove:async()=>{}}};
  const durable=port(),selectionRepository=port(),localRepository=port(),accounts=new Map();
- let volatile=port(),offers=port(),controller,router;
+ let volatile=port(),offers=port(),controller,router,stop=null;
+ const interruptions={
+  load:async()=>structuredClone(stop),
+  replace:async(before,after)=>{assert.deepEqual(stop,before);stop=structuredClone(after)}
+ };
  const status=()=>controller.run({channel:ACCOUNT_CHANNEL,op:'status'});
  async function boot(browser=false){
   if(browser){volatile=port();offers=port()}
   const client=build.createFirstPartyClient({api,keys,fetchImpl,now:clientTime});
-  const session=build.createFirstPartySession({client,durable,volatile,offers,now:clientTime,elapsedNow:now});
+  const session=build.createFirstPartySession({client,durable,volatile,offers,interruptions,now:clientTime,elapsedNow:now});
   router=createWorkspaceRouter({selectionRepository,localRepository,accountSession:session,
    accountRepository:id=>{if(!accounts.has(id))accounts.set(id,port());return accounts.get(id)},
    makeAuthority:args=>createAuthority({...args,registry,readGrants:async()=>({permissions:['storage','alarms']})})});
@@ -168,16 +174,16 @@ async function fixture(t,build=currentBuild){
   await controller.restoreForBoot();return status();
  }
  await boot();
- return {status,boot,restart,revoked,provider,visits:()=>visits,choose:next=>subject=next,
+ return {status,boot,restart,revoked,provider,operations,stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
   upgrade:browser=>{build=currentBuild;return boot(browser)},
   async retryFields(){return Object.keys(await durable.load()).sort()},
   async references(){
    return [(await durable.load())?.handle,(await volatile.load())?.handle,await offers.load()].some(Boolean);
   },
   blockSelection:v=>selectionRepository.block(v),
-  outage:mode=>{
+  outage:(mode,disconnected=!!mode)=>{
    selectionRepository.block(!!mode);durable.block(!!mode);
-   volatile.block(mode==='all');offline=!!mode;
+   volatile.block(mode==='all');offline=disconnected;
   },
   shiftClock:ms=>clockOffset+=ms,
   loseNext:op=>{loseReply='/desktop-auth/'+op},
@@ -502,5 +508,105 @@ for(const remember of [false,true])for(const change of ['rewind','sleep','stalle
   assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),1);
   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
   assert.ok((await f.run('signOut')).ok);
+ });
+}
+
+// Simulate losing the worker or whole browser before any repair. Keep the
+// profile key and the independent stop slot across both, just as in Chromium.
+for(const remember of [false,true])for(const mode of ['local','all'])for(const browser of [false,true])for(const action of ['lock','signIn','signOut','useLocal']){
+ test('immediate exit during '+action+', blocked '+mode+', browser exit '+browser+', Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');await f.advance(3000);
+  const logout=action==='signOut'||action==='useLocal';
+  f.outage(mode);
+  assert.deepEqual(await f.run(action,{},action==='useLocal'),{ok:false,notice:'storage-interrupted'});
+  const before=f.operations.length;
+  if(remember)assert.equal(f.stop()?.kind,logout?'revoke':'locked');
+  await f.restart();f.outage(null);
+  const s=await f.boot(browser);
+  assert.equal(f.operations.length,before);assert.equal(f.visits(),1);
+  assert.ok(!s.accountLabel);assert.equal(await f.theme(),undefined);
+  assert.deepEqual(f.revoked,[]);assert.equal(f.stop(),null);
+  if(browser&&!remember){
+   assert.equal(s.status,'signed-out');assert.ok(!s.canRecheck&&!s.remembered);
+   assert.equal(await f.references(),false);
+  }else if(logout){
+   assert.ok(s.canRetryRevocation&&!s.canRecheck&&!s.remembered);
+   assert.ok((await f.run('retryRevocation')).ok);assert.deepEqual(f.revoked,['session_1']);
+  }else{
+   assert.equal(s.workspaceMode,'locked');assert.ok(s.canRecheck);
+   assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),2);
+   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+   assert.ok((await f.run('signOut')).ok);
+  }
+ });
+}
+
+for(const mode of ['local','all'])for(const action of ['signOut','useLocal'])for(const dropped of [false,true]){
+ test('gateway committed '+action+' before browser exit, blocked '+mode+', lost reply '+dropped,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember:true})).ok);
+  await f.advance(3000);
+  f.outage(mode,false);
+  if(dropped)f.loseNext('revoke');
+  assert.equal((await f.run(action,{},action==='useLocal')).notice,'storage-interrupted');
+  assert.deepEqual(f.revoked,['session_1']);assert.equal(f.stop()?.kind,'revoke');
+  await f.restart();f.outage(null);
+  const s=await f.boot(true);
+  assert.ok(s.canRetryRevocation&&!s.canRecheck&&!s.accountLabel);
+  assert.ok(!f.operations.includes('renew'));assert.equal(await f.theme(),undefined);
+  assert.ok((await f.run('retryRevocation')).ok);
+  assert.equal(f.operations.filter(v=>v==='revoke').length,2);
+  assert.deepEqual(f.revoked,['session_1']);assert.equal(f.stop(),null);
+  assert.equal((await f.boot(true)).status,'signed-out');
+ });
+}
+
+// Distinguish lost replies from the provider to the gateway from responses
+// lost after the gateway already committed. Only verified ownership permits
+// cleanup. The fixture can see the orphan, the gateway cannot identify it.
+for(const remember of [false,true]){
+ for(const replacing of [false,true])test('provider exchange completed without a reply, switch '+replacing+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  if(replacing){
+   assert.ok((await f.run('signIn',{remember})).ok);await f.theme('forest');
+   await f.advance(3000);f.choose('user_B');
+  }
+  const exchange=f.provider.exchange;let unknown;
+  f.provider.exchange=async()=>{
+   unknown=(await exchange()).sid;
+   throw contract.fault('unavailable');
+  };
+  const result=await f.run('signIn',{remember});
+  assert.deepEqual(result,{ok:false,notice:'unavailable'});assert.ok(unknown);
+  assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
+  f.provider.exchange=exchange;await f.restart();await f.advance(120000);
+  const visits=f.visits(),state=await f.boot(remember);
+  assert.equal(f.visits(),visits);assert.ok(!state.accountLabel);assert.deepEqual(f.revoked,[]);
+  if(replacing){
+   assert.ok(state.canRecheck);assert.equal(state.workspaceMode,'locked');
+   f.choose('user_A');assert.ok((await f.run('recheck')).ok);
+   assert.equal(await f.theme(),'forest');
+  }else{
+   assert.equal(state.status,'signed-out');
+   assert.ok((await f.run('signIn',{remember})).ok);
+  }
+  assert.ok((await f.run('signOut')).ok);assert.ok(!f.revoked.includes(unknown));
+  assert.equal(f.visits(),visits+1);
+ });
+ for(const confirmed of [true,false])test('lost provider revocation, later confirmation '+confirmed+', Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  const attempts=[];
+  f.provider.revoke=async sid=>{
+   attempts.push(sid);
+   if(attempts.length===1)throw contract.fault('unavailable');
+   return confirmed;
+  };
+  assert.equal((await f.run('signOut')).notice,'revocation-pending');
+  await f.restart();const s=await f.boot(true);
+  assert.ok(s.canRetryRevocation&&!s.canRecheck&&!s.accountLabel);
+  assert.equal((await f.run('retryRevocation')).ok,confirmed);
+  assert.equal((await f.status()).canRetryRevocation,!confirmed);
+  assert.deepEqual(attempts,['session_1','session_1']);
+  assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
  });
 }

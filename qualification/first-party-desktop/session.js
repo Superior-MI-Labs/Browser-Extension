@@ -1,7 +1,7 @@
 // First-party session port. One record is the source of restoration intent;
 // a fresh in-memory lease is the ONLY source of workspace authority.
 // The durable port must be worker-only, atomic per write, and exclude backups.
-import {ORIGIN,exact,opaque,subjectOk,validateReceipt,validatePending,fault} from './client.js';
+import {ORIGIN,exact,opaque,stopTag,subjectOk,validateReceipt,validatePending,fault} from './client.js';
 import {DURABLE_KEY,VOLATILE_KEY} from './record-keys.js';
 export {DURABLE_KEY,VOLATILE_KEY};
 const disabled=Object.freeze({schema:1,kind:'disabled'});
@@ -36,7 +36,52 @@ const revocation=({ledgerId,handle,absoluteExpiresAt})=>({schema:1,kind:'revoke'
 // Cleanup needs the exact grant only. Admission still checks identity and consent.
 const sameGrant=(a,b)=>a.ledgerId===b.ledgerId&&a.handle===b.handle&&a.absoluteExpiresAt===b.absoluteExpiresAt;
 const matches=(a,b)=>sameGrant(a,b)&&a.subject===b.subject&&a.remember===b.remember;
-export function createFirstPartySession({client,durable,volatile,offers,now=Date.now,elapsedNow=()=>performance.now(),onExpiry=async()=>{},hasPermission=async()=>true}){
+// The existing profile database can sometimes commit when chrome.storage
+// cannot. This slot can only restrict a matching grant. The worker queue
+// serializes access and a compare-and-replace guards cleanup.
+function stopJournal(port){
+ let cached;
+ async function load(){
+  if(!port)return null;
+  if(cached===undefined){
+   const value=await port.load();
+   if(value!==null&&(!exact(value,['schema','kind','tag'])||value.schema!==1||
+      !['locked','revoke','expired'].includes(value.kind)||!opaque(value.tag)))throw fault('storage');
+   cached=value;
+  }
+  return cached;
+ }
+ async function replace(next){
+  try{await port.replace(cached,next);cached=next}
+  catch(error){cached=undefined;throw error}
+ }
+ async function save(r,kind){
+  if(!port)return;
+  const prior=await load(),tag=await stopTag(r);
+  // A second interruption can strengthen an earlier restriction only.
+  if(prior?.tag===tag&&(prior.kind===kind||prior.kind==='expired'||kind==='locked'))return;
+  await replace({schema:1,kind,tag});
+ }
+ async function restriction(r,d){
+  const marker=await load();
+  if(!marker)return null;
+  if(r.handle&&marker.tag===await stopTag(r)){
+   if(marker.kind==='expired')return 'expired';
+   // A restriction in browser-session storage alone cannot survive exit.
+   const lockSaved=marker.kind==='locked'&&(d.kind==='locked'||d===disabled&&r.kind==='locked');
+   if(d.kind!=='revoke'&&!lockSaved)return marker.kind;
+  }
+  // The durable store has the restriction, or the target is gone. A failed
+  // deletion is safe and will be retried on the next read.
+  await replace(null).catch(()=>{});
+  return null;
+ }
+ async function resolved(r){
+  if(cached&&cached.tag===await stopTag(r))await replace(null);
+ }
+ return {save,restriction,resolved};
+}
+export function createFirstPartySession({client,durable,volatile,offers,interruptions,now=Date.now,elapsedNow=()=>performance.now(),onExpiry=async()=>{},hasPermission=async()=>true}){
  let ephemeralOffer=null;
  const previews=offers??{load:async()=>ephemeralOffer,save:async v=>{ephemeralOffer=v}};
  let lease=null,epoch=0,tail=Promise.resolve(),working=false,interactive=null;
@@ -77,18 +122,30 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
  }
  // If even removals fail, the current worker can still deny restoration.
  // Only the matching grant can be restricted. A new login never inherits it.
+ const journal=stopJournal(interruptions);
  let pendingFence=null;
  async function readPair(){
   const d=decode(await durable.load()),v=decode(await volatile.load());
   if(pendingExpiry&&!sameGrant(d,pendingExpiry)&&!sameGrant(v,pendingExpiry))pendingExpiry=null;
   // Durable revocation supersedes a surviving volatile receipt. A copied or
   // conflicting record is not a request to repair or restore another session.
-  if(d.kind==='revoke'||d===detached){pendingFence=null;return {r:d,d,v}}
-  if(d!==disabled&&!d.remember)throw fault('storage');
-  if(v===detached)throw fault('storage');
-  if(d!==disabled&&v!==disabled&&!(v.kind==='revoke'?sameGrant(d,v):matches(d,v)))throw fault('storage');
-  // A failed local write can leave a more restrictive session-only record.
-  let r=v.kind==='revoke'||v.kind==='locked'||d===disabled?v:d;
+  let r=d;
+  if(d.kind!=='revoke'&&d!==detached){
+   if(d!==disabled&&!d.remember)throw fault('storage');
+   if(v===detached)throw fault('storage');
+   if(d!==disabled&&v!==disabled&&!(v.kind==='revoke'?sameGrant(d,v):matches(d,v)))throw fault('storage');
+   if(v.kind==='revoke'||v.kind==='locked'||d===disabled)r=v;
+  }
+  let stop;
+  try{stop=await journal.restriction(r,d)}
+  catch(error){
+   // Never renew an account while a previous stop cannot be ruled out.
+   // Local guest entry and cleanup do not require reading a credential.
+   if(r.kind==='active'||r.kind==='locked')throw error;
+  }
+  if(stop==='expired')pendingExpiry=revocation(r);
+  if(stop==='revoke')r=revocation(r);
+  if(stop==='locked'&&r.kind==='active')r={...r,kind:'locked'};
   if(pendingFence){
    if(!sameGrant(pendingFence,r)||r.kind==='revoke'||r.kind===pendingFence.kind)pendingFence=null;
    else r=pendingFence.kind==='revoke'?pendingFence:{...r,kind:'locked'};
@@ -114,10 +171,12 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    if(!diskFirst&&d!==disabled)await clearPort(durable);
   }catch(error){
    pendingExpiry=revocation(r);
+   await journal.save(r,'expired').catch(()=>{});
    await schedule(now()+60000);
    throw error;
   }
   pendingFence=pendingExpiry=null;
+  await journal.resolved(r).catch(()=>{});
  }
  async function markPending(p){
   try{await durable.save(revocation(p))}
@@ -151,6 +210,8 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    try{await port.save(marker)}
    catch{
     pair.interrupted=true;
+    // The profile database may have recovered since the failed action.
+    await journal.save(r,marker.kind).catch(()=>{});
     // Session storage may recover sooner than disk.
     if(port===durable&&v.kind!==marker.kind){
      try{await volatile.save(marker)}catch{/* the worker still denies renewal */}
@@ -159,6 +220,7 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    }
    pendingFence=null;
    if(port===durable&&v!==disabled)await clearPort(volatile);
+   await journal.resolved(r).catch(()=>{});
    return marker;
   }
   if((d.kind==='revoke'||d===detached)&&v!==disabled)await clearPort(volatile);
@@ -175,6 +237,9 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
   pendingFence={...revocation(p),kind};
   try{await saveRestriction(p,kind)}
   catch(error){
+   // Wait for the fallback transaction before reporting the failed action.
+   // If that also fails, the in-memory restriction and warning still apply.
+   await journal.save(p,kind).catch(()=>{});
    // The user can close the popup before it requests another status.
    await schedule(Math.min(p.absoluteExpiresAt,now()+60000));
    throw error;
