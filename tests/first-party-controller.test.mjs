@@ -1101,3 +1101,35 @@ test('closed and unregistered views cannot change a warm account desktop',async(
  assert.ok((await change('new')).ok);
  assert.equal((await f.boot('new')).state.theme.preset,'forest');
 });
+
+// Run the critical failure timing in ordinary branch CI, even when the
+// separate checkout needed for the paired release suite is unavailable.
+for(const remember of [false,true])for(const browser of [false,true])for(const op of ['lock','signOut']){
+ test('writes recover before the next boot, '+op+', browser exit '+browser+', Remember '+remember,async()=>{
+  const f=fixture();assert.ok((await f.cmd('signIn',{remember})).ok);
+  const popup=await f.boot('popup'),full=await f.boot('full');
+  assert.ok(popup.ok&&full.ok);
+  assert.ok((await f.close('popup')).ok);
+  assert.ok((await theme(f,full,'forest')).ok);
+  f.saveFault('all');f.removeFault('all');f.stopFault('write');f.offline(true);
+  assert.deepEqual(await f.cmd(op),{ok:false,notice:'storage-interrupted'});
+  // No status, cleanup or retry between the failed stop and worker loss.
+  const calls=[...f.calls],reads=f.reads.length;
+  if(browser)f.volatile.clear();
+  f.saveFault(null);f.removeFault(null);f.stopFault(null);f.offline(false);
+  const w=f.worker();
+  const [a,b]=await Promise.all([w.boot('full'),w.boot('popup')]);
+  assert.ok(!a.ok&&!b.ok&&!a.state&&!b.state);
+  const state=await w.cmd('status');
+  assert.ok(!state.accountLabel&&!state.canRetryRevocation);
+  assert.equal(state.status,browser&&!remember?'signed-out':'verification-required');
+  assert.equal(state.canRecheck,!browser||remember);
+  assert.ok(!f.reads.slice(reads).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  assert.deepEqual(f.calls,calls);
+  assert.equal(await w.session.acquireScope(),null);
+  // Re-enter only after an explicit action. The stored theme must survive.
+  assert.ok((await w.cmd(state.canRecheck?'recheck':'signIn')).ok);
+  assert.deepEqual(f.calls.slice(calls.length),['interactive']);
+  assert.equal((await w.boot('fresh')).state.theme.preset,'forest');
+ });
+}

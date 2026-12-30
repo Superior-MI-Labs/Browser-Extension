@@ -1112,7 +1112,20 @@ upgrades per layout from 0.28.0 through 0.33.0. Backup recovery tests
 now explicitly reconnect the protected offline view before cold boot.
 The ordinary desktop is unchanged. The account ZIP SHA-256 is
 `43c03e7ad489f56671d52919a93be47bfe7aa4dc21bd5cfd7f28fd16960a8f3a`.
-Use the Chromium workflow on this revision for browser evidence.
+The [first 0.34.0 run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52859979508)
+on [1651715](https://github.com/Superior-MI-Labs/Browser-Extension/commit/1651715326e9338d164d7fa1e4992bc699864e4e)
+passed. Both downloaded inner ZIPs matched the local builds byte for byte.
+Chromium checked offline denial on the unmodified account package.
+Disposable profiles with simulated provider transport confirmed the
+last clean close, browser restart, interrupted worker recovery, lock and
+sign-out with every write blocked, and restoration of writes before
+the next boot without automatic access or a guessed revocation.
+
+The follow-up adds eight cases to the normal extension test suite so
+the critical timing runs on every branch push without a Platform checkout.
+Test both browser and worker loss in Chromium and check keyboard order,
+focus and opt-in on the popup and a short high-contrast sign-in screen.
+Keep the full paired release check separate.
 
 A surviving lock proves only local closure. If the sign-out request
 itself could not be saved or sent, provider cleanup is unconfirmed.

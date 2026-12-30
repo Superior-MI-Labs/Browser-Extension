@@ -143,6 +143,43 @@ def enter(page,remember=True):
     expect(page.get_by_role("button",name="Continue with verified account")).to_have_count(0)
     assert not any(p.url.startswith(BINDING["redirectUri"]) for p in page.context.pages)
 
+def check_entry_keyboard(page,*,mini):
+    """Use the actual account package, including the longer Remember label."""
+    page.bring_to_front()
+    page.set_viewport_size({"width":780,"height":570} if mini else {"width":320,"height":250})
+    if not mini:
+        page.emulate_media(forced_colors="active",reduced_motion="reduce")
+        assert page.evaluate("matchMedia('(forced-colors:active)').matches && matchMedia('(prefers-reduced-motion:reduce)').matches")
+    entry=page.get_by_role("region",name="Sign in to Superior MI")
+    remember=entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)",exact=True)
+    expect(remember).to_be_enabled()
+    expect(remember).not_to_be_checked()
+    assert entry.evaluate("""e=>{
+      e.scrollTop=0;
+      const card=e.querySelector('.entry-card');
+      return e.scrollWidth<=e.clientWidth+1 && card.scrollWidth<=card.clientWidth+1 &&
+        card.getBoundingClientRect().top>=e.getBoundingClientRect().top-1;
+    }""")
+    entry.get_by_role("heading",name="Sign in to Superior MI").focus()
+    controls=[remember,entry.get_by_role("button",name="Sign in with Google",exact=True),
+              entry.get_by_role("button",name="Continue locally",exact=True)]
+    if mini:
+        controls.append(entry.get_by_role("link",name="Open full desktop"))
+    for control in controls:
+        page.keyboard.press("Tab")
+        expect(control).to_be_focused()
+        expect(control).to_be_in_viewport(ratio=1)
+        assert control.evaluate("""e=>e.matches(':focus-visible') &&
+            getComputedStyle(e).outlineStyle!=='none' && parseFloat(getComputedStyle(e).outlineWidth)>=2""")
+        if control is remember:
+            page.keyboard.press("Space")
+            expect(remember).to_be_checked()
+            page.keyboard.press("Space")
+            expect(remember).not_to_be_checked()
+    page.keyboard.press("Shift+Tab")
+    expect(controls[-2]).to_be_focused()
+    assert status(page)["status"]=="signed-out"
+
 def qualify_first_party_desktop(pw,config):
     with TemporaryDirectory(prefix="smi-first-party-exact-") as tmp:
         root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
@@ -172,6 +209,9 @@ def qualify_first_party_desktop(pw,config):
             page.get_by_role("button",name="Account · guest").click()
             page.get_by_role("button",name="Return to sign-in").click()
             gate(page);gate(popup)
+            check_entry_keyboard(page,mini=False)
+            check_entry_keyboard(popup,mini=True)
+            print("PASS account keyboard order, Remember toggle, visible focus, popup and short high-contrast sign-in")
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
@@ -472,8 +512,8 @@ def qualify_selection_failure(pw,config,root):
 
 def qualify_recovered_restart(pw,config,root,package):
     """Lose the original worker, then recover every write before the next boot."""
-    for logout in (False,True):
-        directory=root/("recovered-logout" if logout else "recovered-lock")
+    for browser,logout in ((False,False),(False,True),(True,False),(True,True)):
+        directory=root/(("browser-" if browser else "worker-")+("recovered-logout" if logout else "recovered-lock"))
         directory.mkdir()
         ctx=launch(pw,config,directory,package)
         try:
@@ -494,7 +534,13 @@ def qualify_recovered_restart(pw,config,root,package):
             # Only change the fixture flags. No app message until reload.
             patch(page,{key:False for key in flags})
             check_interruption(page,"locked")
-            page.reload()
+            if browser:
+                ctx.close()
+                ctx=launch(pw,config,directory,package)
+                page=ctx.new_page()
+                page.goto(ORIGIN+("/popup.html" if logout else "/desktop.html"))
+            else:
+                page.reload()
             gate(page,"Desktop locked")
             assert "accountLabel" not in status(page)
             expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
@@ -504,7 +550,7 @@ def qualify_recovered_restart(pw,config,root,package):
             assert state(page)["calls"]==before+["revoke"]
         finally:
             ctx.close()
-    print("PASS total account write refusal, worker loss, all writes restored before boot, no automatic access or guessed logout")
+    print("PASS total account write refusal, worker or browser loss, all writes restored before boot, no automatic access or guessed logout")
 
 def qualify_unsaved_stop(pw,config,root,package):
     """The pre-existing lock survives even if the sign-out cannot be saved."""
