@@ -310,3 +310,11 @@ pages and reports the outcome at the entry screen. An unrelated navigation
 must stay open. New V5 continuation keys require fresh entry while keeping
 the extension identity, installation key and account workspace storage.
 See [the V5 trial](PERSONAL-DESKTOP-LIVE-TEST.md) before activating staging.
+
+#### 0.24.0 evidence, live acceptance pending
+
+- [Gateway e349db5](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e349db5e04c184bd7f8d49e70b45fda38cac68fc) and [CI 52690570980](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52690570980) passed. Locally, all 24 desktop and 43 shared tests passed, along with source parity and package boundary checks. Three of the new regressions failed against V4 before the ownership change.
+- [Extension 0e9d251](https://github.com/Superior-MI-Labs/Browser-Extension/commit/0e9d2513dad1490061edf58728dca92b94d5012e) and [CI 52690808814](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52690808814) passed. The 163 Node and three package checks passed locally. CI supplied isolated Chromium evidence for the packaged extension, including the simulated mismatch and denial return tabs, lock, retry, profile separation and restart. The local browser executable was unavailable.
+- The local pairing harness used the actual V5 gateway and packaged worker modules with simulated browser APIs and identities. All 34 lifecycle checks and 22 additional repeated-session observations passed. No Google picker, user interaction or real account acceptance is inferred from these results.
+- [CI artifact and receipt](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52690808814/artifacts/18216071213) verified against GitHub digest `sha256:b58751c575c1a52e6853f1e59215320d64a9ec994a3bf20aa95c3d6a4a5c8773`. The inner test ZIP matched the independent build byte for byte with SHA-256 `897c91b5ca345794641bb2e77a824d1c9a70347582ffb6156056a18368605836`. The manifest differs from 0.23.0 only by version.
+- The staging service is suspended with activation disabled. Live chooser behavior, reciprocal account selection, same-account rejection, unlock, opt-in/out, expiry and revocation still require the controlled trial. No release or production migration.
