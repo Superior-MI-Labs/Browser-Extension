@@ -416,3 +416,33 @@ provider cannot establish live Google behavior or actual toolbar dismissal.
 - The packaged worker and V7 broker passed 132 paired lifecycle checks plus 40 additional checks with simulated profiles, browser APIs and provider. The local Chromium binary was unavailable, so browser evidence is from CI.
 - [Artifact 18219657324](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52699746190/artifacts/18219657324) matched GitHub digest `sha256:8899b630ae625c774ecb9d8c688300b642a90a1e4bba581c2e5fe92ae8c6b781`. The inner ZIP matched the independent build byte for byte, SHA-256 `0d7af79960ddcc56b0feb4053d24a203ed6620ffbb0d874e8087d88301fe6809`. The manifest changed only in version.
 - Live Google and WorkOS, the actual toolbar popup in Chrome and Vivaldi, and server cleanup in the controlled window remain unverified. Staging stays suspended until both installs are ready. No production deployment or release.
+
+#### 0.26.0 first live trial on December 30, 2026
+
+**Closed with partial evidence.** The operator reported toolbar sign-in and
+same-account selection without lockout in Chrome and Vivaldi. The isolated
+V7 gateway logged five tickets and five acceptances during the trial, two
+sign-ins, one switch, one stay and one unlock. The single stay event cannot
+independently confirm the same action in each browser. These counts do not
+prove which browser showed a given screen, the number of chooser visits,
+theme recovery or Remember behavior.
+
+The gateway cutoff was 17:54:50 UTC. Render suspension and a disabled
+activation setting were recorded without a new deployment. A read-only
+comparison of staging events through 18:46 UTC matched four revocations to
+five session creations for this application during the trial. One creation
+lacks a matching revocation event at that checkpoint. That observation
+alone cannot establish the current session state. Keep provider cleanup
+open and reconcile only this application's trial sessions. No provider
+account changes were made during this review.
+
+Continue with the [remaining browser checks](PERSONAL-DESKTOP-LIVE-TEST.md).
+Live cancellation, alternate unlock, workspace isolation, persistence,
+explicit logout and cleanup still require verification. The ordinary local
+package, website and production remain independent of this test.
+
+#### Phase 1 regression evidence on December 30, 2026
+
+[The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.
+
+[The corrected run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52816194247) at [104103d](https://github.com/Superior-MI-Labs/Browser-Extension/commit/104103d95cf191bc8d42441ef713c7c6c69e228f) passed all 169 Node tests, packaging, Chromium and upgrade checks. The 0.26.0 staging ZIP digest matched the pre-trial build above. Two additional deterministic cases exercise the exact confirmation deadline without an alarm and loss of pending offers on full browser restart, both with and without Remember. Chromium with a simulated provider verified a restart while locked with an offer, cancellation during unlock, original account recovery and popup sign-out retiring both fixture grants across views. Live provider cleanup remains a separate check.

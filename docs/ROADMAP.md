@@ -6,6 +6,38 @@ Focus approved 2026-12-26: finish a professional, standalone browser-extension d
 
 The user accepted the [Security Core decision record](SECURITY-CORE.md), themed login/guest entry, persistent session restoration and explicit lock/logout. Thorough completion and real qualification take priority over date or version targets. Extend the existing managers rather than duplicate them; do not ship additional product apps or revive legacy integration.
 
+## Ecosystem roadmap
+
+Approved direction, December 30, 2026. **Phase 1 is active.** The ten V1 milestones below all belong to Phase 1. Later phases describe the intended sequence and the evidence for moving forward. They do not authorize a website refactor, a new service, new permissions, spending or a public release.
+
+The goal is for an independent creator to ship a useful application, update it and let people take their data elsewhere without asking us to rewrite either desktop. Follow the [architectural principles](https://github.com/Superior-MI-Labs/.github/blob/main/docs/architecture/CONSTITUTION.md) and the [Hub product boundary](https://github.com/Superior-MI-Labs/Superior-MI-Web/blob/main/docs/decisions/0004-hub-desktop-product-boundary.md).
+
+| Phase | Work | Evidence to move forward |
+| --- | --- | --- |
+| 1. Desktop Engine V1 | Finish the extension desktop, account lifecycle, recovery, Security Core and release checks. | Close all ten V1 milestones with independent popup and full-tab checks, live identity evidence and explicit release acceptance. |
+| 2. Common standards | Define versioned app and service descriptions, permissions, resource references, theme roles, accessibility rules and compatibility tests in [Framework](https://github.com/Superior-MI-Labs/Superior-MI-Framework). | Independent test views agree on behavior, reject unsupported versions safely and work without a sibling checkout. Extract only proven reusable logic. |
+| 3. Developer tools and distribution | Use the [SDK](https://github.com/Superior-MI-Labs/Superior-MI-SDK) for templates, validation and packaging. Use [Registry](https://github.com/Superior-MI-Labs/Superior-MI-Registry) for publisher identity, release metadata, compatibility and update channels. | A developer can build an example in its own repo. A supported host can verify its signed release, reject an incompatible or altered update, and recover the last good version without losing data. |
+| 4. Independent pilots | Start with a versioned [Visual Atlas](https://github.com/Superior-MI-Labs/Superior-MI-Icon-Atlas) pack in two disposable views. Then test a small independently maintained app. | New content appears without changing either desktop. Existing references stay pinned. The app separately proves installation, scoped access, update, rollback, revocation and removal. |
+| 5. Additional environments | Evaluate adoption in Hub and feasibility of a native desktop separately. Explore mobile access where useful. | Each approved host can build, launch, restore and update independently. Hub keeps real URLs and works without the extension. Device access requires its own review. |
+| 6. Publishing and business tools | Explore [Hosting](https://github.com/Superior-MI-Labs/Superior-MI-Hosting), custom domains, public or private catalogs and organization workspaces. Start with static publishing or independent app links. | Demonstrate publisher and business isolation, bounded costs, export, recovery and access removal. Review third-party execution, marketplace operations and commerce separately before enabling them. |
+
+### Rules for future integrations
+
+- Each environment owns its presentation, navigation, session and storage. One shell owns the taskbar. Share focused contracts and tested libraries in pinned versions. Keep web, extension and future native releases independent.
+- A Superior MI account identifies the person. Each resource owner checks authorization, current organization membership where applicable and explicit grants. Installing an app or opening a link conveys no authority. Local work stays local unless the user chooses to share it.
+- Support independent distribution. Store listing stays optional. Distinguish hosted web deployments, validated data packs and executable changes. Each host applies its own installation rules. The extension loads only reviewed packaged logic. Test publisher verification, update compatibility, recovery and storage migration on each supported channel before promising auto-updates.
+- Prefer modules over new infrastructure until a real ownership, cost or deployment need is demonstrated. The four planning repositories are outside the V1 build and runtime. Consider local, managed, third-party, self-hosted and hybrid storage without requiring a central copy of every application's data.
+
+## Phase 1 status
+
+**Next up is account qualification on 0.26.0.** Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open. This count describes checkpoints, not a percentage of work remaining.
+
+The first V7 trial is closed. The operator reported successful mini-desktop sign-in and no lockout on same-account selection in Chrome and Vivaldi. Server counts alone cannot assign either result to a browser. See the [qualification record](ACCOUNT-QUALIFICATION.md) and [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+1. Verify cancellation, explicit lock and alternate-account decisions in both browsers. Check that a declined or expired choice exposes neither workspace.
+2. Verify account and guest data isolation, cross-view state, remembered and session-only restart, sign-out and upstream cleanup. Record operator observations separately from gateway and provider evidence.
+3. Qualify durable session storage, loss of gateway state, recovery and revocation before production authentication. Finish the Security Core review, accessibility, upgrade and recovery checks on the exact release candidate. Keep the staging identity out of the release.
+
 ## Release scope and order
 
 | Milestone | Acceptance checkpoint |
@@ -103,6 +135,8 @@ The user accepted the [Security Core decision record](SECURITY-CORE.md), themed 
 
 ## Post-V1 direction (separate development phases)
 
+These are deferred integration topics within the [ecosystem roadmap](#ecosystem-roadmap). Their numbering is local to this list. Phase 1 does not depend on starting these projects.
+
 1. Extend Security Core policy/threat model for privileged integrations.
 2. Connection Center, verified installation/device enrollment and connection grants.
 3. AI capability authorization firewall, activity auditing and explicit consent.
@@ -124,6 +158,10 @@ No Shield, DCI, AI connector, browser capability migration, remote device enroll
 Batch cohesive changes; run fast local tests/build once per batch and retain normal isolated browser CI. Record deferred or unavailable checks honestly. A development artifact is not a qualified production release. Never skip the acceptance gate for live identity, new permission authority, migration or release. [Account qualification](ACCOUNT-QUALIFICATION.md) retains the exact live identity safeguards; [Connections](CONNECTIONS.md) and [enrollment handoff](ENROLLMENT-HANDOFF.md) are deferred integration references, not the current framework direction. The historical eight priorities remain in the deferred roadmap for future planning.
 
 Do not promote the frozen legacy channel or enable unqualified authority. User approval of the core roadmap does not imply approval of unrelated changes.
+
+## Account qualification history
+
+Use [Phase 1 status](#phase-1-status) for current work. The historical results below explain why the account flow changed.
 
 - **0.18.0 controlled correction candidate:** audit 0.17.0's inconsistent Vivaldi post-logout account selection. Replace specialized OAuth window with ordinary tab, explicit requested-email binding, credential-free return, verified account label, cancellation/timeout, and separate v2 continuation storage preserving canonical account data. The account chooser itself remains provider controlled. Exact Platform CI passed; local extension 150 Node + 3 packaging tests passed. See [account qualification](ACCOUNT-QUALIFICATION.md#0180--account-selection-and-browser-transport-audit-2026-12-27). Milestones 3, 9 and 10 remain open (7/10 qualified local checkpoints). No production deployment.
 
@@ -175,3 +213,7 @@ Do not promote the frozen legacy channel or enable unqualified authority. User a
 - **0.22.0 real-provider switch FAIL (2026-12-29 ET):** WorkOS issued a new session after the prior session was revoked; the gateway rejected the new verification. Staging allowlist mismatch is suspected, not proven. Isolated staging disabled/suspended, with no production changes. Prioritize deterministic rejection diagnosis and a recoverable, two-phase account-switch contract over further UI changes. Reconcile both enrolled identities before the next browser trial; require rejection/cancellation recovery, distinct subject isolation, restart and explicit logout. Do not count as a V1 pass; milestones 3, 9 and 10 remain open (7/10 earlier local checkpoints).
 
 - **0.23.0 controlled staging candidate.** The locked account is retained during provider selection. V4 replaces its grant only after the verified candidate is accepted. Cancellation and denial leave an explicit recovery path, and unlocking requires fresh same-subject verification. The two-person enrollment policy, short test window and browser permissions are unchanged. See the [current operator checks](PERSONAL-DESKTOP-LIVE-TEST.md). Release remains blocked pending browser and live-provider qualification, durable storage and lost-ledger recovery.
+
+- **0.23.0 and 0.24.0 retired.** V4 refused sessions that were already in the ledger. V5 allowed a verified continuation, but live unlock still returned a different identity and left the desktop locked.
+- **0.25.0 retired.** Recovery worked, but choosing the current account during a switch still led to a second account selection. An alternate choice during unlock was rejected. These results prompted the interaction redesign.
+- **0.26.0 controlled trial, December 30, 2026.** The popup starts the same worker-owned transaction as the full desktop. Choosing the current account can finish in one interaction. Choosing another account during unlock requires an explicit decision before either workspace opens. The operator confirmed popup login and no lockout on unchanged selection in both browsers. Remaining live checks are tracked in the [operator plan](PERSONAL-DESKTOP-LIVE-TEST.md).
