@@ -1,7 +1,7 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v7';
+export const PROTOCOL='smi.desktop-auth.v8';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
 export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
@@ -29,7 +29,7 @@ export async function validatePair(pair){
  return Object.freeze({kty,crv,x,y});
 }
 export function validateReceipt(v,now=Date.now()){
- if(!exact(v,['protocol','handle','issuer','subject','email','expiresAt','absoluteExpiresAt','idleExpiresAt','remember'])||v.protocol!==PROTOCOL||v.issuer!==ORIGIN||!opaque(v.handle)||!subjectOk(v.subject)||!accountEmail(v.email)||accountEmail(v.email)!==v.email||typeof v.remember!=='boolean'||
+ if(!exact(v,['protocol','ledgerId','handle','issuer','subject','email','expiresAt','absoluteExpiresAt','idleExpiresAt','remember'])||v.protocol!==PROTOCOL||!opaque(v.ledgerId)||v.issuer!==ORIGIN||!opaque(v.handle)||!subjectOk(v.subject)||!accountEmail(v.email)||accountEmail(v.email)!==v.email||typeof v.remember!=='boolean'||
  ![v.expiresAt,v.absoluteExpiresAt,v.idleExpiresAt].every(Number.isSafeInteger)||
  !(now<v.expiresAt&&v.expiresAt<=now+330000&&v.expiresAt<=v.idleExpiresAt&&v.idleExpiresAt<=now+86405000&&v.idleExpiresAt<=v.absoluteExpiresAt&&v.absoluteExpiresAt<=now+604805000))throw fault('denied');
  return Object.freeze({...v});
@@ -126,23 +126,30 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
   };
   return {jwk,prove};
  }
- async function signIn({remember=false,signal,source,prior=null,intent=null}={}){
-  if(prior===null?intent!==null:!opaque(prior)||!['switch','unlock'].includes(intent))throw fault('denied');
+ async function generation(){
+  const m=await request('metadata');
+  if(!exact(m,['protocol','ledgerId','namespace','clientId','callback','providerCallback'])||!opaque(m.ledgerId)||
+    m.protocol!==PROTOCOL||m.namespace!==ORIGIN||m.clientId!==CLIENT_ID||m.callback!==CALLBACK||m.providerCallback!==PROVIDER_CALLBACK)throw fault('denied');
+  return m.ledgerId;
+ }
+ async function signIn({remember=false,signal,source,prior=null,ledgerId=null,intent=null}={}){
+  const recovery=intent==='recover';
+  if(prior===null?(intent!==null&&!recovery)||ledgerId!==null:!opaque(prior)||!opaque(ledgerId)||!['switch','unlock'].includes(intent))throw fault('denied');
   if(signingIn)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   signingIn=true;
   try{
    if(signal?.aborted)throw fault('cancelled');
-   const m=await request('metadata');
-   if(!exact(m,['protocol','namespace','clientId','callback','providerCallback'])||m.protocol!==PROTOCOL||m.namespace!==ORIGIN||m.clientId!==CLIENT_ID||m.callback!==CALLBACK||m.providerCallback!==PROVIDER_CALLBACK)throw fault('denied');
+   const current=await generation();
+   if(prior&&current!==ledgerId)throw fault('ledger-changed');
    const {jwk,prove}=await key(prior===null),state=random(),verifier=random(),challenge=await hash(verifier);
-   const r=await request('start',{state,challenge,remember,key:jwk,...(prior?{prior,intent}:{}),proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y,...(prior?[prior,intent]:[])])});
-   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,prior!==null))throw fault('denied');
+   const r=await request('start',{state,challenge,remember,key:jwk,...(prior?{prior,intent}:recovery?{intent}:{}),proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y,...(prior?[prior,intent]:recovery?[intent]:[])])});
+   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,prior!==null||recovery))throw fault('denied');
    const closeReturn=await browserReturn(api,r.authorizationUrl,signal,source);
    try{
     if(signal?.aborted)throw fault('cancelled');
     const ticket=state;
     const receipt=validatePending(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
-    if(!prior&&receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
+    if(receipt.ledgerId!==current||(!prior&&receipt.remember!==remember)){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
     return receipt;
    }finally{await closeReturn()}
   }finally{signingIn=false}
@@ -159,9 +166,16 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
   const r=validateReceipt(await request('renew',{handle,proof:await prove('renew',[handle])}),now());
   if(r.handle!==handle)throw fault('denied');return r;
  }
- async function revoke(handle){
-  if(!opaque(handle))throw fault('denied');const {prove}=await key(false);
-  const r=await request('revoke',{handle,proof:await prove('revoke',[handle])});
+ async function revoke(handle,ledgerId=null){
+  if(!opaque(handle)||(ledgerId!==null&&!opaque(ledgerId)))throw fault('denied');
+  const {prove}=await key(false),proof=await prove('revoke',[handle]);
+  let r;
+  try{r=await request('revoke',{handle,proof})}
+  catch(error){
+   // Neither rejection alone nor an outage confirms loss of the old store.
+   if(ledgerId&&error.code==='denied'&&await generation()!==ledgerId)throw fault('ledger-changed');
+   throw error;
+  }
   if(!exact(r,['protocol','revoked','providerRevoked'])||r.protocol!==PROTOCOL||r.revoked!==true||typeof r.providerRevoked!=='boolean')throw fault('denied');return Object.freeze({...r});
  }
  return Object.freeze({signIn,accept,renew,revoke});

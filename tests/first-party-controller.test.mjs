@@ -8,7 +8,7 @@ import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from '../qualification
 import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first-party-desktop/controller.js';
 import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
 function fixture({lifetime=604800000}={}){
- const disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
+ const ledgerId=randomBytes(32).toString('base64url'),disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
  const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
  const client={
@@ -17,7 +17,7 @@ function fixture({lifetime=604800000}={}){
    if(same)remember=old.remember;
    else if(intent==='unlock')remember=false;
    const handle=randomBytes(32).toString('base64url'),absoluteExpiresAt=same?old.absoluteExpiresAt:now+lifetime;
-   const r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,
+   const r={protocol:PROTOCOL,ledgerId,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,
     expiresAt:Math.min(now+300000,absoluteExpiresAt),idleExpiresAt:Math.min(now+86400000,absoluteExpiresAt),absoluteExpiresAt};
    server.set(handle,r);if(block)await block;return {...r,expiresAt:Math.min(now+120000,absoluteExpiresAt),confirmation:true}},
   accept:async h=>{const r=server.get(h);if(refuse||!r)throw fault('denied');return r},

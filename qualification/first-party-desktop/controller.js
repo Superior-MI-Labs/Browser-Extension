@@ -29,7 +29,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const retained=account&&s.status!=='signed-out';
    const offer=permitted&&retained&&w.mode==='locked'&&s.switchOffered===true;
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
-    notice:offer?'switch-offered':s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
+    notice:offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
     ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
@@ -83,7 +83,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    session.lock();
    if(committed)try{await session.signOut()}catch{}
    if(!current(e))return reply(false,'cancelled');
-   last=kind==='recheck'?'restore-unavailable':
+   last=error?.code==='ledger-changed'?'session-lost':kind==='recheck'?'restore-unavailable':
     kind==='unlock'&&error?.code==='denied'?'unlock-denied':
     (['same-account','account-storage-unavailable','cancelled','timeout','denied','busy'].includes(error?.code)?error.code:'unavailable');
    return reply(false,last);
@@ -104,8 +104,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    }
    const s=await session.status();
    if(!current(e))return reply(false,'cancelled');
-   last=s.revocationPending?'revocation-pending':kind==='cancel'?'cancelled':'idle';
-   return reply(kind==='local'||!s.revocationPending,last);
+   last=s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':kind==='cancel'?'cancelled':'idle';
+   return reply(kind==='local'||(!s.revocationPending&&!s.recoveryRequired),last);
   }catch{if(!current(e))return reply(false,'cancelled');last='unavailable';return reply(false,last)}
   finally{finish(e)}
  }
@@ -190,7 +190,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     if(!stillCurrent())return stale();
     if(!current(e)||job||!s.canRetryRevocation)return reply(false,'idle');
     const n=begin('retry');publish();
-    try{const confirmed=await session.retryRevocation();last=confirmed?'idle':'revocation-pending';return reply(confirmed,last)}
+    try{const confirmed=await session.retryRevocation();last=confirmed?'idle':(await session.status()).recoveryRequired?'session-lost':'revocation-pending';return reply(confirmed,last)}
     catch{last='revocation-pending';return reply(false,last)}
     finally{finish(n)}
    }

@@ -5,17 +5,20 @@ import {ORIGIN,exact,opaque,subjectOk,validateReceipt,validatePending,fault} fro
 import {DURABLE_KEY,VOLATILE_KEY} from './record-keys.js';
 export {DURABLE_KEY,VOLATILE_KEY};
 const disabled=Object.freeze({schema:1,kind:'disabled'});
-const recordKeys=['schema','kind','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
+// Only this non-authorizing marker survives confirmed loss of continuity.
+const detached=Object.freeze({schema:1,kind:'detached'});
+const recordKeys=['schema','kind','ledgerId','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
 function decode(v){
  if(v===undefined||v===null)return disabled;
  if(exact(v,['schema','kind'])&&v.schema===1&&v.kind==='disabled')return disabled;
- if(!exact(v,recordKeys)||v.schema!==1||!['active','revoke'].includes(v.kind)||!opaque(v.handle)||!subjectOk(v.subject)||
+ if(exact(v,['schema','kind'])&&v.schema===1&&v.kind==='detached')return detached;
+ if(!exact(v,recordKeys)||v.schema!==1||!['active','revoke'].includes(v.kind)||!opaque(v.ledgerId)||!opaque(v.handle)||!subjectOk(v.subject)||
  typeof v.remember!=='boolean'||!Number.isSafeInteger(v.absoluteExpiresAt)||!Number.isSafeInteger(v.idleExpiresAt)||v.idleExpiresAt>v.absoluteExpiresAt)throw fault('storage');
  return Object.freeze({...v});
 }
-const record=r=>({schema:1,kind:'active',handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
+const record=r=>({schema:1,kind:'active',ledgerId:r.ledgerId,handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
 const revocation=r=>({...record(r),kind:'revoke'});
-const matches=(a,b)=>a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
+const matches=(a,b)=>a.ledgerId===b.ledgerId&&a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
 export function createFirstPartySession({client,durable,volatile,offers,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
  let ephemeralOffer=null;
  const previews=offers??{load:async()=>ephemeralOffer,save:async v=>{ephemeralOffer=v}};
@@ -27,10 +30,10 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
   const d=decode(await durable.load()),v=decode(await volatile.load());
   // Durable revocation supersedes a surviving volatile receipt. A copied or
   // conflicting record is not a request to repair or restore another session.
-  if(d.kind==='revoke')return d;
+  if(d.kind==='revoke'||d===detached)return d;
   if(d.kind==='active'&&!d.remember)throw fault('storage');
   if(d.kind==='active'&&v.kind==='active'&&!matches(d,v))throw fault('storage');
-  if(v.kind==='revoke')throw fault('storage');
+  if(v.kind==='revoke'||v===detached)throw fault('storage');
   return d.kind==='active'?d:v;
  }
  async function save(r){
@@ -45,18 +48,29 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
   lease=Object.freeze({receipt:checked,scope:Object.freeze({issuer:ORIGIN,subject:checked.subject})});
   return lease.scope;
  }
+ async function detach(p){
+  const current=await read();
+  if(!matches(current,p))throw fault('storage');
+  // Write the fence first. Interruption must never reactivate a volatile grant.
+  await durable.save(detached);
+  await volatile.save(disabled);await previews.save(null);await onExpiry(null);
+ }
  async function cleanupPending(p){
   try{
-   const result=await client.revoke(p.handle);
+   const result=await client.revoke(p.handle,p.ledgerId);
    if(result.revoked!==true||result.providerRevoked!==true)return false;
    // The current marker may not have changed underneath the network call:
    // all journal changes are serialized through the queue.
    const d=decode(await durable.load());if(d.kind!=='revoke'||!matches(d,p))return false;
    await durable.save(disabled);return true;
-  }catch{return false}
+  }catch(error){
+   if(error.code==='ledger-changed')await detach(p);
+   return false;
+  }
  }
  async function retire(){
   const p=await read();
+  if(p===detached)return {providerRevoked:false,recoveryRequired:true};
   if(p.kind==='disabled'){await volatile.save(disabled);await onExpiry(null);return {providerRevoked:true}}
   // A bounded broker grant cannot be renewed beyond its absolute lifetime.
   // Preserve truthful upstream uncertainty, but an expired grant must not
@@ -91,7 +105,7 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
   try{
    if(!fresh(old)||!exact(v,['prior','preview'])||v.prior!==old.handle)throw fault('denied');
    const p=validatePending(v.preview,now());
-   if(p.handle===old.handle||p.subject===old.subject||p.remember)throw fault('denied');
+   if(p.ledgerId!==old.ledgerId||p.handle===old.handle||p.subject===old.subject||p.remember)throw fault('denied');
    return p;
   }catch{
    await previews.save(null);return null;
@@ -143,9 +157,11 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
   if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
   const e=fence();working=true;const abort=new AbortController();interactive=abort;
   try{
+   let recovery=false;
    const previous=await queue(async()=>{
     check(e);const old=await read();check(e);
     if(await proposal(old))throw fault('busy');
+    if(old===detached&&!unlock){recovery=true;return null}
     if(fresh(old))return old;
     if(unlock)throw fault('denied');
     const retired=await retire();check(e);
@@ -153,12 +169,19 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
     return null;
    });
    check(e);
-   const intent=previous?(unlock?'unlock':'switch'):null;
+   const intent=previous?(unlock?'unlock':'switch'):recovery?'recover':null;
    if(unlock)remember=previous.remember;
-   const p=validatePending(await client.signIn({remember,signal:abort.signal,source,prior:previous?.handle??null,intent}),now());
+   let p;
+   try{
+    p=validatePending(await client.signIn({remember,signal:abort.signal,source,
+     prior:previous?.handle??null,ledgerId:previous?.ledgerId??null,intent}),now());
+   }catch(error){
+    if(previous&&error.code==='ledger-changed')await queue(async()=>{check(e);await detach(previous)});
+    throw error;
+   }
    const same=previous?.subject===p.subject,alternate=unlock&&!same;
    const expected=same?previous.remember:alternate?false:remember;
-   if(p.handle===previous?.handle||p.remember!==expected||same&&p.absoluteExpiresAt>previous.absoluteExpiresAt||
+   if((previous&&p.ledgerId!==previous.ledgerId)||p.handle===previous?.handle||p.remember!==expected||same&&p.absoluteExpiresAt>previous.absoluteExpiresAt||
       previous&&epoch!==e){
     if(p.handle!==previous?.handle)await client.revoke(p.handle).catch(()=>{});
     check(e);throw fault('denied');
@@ -234,6 +257,7 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    const {record:r,remembered}=await inspect();
    if(lease)return {status:'signed-in',accountLabel:lease.receipt.email,remembered,expiresAt:lease.receipt.expiresAt};
    const offer=await proposal(r);
+   if(r===detached)return {status:'signed-out',recoveryRequired:true,revocationPending:false};
    return {status:fresh(r)?'verification-required':'signed-out',...(offer?{switchOffered:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }

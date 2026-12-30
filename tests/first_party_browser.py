@@ -37,21 +37,22 @@ export function createFirstPartyClient({api,keys}){
  async function fetchImpl(url,init){
   if(!url.startsWith(ORIGIN+'/desktop-auth/'))throw Error('Unexpected external request');
   const s=await get(),op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;
-  s.calls.push(op);await put(s);
+  s.ledgerId??=random();s.calls.push(op);await put(s);
   if(s.offline)return json({error:'unavailable'},503);
-  if(op==='metadata')return json({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'});
+  if(op==='metadata')return json({protocol:PROTOCOL,ledgerId:s.ledgerId,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'});
   if(op==='start'){
-   if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:[])]))return json({},401);
+   if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:b.intent==='recover'?['recover']:[])]))return json({},401);
    if(b.prior&&(!s.grants[b.prior]?.accepted||s.grants[b.prior].revoked))return json({},401);
+   if(b.intent==='recover')s.recoveries=(s.recoveries??0)+1;
    flow={...b,ticket:b.state};
-   const query=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.prior?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
+   const query=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.intent?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
    return json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+query});
   }
   if(op==='complete'){
    if(!flow||b.ticket!==flow.ticket||await hash(b.verifier)!==flow.challenge||!await proof(flow.key,op,b,[b.ticket,b.verifier]))return json({},401);
    const prior=flow.prior&&s.grants[flow.prior].r;
    const same=prior&&s.subject===prior.subject,alternate=flow.intent==='unlock'&&!same;
-   const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:same?prior.remember:alternate?false:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?prior.absoluteExpiresAt:now+604800000};
+   const handle=random(),now=Date.now(),r={protocol:PROTOCOL,ledgerId:s.ledgerId,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:same?prior.remember:alternate?false:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?prior.absoluteExpiresAt:now+604800000};
    const confirmUntil=now+(alternate&&s.shortOffer?5000:120000);
    s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior,alternate,confirmUntil};flow=null;await put(s);return json({...r,expiresAt:confirmUntil,confirmation:true});
   }
@@ -68,7 +69,7 @@ export function createFirstPartyClient({api,keys}){
    if(!flow||!v.active)throw Error('Unexpected flow');
    const params=new URL(v.url).searchParams;
    if(params.get('provider')!=='GoogleOAuth'||params.get('provider_query_params[prompt]')!=='select_account'||
-      params.get('max_age')!==(flow.prior?'0':null))throw Error('Wrong account chooser');
+      params.get('max_age')!==(flow.intent?'0':null))throw Error('Wrong account chooser');
    const s=await get();s.calls.push('interactive');await put(s);
    const result=s.hold?'about:blank':CALLBACK+(s.landing||'');
    return api.tabs.create({...v,url:result,active:true})
@@ -145,7 +146,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.26.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.27.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -168,7 +169,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.26.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.27.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -297,6 +298,70 @@ def qualify_first_party_lifecycle(pw,config):
         finally:ctx.close()
         qualify_locked_restart(pw,config,root,package)
         qualify_profile_isolation(pw,config,root,package)
+        qualify_ledger_loss(pw,config,root,package)
+
+def qualify_ledger_loss(pw,config,root,package):
+    """Only the disposable provider loses data. Keep the real extension profile."""
+    directory=root/"recovery"
+    directory.mkdir()
+    ctx=launch(pw,config,directory,package)
+    warning="The account service lost the previous session. Server sign-out is unconfirmed. Sign in again to open a desktop."
+    def recovery_gate(view):
+        gate(view)
+        expect(view.get_by_text(warning,exact=True)).to_be_visible(timeout=20000)
+        current=status(view)
+        assert current["canSignIn"] and not current["canRecheck"] and not current["remembered"]
+        assert "accountLabel" not in current and "ledgerId" not in current
+        expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+        expect(view.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)")).not_to_be_checked()
+    try:
+        qualify_return_route(ctx)
+        page=ctx.new_page()
+        page.goto(ORIGIN+"/desktop.html")
+        gate(page)
+        enter(page,remember=True)
+        page.get_by_role("button",name="Appearance settings").click()
+        theme=page.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")
+        theme.click()
+        expect(theme).to_have_attribute("aria-pressed","true")
+        patch(page,{"grants":{},"ledgerId":None})
+    finally:
+        ctx.close()
+
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        page=ctx.new_page()
+        page.goto(ORIGIN+"/popup.html")
+        recovery_gate(page)
+        assert state(page)["calls"].count("interactive")==1
+        enter(page,remember=False)
+        assert not status(page)["remembered"]
+        expect(page.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")).to_have_attribute("aria-pressed","true")
+        assert state(page)["recoveries"]==1
+
+        # A locked session must stay private until a separate explicit sign-in.
+        panel(page).get_by_role("button",name="Lock desktop").click()
+        gate(page,"Desktop locked")
+        patch(page,{"grants":{},"ledgerId":None,"subject":"user_FixtureB"})
+        page.get_by_role("button",name="Unlock desktop").click()
+        recovery_gate(page)
+        assert state(page)["calls"].count("interactive")==2
+        other=ctx.new_page()
+        other.goto(ORIGIN+"/desktop.html")
+        recovery_gate(other)
+        enter(other,remember=False)
+        for view in (page,other):
+            assert signed_in(view)["accountLabel"]=="user_fixtureb@example.test"
+            expect(view.get_by_role("region",name="Appearance")).to_have_count(0)
+        assert state(page)["recoveries"]==2 and state(page)["calls"].count("interactive")==3
+        patch(page,{"grants":{},"ledgerId":None})
+        panel(page).get_by_role("button",name="Sign out",exact=True).click()
+        for view in (page,other):recovery_gate(view)
+        assert state(page)["calls"].count("interactive")==3
+        print("PASS lost ledger after browser restart, manual lock and sign-out, fresh recovery only, themes and consent isolated")
+    finally:
+        ctx.close()
 
 def qualify_profile_isolation(pw,config,root,package):
     """Exercise A/B/A and B/A/B in two distinct, concurrently open profiles."""
