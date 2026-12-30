@@ -1202,7 +1202,10 @@ def reload_unpacked(ctx,expected):
 
     # Playwright can retain the original worker object. Observe the active
     # transport and the running module instead of waiting for a new object.
-    probe.evaluate("()=>{chrome.runtime.reload()}")
+    # Reload destroys the initiating page. Schedule the call after evaluate
+    # can return and require Chromium to close that exact document.
+    with probe.expect_event("close",timeout=10000):
+        probe.evaluate("()=>{setTimeout(()=>chrome.runtime.reload(),50)}")
     deadline=time.monotonic()+15
     while time.monotonic()<deadline:
         check=ctx.new_page()

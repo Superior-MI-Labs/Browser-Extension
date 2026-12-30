@@ -1174,6 +1174,37 @@ provider reconciliation and the hard cutoff separately. Never infer a
 successful provider logout from an empty database. No live test, paid
 resource, deploy or operator installation was part of this pairing.
 
+#### V8 unpacked update 0.35.0
+
+A cold restart of Chromium after changing the unpacked files exposed an
+old worker behind the new popup. The [initial run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52864170982)
+showed a pending sign-out with sign-in disabled. The [instrumented run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52864593482)
+reported a 0.34.0 manifest and the cached V7 worker from 0.26.0. The
+provider was simulated. This was an update failure in a disposable profile,
+not evidence of a pending sign-out on an operator account.
+
+Both 0.35.0 views require a matching response from the running worker
+before workspace boot. A missing or different response shows update
+instructions. The check carries no session, identity or workspace data
+and cannot authorize an account. The [first 0.35.0 run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52865230660)
+verified both views blocked the cached V7 worker before an account call.
+The run then stopped because reloading the extension closed the test page.
+The test must observe that closure and verify the replacement worker.
+
+The 0.35.0 account ZIP has SHA-256
+`27f0ab5e1510925ba1cd40cc51170f0584df9ec6e18a8e751127d7a50e6b5d82`.
+With the same gateway pin, the paired runner passed 353 adjacent and
+377 retained cases. Each included 24 restart privacy checks and 172
+upgrades from 0.28.0 through 0.34.0. The prior active-upgrade test
+assumed every exit was clean. Starting at 0.34.0, test an acknowledged
+last close separately from an interruption. The interrupted path must
+make zero automatic gateway requests. When the session survives, require
+explicit verification before the original theme can return.
+
+The account protocol, extension identity, permissions and provider binding
+are unchanged. The isolated account ZIP is separate from the local-only
+desktop. Hosted recovery and final provider acceptance remain open.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.
