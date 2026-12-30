@@ -1,7 +1,7 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v4';
+export const PROTOCOL='smi.desktop-auth.v5';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
 export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
@@ -44,8 +44,10 @@ function validAuthorize(v,unlock){
  if(typeof v!=='string'||v.length>2048)return false;
  try{
   const u=new URL(v),p=u.searchParams;
-  const expected={provider:'authkit',client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account',...(unlock?{max_age:'0'}:{})};
-  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===(unlock?10:9)&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
+  const route=unlock?{provider:'authkit',screen_hint:'sign-in',max_age:'0'}:
+   {provider:'GoogleOAuth','provider_query_params[prompt]':'select_account'};
+  const expected={...route,client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256'};
+  return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===Object.keys(expected).length+2&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
    p.getAll('state').length===1&&opaque(p.get('state'))&&p.getAll('code_challenge').length===1&&opaque(p.get('code_challenge'));
  }catch{return false}
 }
@@ -77,10 +79,21 @@ export async function browserReturn(api,url,signal,source){
   if(!done){inspect(tab.url);void check();}
   // Local browser API only, not a network poll; also keeps the bounded MV3 event alive.
   interval=setInterval(()=>void check(),10000);
-  await promise;
-  // Only the tab created for this transaction and still on the exact success
-  // route may be closed. Never close a provider error or unrelated user tab.
-  return async()=>{try{if((await api.tabs.get(id)).url===CALLBACK)await api.tabs.remove(id)}catch{/* already closed or unavailable */}};
+  // A terminal landing page is just a signal. Only the tab this operation
+  // created, still at the exact expected return, can be dismissed.
+  const closeAt=async href=>{
+   try{
+    const tab=await api.tabs.get(id);
+    if(tab.url===href&&(!tab.pendingUrl||tab.pendingUrl===href))await api.tabs.remove(id);
+   }catch{/* already closed or unavailable */}
+  };
+  try{await promise}
+  catch(error){
+   const suffix={'same-account':'-mismatch',denied:'-denied',unavailable:'-unavailable'}[error.code];
+   if(suffix)await closeAt(CALLBACK+suffix);
+   throw error;
+  }
+  return ()=>closeAt(CALLBACK);
  }finally{
   done=true;clearTimeout(timeout);clearInterval(interval);
   api.tabs.onUpdated.removeListener(update);api.tabs.onRemoved.removeListener(remove);
@@ -125,11 +138,13 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
    const r=await request('start',{state,challenge,remember,key:jwk,...(prior?{prior,intent}:{}),proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y,...(prior?[prior,intent]:[])])});
    if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,intent==='unlock'))throw fault('denied');
    const closeReturn=await browserReturn(api,r.authorizationUrl,signal,source);
-   if(signal?.aborted)throw fault('cancelled');
-   const ticket=state;
-   const receipt=validatePending(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
-   if(receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
-   await closeReturn();return receipt;
+   try{
+    if(signal?.aborted)throw fault('cancelled');
+    const ticket=state;
+    const receipt=validatePending(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
+    if(receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
+    return receipt;
+   }finally{await closeReturn()}
   }finally{signingIn=false}
  }
  async function accept(handle){

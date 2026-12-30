@@ -8,7 +8,7 @@ const random=()=>randomBytes(32).toString('base64url');
 const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
 const receipt=(remember=true,subject='user_A',handle=random())=>({protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:at+300000,idleExpiresAt:at+86400000,absoluteExpiresAt:at+604800000});
 function fixture(){
- let p=null,start=null,active=null,ticket=random(),calls=[],closed=[],flowPatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
+ let p=null,start=null,active=null,ticket=random(),calls=[],closed=[],flowPatch=v=>v,routePatch=v=>v,metaPatch=v=>v,renewPatch=v=>v;
  const prove=(op,b,fields)=>{
   assert.ok(verify('sha256',Buffer.from(JSON.stringify([PROTOCOL,ORIGIN,op,b.proof.issuedAt,b.proof.nonce,...fields])),{key:createPublicKey({key:start.key,format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(b.proof.signature,'base64url')));
  };
@@ -17,9 +17,9 @@ function fixture(){
   const op=url.split('/').at(-1),b=init.body?JSON.parse(init.body):null;calls.push(op);
   if(op==='metadata')return Response.json(metaPatch({protocol:PROTOCOL,namespace:ORIGIN,clientId:CLIENT_ID,callback:CALLBACK,providerCallback:ORIGIN+'/desktop-auth/callback'}));
   if(op==='start'){
-   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y]);
-   const params=new URLSearchParams({provider:'authkit',client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256',screen_hint:'sign-in',prompt:'select_account'});
-   return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+params});
+   start=b;prove(op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:[])]);
+   const params=new URLSearchParams({...(b.intent==='unlock'?{provider:'authkit',screen_hint:'sign-in',max_age:'0'}:{provider:'GoogleOAuth','provider_query_params[prompt]':'select_account'}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
+   return Response.json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+routePatch(params)});
   }
   if(op==='complete'){assert.equal(b.ticket,start.state);assert.equal(createHash('sha256').update(b.verifier).digest('base64url'),start.challenge);prove(op,b,[b.ticket,b.verifier]);active=receipt(start.remember);return Response.json({...active,expiresAt:at+120000,confirmation:true})}
   prove(op,b,[b.handle]);assert.equal(b.handle,active.handle);
@@ -28,11 +28,11 @@ function fixture(){
  const event=()=>{const listeners=new Set();return {addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f),emit:(...args)=>{for(const f of listeners)f(...args)}}};
  const onUpdated=event(),onRemoved=event();
  const api={runtime:{id:EXTENSION_ID},tabs:{onUpdated,onRemoved,
-  create:async v=>{assert.equal(v.active,true);assert.equal(new URL(v.url).searchParams.get('prompt'),'select_account');return {id:42,url:v.url}},
+  create:async v=>{assert.equal(v.active,true);const p=new URL(v.url).searchParams;assert.equal(p.get('provider'),start.intent==='unlock'?'authkit':'GoogleOAuth');return {id:42,url:v.url}},
   remove:async id=>closed.push(id),
   get:async()=>{const url=flowPatch(CALLBACK);if(url!==CALLBACK&&!url.startsWith(CALLBACK+'-')){queueMicrotask(()=>onRemoved.emit(42));return {id:42,url}}return {id:42,url}}}};
  const keys={load:async()=>p,create:async()=>p??=await pair()};
- return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,closed,meta:f=>metaPatch=f,flow:f=>flowPatch=f,renew:f=>renewPatch=f,keys};
+ return {client:createFirstPartyClient({api,keys,fetchImpl,now:clock}),calls,closed,meta:f=>metaPatch=f,flow:f=>flowPatch=f,route:f=>routePatch=f,renew:f=>renewPatch=f,keys};
 }
 test('fixed binding, real P-256 proof on all five operations, one interactive window only',async()=>{
  const f=fixture(),r=await f.client.signIn({remember:true});
@@ -124,7 +124,7 @@ test('new session port drives existing workspace router: A/B/A themes persist in
 test('provider denial from browser return denies without redeeming; cancellation releases listeners',async()=>{
  const f=fixture();f.flow(()=>CALLBACK+'-denied');
  await assert.rejects(f.client.signIn({}),{code:'denied'});
- assert.deepEqual(f.calls,['metadata','start']);assert.deepEqual(f.closed,[]);
+ assert.deepEqual(f.calls,['metadata','start']);assert.deepEqual(f.closed,[42]);
  f.flow(()=>CALLBACK);
  assert.equal((await f.client.signIn({})).email,'user_a@example.test');
  const g=fixture();
@@ -142,4 +142,31 @@ test('pending candidate cannot restore after worker loss; acceptance failure rev
  const re=f.session();assert.equal(await re.acquireScope(),null);assert.equal((await re.status()).revocationPending,true);
  release();await denied;assert.equal(await s.acquireScope(),null);
  assert.equal((await durable.load()).kind,'disabled');
+});
+
+test('V5 pins selection and fresh unlock to different WorkOS routes',async()=>{
+ const f=fixture(),a=await f.client.signIn({remember:true});
+ await f.client.signIn({remember:true,prior:a.handle,intent:'unlock'});
+ await f.client.signIn({remember:false,prior:a.handle,intent:'switch'});
+ for(const [intent,patch] of [
+  ['switch',p=>p.delete('provider_query_params[prompt]')],
+  ['switch',p=>p.set('provider','authkit')],
+  ['switch',p=>p.append('provider_query_params[prompt]','none')],
+  ['switch',p=>p.set('screen_hint','sign-in')],
+  ['unlock',p=>p.set('max_age','3600')],
+  ['unlock',p=>p.delete('max_age')],
+  ['unlock',p=>p.set('provider','GoogleOAuth')],
+ ]){
+  f.route(p=>{patch(p);return p});
+  await assert.rejects(f.client.signIn({prior:a.handle,intent}),{code:'denied'});
+ }
+ assert.equal(f.calls.filter(op=>op==='complete').length,3);
+});
+test('dismiss only the exact owned terminal tab and never redeem an error',async()=>{
+ for(const [suffix,code] of [['-denied','denied'],['-mismatch','same-account'],['-unavailable','unavailable']]){
+  const f=fixture();f.flow(u=>u+suffix);
+  await assert.rejects(f.client.signIn({}),{code});assert.deepEqual(f.closed,[42]);assert.deepEqual(f.calls,['metadata','start']);
+  let n=0;const g=fixture();g.flow(u=>++n===1?u+suffix:'https://unrelated.invalid/');
+  await assert.rejects(g.client.signIn({}),{code});assert.deepEqual(g.closed,[]);
+ }
 });

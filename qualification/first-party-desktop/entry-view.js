@@ -5,7 +5,7 @@ import {icon} from '../engine/icons.js';
 export const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
 const notices={
  'account-storage-unavailable':'Your account data could not be opened. No data was replaced. Try again or continue locally.',
- denied:'Sign-in was not accepted. Please try again.',
+ denied:'Verification failed. No workspace opened. You can try again or continue locally.',
  timeout:'Sign-in timed out. Please try again.',
  'gateway-pending':'Account service is not available yet. You can continue locally.',
  'verification-required':'Your session is locked. Unlock or sign in again.',
@@ -42,7 +42,7 @@ function watchStatus(render){
 export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady=false,onReady,onRepair,starting=false}){
  const full=surface==='full';
  const heading=el('h1',{text:'Sign in to Superior MI',tabindex:'-1'});
- const intro=el('p',{text:'Sign in to access your personal desktop, or continue locally on this browser.'});
+ const intro=el('p',{text:'Choose a Google account for this test, or continue locally on this browser.'});
  const status=el('p',{role:'status','aria-live':'polite',class:'entry-status'});
  const remember=rememberControl();
  let acting=false,watch,actionRevision=null,actionNotice=null;
@@ -90,9 +90,9 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
      r.workspaceMode==='local'&&(desktopReady||r.workspaceEpoch!==epoch&&(epoch!==null||bootError==='workspace-changed')))){onReady();return;}
   const busy=r.busy||acting,locked=r.canRecheck===true;
   section.setAttribute('aria-busy',String(busy));
-  intro.textContent=busy?'Your desktop will open automatically when the operation finishes.':locked?(r.workspaceMode==='locked'?'Verify the previous account to unlock it, or choose another account. Continuing locally signs you out.':'Retry your session or sign in with another account.'):(full?'Sign in to access your personal desktop, or continue locally on this browser.':'Sign in opens your full desktop for authentication. Or continue locally here.');
+  intro.textContent=busy?'Your desktop will open automatically when the operation finishes.':locked?(r.workspaceMode==='locked'?'Unlock with the previous account, choose a different Google account, or sign out. Continuing locally signs you out.':'Retry your session or sign in with another account.'):(full?'Choose a Google account for this test, or continue locally on this browser.':'Sign in opens your full desktop for authentication. Or continue locally here.');
   signIn.hidden=busy;signIn.disabled=r.canSignIn===false||busy;
-  const label=locked?'Sign in with another account':'Sign in';signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
+  const label=locked?'Choose another Google account':'Sign in';signIn.setAttribute('aria-label',label);signIn.title=label;signIn.querySelector('span').textContent=label;
   signOut.hidden=busy||!full||!r.canSignOut;signOut.disabled=signOut.hidden;
   unlock.hidden=busy||!locked;unlock.disabled=busy;
   remember.row.hidden=busy||!full;remember.input.disabled=busy;
@@ -126,7 +126,7 @@ export function mountAccountMenu(header,{surface,store,onTransition}){
   catch{status.textContent='Account service unavailable.';}
   finally{acting=false;}
  },{className:'btn',text:label});
- const switchAccount=control('Switch account','signIn'),lock=control('Lock desktop','lock'),out=control('Sign out','signOut'),signIn=control('Sign in','signIn'),retry=control('Retry server sign-out','retryRevocation');
+ const switchAccount=control('Switch account with Google','signIn'),lock=control('Lock desktop','lock'),out=control('Sign out','signOut'),signIn=control('Sign in','signIn'),retry=control('Retry server sign-out','retryRevocation');
  const leave=button('Return to sign-in',()=>store.exitLocal(),{className:'btn',text:'Return to sign-in'});
  const manage=button('Manage account in full desktop',fullDesktop,{className:'btn',text:'Manage account'});
  const remembered=el('p',{class:'auth-account-identity'});

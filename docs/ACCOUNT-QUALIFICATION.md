@@ -283,3 +283,30 @@ require recovery. No continuity or sign-out guarantee is inferred for these.
 - [Paired Platform gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/72febcb48369957a08fca82dbed725ed2bee43bc) and [CI 52683615437](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52683615437) passed. The desktop gateway suite passed 20 tests locally. A separate local harness checked 34 outcomes across both remember choices using this actual desktop and gateway, synthetic identities and simulated browser APIs.
 - [Staging package and receipt](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52684087177/artifacts/18212437981). GitHub artifact SHA-256 `511c690178f86425a10e61683bfc06f6d0259af5c160bc0167f99b77bb765212`. The contained ZIP matches the independently built archive byte for byte, SHA-256 `0f7cafdb23f9ff21548c8b66e793f74cd2e5cbf746db3fea833d6f32145bd4c0`. Both receipts match. No identity or browser grants changed.
 - Chromium lifecycle uses synthetic provider transport. Live WorkOS selection, matching unlock, Chrome and Vivaldi restarts, rejection recovery, expiry, targeted revocation and final distribution remain open. See the [current operator runbook](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+### 0.24.0 · separate account choice, fresh unlock and session ownership
+
+**0.23.0 failed live on December 30.** The operator reported repeated
+verification rejection and a locked desktop. The V4 gateway issued two
+handoffs, then rejected five callbacks because the session was already in its
+ledger. Enrollment was checked before that branch. WorkOS confirmed a fresh
+reauthentication at the time of one rejection. The recorded events do not
+identify the browser that displayed each workspace. Both reciprocal switches,
+restoration and sign-out remain unqualified. The gateway was suspended and
+activation disabled without redeploying.
+
+Earlier records include a 0.19.0 initial pass followed by a reproduced loop.
+The gateway already refused all occupied session IDs in 0.18.0. V4 kept the
+prior session during replacement but still applied that blanket check before
+evaluating unlock or switch. The exact reason for the earlier failed trials
+cannot be established retrospectively.
+
+V5 requests selection directly at Google through WorkOS for this two-account
+Google trial. Unlock retains hosted AuthKit and verified freshness. Only
+the same current profile and subject can continue an existing session during
+explicit unlock. A different identity is required for switch. No general
+provider policy changed. The worker closes its own exact terminal return
+pages and reports the outcome at the entry screen. An unrelated navigation
+must stay open. New V5 continuation keys require fresh entry while keeping
+the extension identity, installation key and account workspace storage.
+See [the V5 trial](PERSONAL-DESKTOP-LIVE-TEST.md) before activating staging.

@@ -1,6 +1,41 @@
 # Actual desktop account qualification, controlled staging only
 
-## Current candidate 0.23.0 · controlled testing only
+## Current candidate 0.24.0 · controlled testing only
+
+0.23.0 failed switching on December 30. Its live trial was stopped. Do not
+reopen V4. The two enrolled test accounts used Google. This test package
+requests Google selection through WorkOS on explicit sign-in and switch.
+Hosted AuthKit handles fresh unlock. Neither path has passed live acceptance.
+
+1. Verify the 0.24.0 receipt, packaged identity, exact gateway
+   [e349db5](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e349db5e04c184bd7f8d49e70b45fda38cac68fc),
+   [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52690570980)
+   and the same two enrolled subjects. Wait for both normal profiles to
+   upgrade in place. Keep staging disabled until the operator is ready.
+   Verify a single isolated V5 deployment, health and matching metadata.
+   Keep the 30-minute deadline. Never clear browser data or sign out globally.
+2. Start in Chrome with A and Remember checked, then Vivaldi with B unchecked.
+   Stop if either browser does not offer the provider choice, displays the
+   wrong account or shows a prior workspace. Check both desktop surfaces.
+   Record harmless themes. Each profile keeps its own settings.
+3. In Chrome, switch A to B and back to A. Repeat B to A to B in Vivaldi.
+   Set the final remember policy as above. Require distinct verified accounts
+   and the right theme on return. Stop on the first unexpected denial. Record
+   only aliases, stage, time, picker visibility and redacted outcome.
+4. Choose the same account during switch. The transient return tab should
+   close, both views stay locked, and the full desktop offer unlock, another
+   choice and sign-out. Cancel a switch and restart the worker. Check that
+   the lock persists. Unlock requires fresh proof of the original account.
+   Verify rejection of a different user and direct sign-out while locked.
+5. Check browser restart with opt-in and opt-out, explicit lock across restart,
+   ordinary expiry, guest isolation, targeted disposable-session revocation
+   and final sign-out. Never revoke unrelated provider sessions. End the
+   trial by disabling and suspending only this gateway. Record unrun steps.
+
+Gateway callback events are distinct from committed acceptance and observed
+workspace display. Never log tokens, account identifiers or callback URLs.
+
+## Historical 0.23.0 · failed switch, retired
 
 The failed 0.22.0 switch is recorded below. Its runbook and download are retired.
 The new archive requires the V4 Platform broker at
