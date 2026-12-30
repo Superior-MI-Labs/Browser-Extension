@@ -7,18 +7,35 @@ export {DURABLE_KEY,VOLATILE_KEY};
 const disabled=Object.freeze({schema:1,kind:'disabled'});
 // Only this non-authorizing marker survives confirmed loss of continuity.
 const detached=Object.freeze({schema:1,kind:'detached'});
+// This exact legacy key is never used for V8 admission. Only recognize the
+// closed V7 test format, never enumerate or migrate other browser records.
+export async function pruneExpiredV7({read,remove,now=Date.now}){
+ const key='smi.desktop-auth.continuation.v7',v=await read(key);
+ if(!exact(v,['schema','kind','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'])||
+    v.schema!==1||!['active','revoke'].includes(v.kind)||!opaque(v.handle)||!subjectOk(v.subject)||
+    typeof v.remember!=='boolean'||!Number.isSafeInteger(v.absoluteExpiresAt)||!Number.isSafeInteger(v.idleExpiresAt)||
+    v.idleExpiresAt<=0||v.idleExpiresAt>v.absoluteExpiresAt||v.absoluteExpiresAt>now())return;
+ await remove(key);
+}
+const retryKeys=['schema','kind','ledgerId','handle','absoluteExpiresAt'];
 const recordKeys=['schema','kind','ledgerId','handle','subject','absoluteExpiresAt','idleExpiresAt','remember'];
 function decode(v){
  if(v===undefined||v===null)return disabled;
  if(exact(v,['schema','kind'])&&v.schema===1&&v.kind==='disabled')return disabled;
  if(exact(v,['schema','kind'])&&v.schema===1&&v.kind==='detached')return detached;
+ // Older V8 releases also wrote the full record with kind 'revoke'.
+ // Accept that exact form below and compact it on the next maintenance pass.
+ if(exact(v,retryKeys)&&v.schema===1&&v.kind==='revoke'&&opaque(v.ledgerId)&&opaque(v.handle)&&
+    Number.isSafeInteger(v.absoluteExpiresAt))return Object.freeze({...v});
  if(!exact(v,recordKeys)||v.schema!==1||!['active','locked','revoke'].includes(v.kind)||!opaque(v.ledgerId)||!opaque(v.handle)||!subjectOk(v.subject)||
  typeof v.remember!=='boolean'||!Number.isSafeInteger(v.absoluteExpiresAt)||!Number.isSafeInteger(v.idleExpiresAt)||v.idleExpiresAt>v.absoluteExpiresAt)throw fault('storage');
  return Object.freeze({...v});
 }
 const record=r=>({schema:1,kind:'active',ledgerId:r.ledgerId,handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
-const revocation=r=>({...record(r),kind:'revoke'});
-const matches=(a,b)=>a.ledgerId===b.ledgerId&&a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
+const revocation=({ledgerId,handle,absoluteExpiresAt})=>({schema:1,kind:'revoke',ledgerId,handle,absoluteExpiresAt});
+// Cleanup needs the exact grant only. Admission still checks identity and consent.
+const sameGrant=(a,b)=>a.ledgerId===b.ledgerId&&a.handle===b.handle&&a.absoluteExpiresAt===b.absoluteExpiresAt;
+const matches=(a,b)=>sameGrant(a,b)&&a.subject===b.subject&&a.remember===b.remember;
 export function createFirstPartySession({client,durable,volatile,offers,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
  let ephemeralOffer=null;
  const previews=offers??{load:async()=>ephemeralOffer,save:async v=>{ephemeralOffer=v}};
@@ -26,21 +43,79 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
  const queue=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
  const fence=()=>{lease=null;interactive?.abort();return ++epoch};
  const fresh=r=>['active','locked'].includes(r.kind)&&r.absoluteExpiresAt>now()&&r.idleExpiresAt>now();
- async function read(){
+ // A single alarm wakes the worker for the next relevant deadline. Reads
+ // still check time, including when the browser delayed or lost that alarm.
+ let scheduled,revocationExpired=false;
+ async function schedule(at){
+  if(at===scheduled)return;
+  try{await onExpiry(at);scheduled=at}
+  catch(error){
+   scheduled=undefined;
+   // A stale wakeup re-reads storage. A missing deadline for a live grant
+   // must fail the operation, but clearing an idle alarm confers no access.
+   if(at!==null)throw error;
+  }
+ }
+ async function readPair(){
   const d=decode(await durable.load()),v=decode(await volatile.load());
   // Durable revocation supersedes a surviving volatile receipt. A copied or
   // conflicting record is not a request to repair or restore another session.
-  if(d.kind==='revoke'||d===detached)return d;
+  if(d.kind==='revoke'||d===detached)return {r:d,d,v};
   if(d!==disabled&&!d.remember)throw fault('storage');
-  if(v===detached||d!==disabled&&v!==disabled&&!matches(d,v))throw fault('storage');
+  if(v===detached)throw fault('storage');
+  if(d!==disabled&&v!==disabled&&!(v.kind==='revoke'?sameGrant(d,v):matches(d,v)))throw fault('storage');
   // A failed local write can leave a more restrictive session-only record.
-  if(v.kind==='revoke'||v.kind==='locked')return v;
-  return d!==disabled?d:v;
+  const r=v.kind==='revoke'||v.kind==='locked'||d===disabled?v:d;
+  return {r,d,v};
+ }
+ async function read(){return (await readPair()).r}
+ // Only this worker writes these ports. Use the same serialized queue as
+ // acceptance and sign-out. An unreadable or conflicting pair never gets here.
+ async function clearPort(port){
+  if(port.remove){
+   try{await port.remove();return}catch{/* Fall back to the inert record. */}
+  }
+  await port.save(disabled);
+ }
+ async function forget({d,v}){
+  // Keep the persistent fence until the browser-session copy has gone.
+  if(v!==disabled)await clearPort(volatile);
+  if(d!==disabled)await clearPort(durable);
+ }
+ async function markPending(p){
+  try{await durable.save(revocation(p))}
+  catch(error){await restrict(p,'revoke');throw error}
+  await volatile.save(disabled);
+  await schedule(p.absoluteExpiresAt);
+ }
+ async function maintain(pair,selection){
+  const {r,d,v}=pair;
+  if(r===disabled)return r;
+  if(r.absoluteExpiresAt<=now()){
+   await forget(pair);
+   // This worker may explain why Retry disappeared without retaining any
+   // account data or claiming that the provider confirmed the old logout.
+   revocationExpired=r.kind==='revoke';
+   return disabled;
+  }
+  // Finish the local part of a logout interrupted immediately after the
+  // selection write. Recovery never opens a provider or claims remote success.
+  if(r!==detached&&r.kind!=='revoke'&&
+     (r.idleExpiresAt<=now()||selection==='signed-out'||selection==='local')){
+   await markPending(r);return revocation(r);
+  }
+  if((d.kind==='revoke'||d===detached)&&v!==disabled)await clearPort(volatile);
+  if(r.kind==='revoke'&&Object.hasOwn(r,'subject')){
+   const compact=revocation(r);
+   await (d.kind==='revoke'?durable:volatile).save(compact);
+   return compact;
+  }
+  return r;
  }
  // Fallback only when the router cannot persist a lock or the durable
  // sign-out write fails. Never promote a session-only grant to Remember.
  async function restrict(p,kind){
-  const marker={...record(p),kind};
+  const marker=kind==='revoke'?revocation(p):{...record(p),kind};
   const d=decode(await durable.load());
   if(d!==disabled&&(!matches(d,p)||!fresh(d)))throw fault('storage');
   const saveRestricted=async()=>{
@@ -82,16 +157,17 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
  const check=e=>{if(e!==epoch)throw fault('cancelled')};
  async function install(r,e){
   const checked=validateReceipt(r,now());
-  check(e);if(!await hasPermission())throw fault('denied');check(e);await onExpiry(checked.expiresAt);check(e);await save(checked);check(e);
+  check(e);if(!await hasPermission())throw fault('denied');check(e);await schedule(checked.expiresAt);check(e);await save(checked);check(e);
+  revocationExpired=false;
   lease=Object.freeze({receipt:checked,scope:Object.freeze({issuer:ORIGIN,subject:checked.subject})});
   return lease.scope;
  }
  async function detach(p){
   const current=await read();
-  if(!matches(current,p))throw fault('storage');
+  if(!sameGrant(current,p))throw fault('storage');
   // Write the fence first. Interruption must never reactivate a volatile grant.
   await durable.save(detached);
-  await volatile.save(disabled);await previews.save(null);await onExpiry(null);
+  await volatile.save(disabled);await previews.save(null);await schedule(null);
  }
  async function cleanupPending(p){
   try{
@@ -99,8 +175,8 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    if(result.revoked!==true||result.providerRevoked!==true)return false;
    // The current marker may not have changed underneath the network call:
    // all journal changes are serialized through the queue.
-   const d=decode(await durable.load());if(d.kind!=='revoke'||!matches(d,p))return false;
-   await durable.save(disabled);return true;
+   const d=decode(await durable.load());if(d.kind!=='revoke'||!sameGrant(d,p))return false;
+   await durable.save(disabled);await schedule(null);return true;
   }catch(error){
    if(error.code==='ledger-changed')await detach(p);
    return false;
@@ -111,26 +187,24 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
  async function clearConfirmed(p){
   const v=decode(await volatile.load());
   if(v!==disabled){
-   if(!matches(v,p)||!volatile.remove)return;
+   if(!sameGrant(v,p)||!volatile.remove)return;
    await volatile.remove();
   }
   const d=decode(await durable.load());
-  if(d!==disabled&&matches(d,p))await durable.remove?.();
+  if(d!==disabled&&sameGrant(d,p))await durable.remove?.();
  }
  async function retire(){
-  const p=await read();
+  const pair=await readPair(),p=pair.r;
   if(p===detached)return {providerRevoked:false,recoveryRequired:true};
-  if(p.kind==='disabled'){await volatile.save(disabled);await onExpiry(null);return {providerRevoked:true}}
+  if(p.kind==='disabled'){await volatile.save(disabled);await schedule(null);return {providerRevoked:true}}
   // A bounded broker grant cannot be renewed beyond its absolute lifetime.
   // Preserve truthful upstream uncertainty, but an expired grant must not
   // permanently prevent a new explicitly authenticated session.
-  if(p.absoluteExpiresAt<=now()){await volatile.save(disabled);await durable.save(disabled);await onExpiry(null);return {providerRevoked:false,expired:true}}
+  if(p.absoluteExpiresAt<=now()){await forget(pair);await schedule(null);return {providerRevoked:false,expired:true}}
   // Write revocation-only tombstone before removing any volatile credential.
   // A worker crash in either gap therefore cannot restore authority.
   try{
-   try{await durable.save(revocation(p))}
-   catch(error){await restrict(p,'revoke');throw error}
-   await volatile.save(disabled);await onExpiry(null);
+   await markPending(p);
   }catch(error){
    // Local persistence failure must not skip the exact server sign-out.
    // Keep the retry marker until both sides agree. Report the storage error.
@@ -253,7 +327,7 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
      check(e);
      if(!await hasPermission()||!matches(previous,await read()))throw fault('denied');
      check(e);await previews.save({prior:previous.handle,preview:p});
-     await onExpiry(p.expiresAt);check(e);
+     await schedule(Math.min(p.expiresAt,previous.idleExpiresAt));check(e);
      return {offered:true};
     }catch(error){
      await previews.save(null).catch(()=>{});await client.revoke(p.handle).catch(()=>{});throw error;
@@ -293,8 +367,9 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
    return await queue(async()=>{
     check(e);
     if(!matches(p,renewed)){await retire();throw fault('denied')}
-    const d=decode(await durable.load());
-    if(d.kind==='active'){if(!matches(d,p))throw fault('storage');await durable.save(record(renewed));check(e)}
+    const {r,d}=await readPair();check(e);
+    if(r.kind!=='active'||!matches(r,p)||!fresh(r))throw fault('denied');
+    if(d.kind==='active'){await durable.save(record(renewed));check(e)}
     return install(renewed,e);
    });
   }finally{working=false}
@@ -307,18 +382,29 @@ export function createFirstPartySession({client,durable,volatile,offers,now=Date
  async function inspect(){
   const e=epoch;
   try{
-   const permitted=await hasPermission(),r=await read(),d=decode(await durable.load());
-   if(e!==epoch)return {record:disabled,remembered:false};
+   const permitted=await hasPermission(),pair=await readPair(),{r}=pair;
+   if(e!==epoch)return null;
    if(lease&&(!permitted||r.kind!=='active'||!fresh(r)||!matches(r,lease.receipt)||lease.receipt.expiresAt<=now()))fence();
-   return {record:r,remembered:fresh(d)&&fresh(r)};
+   return pair;
   }catch(error){fence();throw error}
  }
- async function status(){
+ async function status({selection,alarmFired=false}={}){
   return queue(async()=>{
-   const {record:r,remembered}=await inspect();
-   if(lease)return {status:'signed-in',accountLabel:lease.receipt.email,remembered,expiresAt:lease.receipt.expiresAt};
+   if(alarmFired)scheduled=undefined;
+   const pair=await inspect();
+   if(!pair)throw fault('cancelled');
+   if(lease){
+    await schedule(lease.receipt.expiresAt);
+    if(!lease)throw fault('cancelled');
+    return {status:'signed-in',accountLabel:lease.receipt.email,remembered:fresh(pair.d),expiresAt:lease.receipt.expiresAt};
+   }
+   const r=await maintain(pair,selection);
+   const remembered=fresh(pair.d)&&fresh(r);
    const offer=await proposal(r);
+   const next=r.kind==='revoke'?r.absoluteExpiresAt:fresh(r)?Math.min(r.idleExpiresAt,offer?.expiresAt??Infinity):null;
+   await schedule(next);
    if(r===detached)return {status:'signed-out',recoveryRequired:true,revocationPending:false};
+   if(r===disabled&&revocationExpired)return {status:'signed-out',revocationExpired:true,revocationPending:false};
    return {status:fresh(r)?'verification-required':'signed-out',...(offer?{switchOffered:true}:{}),...(r.kind==='locked'&&fresh(r)?{requiresUnlock:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }

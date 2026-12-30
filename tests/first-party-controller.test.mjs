@@ -7,10 +7,19 @@ import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from
 import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from '../qualification/first-party-desktop/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first-party-desktop/controller.js';
 import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
-function fixture({lifetime=604800000}={}){
+function fixture({lifetime=604800000,trace=false}={}){
  const ledgerId=randomBytes(32).toString('base64url'),disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
- const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k||saveFault==='all'||saveFault==='local'&&m===disk)throw Error('storage fault');m.set(k,structuredClone(v))},remove:async()=>{m.delete(k)}});
+ const cuts=[];
+ const checkpoint=()=>{if(trace)cuts.push(structuredClone({disk,volatile,server}))};
+ const repo=(m,k)=>({
+  load:async()=>{reads.push(k);return structuredClone(m.get(k))},
+  save:async v=>{
+   if(saveFault===k||saveFault==='all'||saveFault==='local'&&m===disk)throw Error('storage fault');
+   m.set(k,structuredClone(v));checkpoint();
+  },
+  remove:async()=>{m.delete(k);checkpoint()}
+ });
  const client={
   signIn:async({remember,prior,intent})=>{calls.push('interactive');if(offline)throw fault('unavailable');
    const old=server.get(prior),same=old?.subject===subject;
@@ -21,7 +30,7 @@ function fixture({lifetime=604800000}={}){
     expiresAt:Math.min(now+300000,absoluteExpiresAt),idleExpiresAt:Math.min(now+86400000,absoluteExpiresAt),absoluteExpiresAt};
    server.set(handle,r);if(block)await block;return {...r,expiresAt:Math.min(now+120000,absoluteExpiresAt),confirmation:true}},
   accept:async h=>{const r=server.get(h);if(refuse||!r)throw fault('denied');return r},
-  renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:now+300000,idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
+  renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:Math.min(now+300000,r.absoluteExpiresAt),idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
   revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
  };
  const worker=()=>{
@@ -34,7 +43,7 @@ function fixture({lifetime=604800000}={}){
    rawCmd(op,{actionRevision:(await rawCmd('status')).actionRevision,...fields},full);
   return {session,router,controller,notifications,rawCmd,cmd,boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
  };
- return {refuse:v=>refuse=v,disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
+ return {cuts,refuse:v=>refuse=v,disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
 }
 const theme=(w,b,preset)=>w.router.run({type:'theme',workspaceEpoch:b.workspace.epoch,patch:{preset}});
 test('actual first-party controller and router: one remembered grant, A/B/A, lock and stale scope fencing',async()=>{
@@ -467,4 +476,147 @@ test('a lock-only record also fences a suspended lease and an already attached v
  f.disk.set(DURABLE_KEY,{...record,kind:'locked'});
  assert.equal(await f.session.acquireScope(),null);
  assert.equal(f.session.scopeIsCurrent(scope),false);
+});
+
+// Re-open a new worker at every completed storage operation. The browser
+// variant also loses session storage. No pending async task is resumed.
+async function replay(f,cut,browser){
+ for(const name of ['disk','volatile','server']){
+  f[name].clear();
+  if(name==='volatile'&&browser)continue;
+  for(const [k,v] of cut[name])f[name].set(k,structuredClone(v));
+ }
+ const worker=f.worker();
+ await worker.boot();
+ return worker.cmd('status');
+}
+for(const remember of [false,true])for(const op of ['lock','signOut','useLocal','signIn']){
+ test('restart after each committed write during '+op+', Remember '+remember,async()=>{
+  const f=fixture({trace:true});
+  await f.cmd('signIn',{remember});await f.boot();f.choose('user_B');
+  f.cuts.length=0;
+  assert.ok((await f.cmd(op,op==='signIn'?{remember}:{})).ok);
+  const cuts=f.cuts.slice();assert.ok(cuts.length);
+  for(const cut of cuts)for(const browser of [false,true]){
+   const calls=f.calls.length,reads=f.reads.length;
+   const state=await replay(f,cut,browser);
+   const mode=cut.disk.get(WORKSPACE_SELECTION_KEY).mode;
+   assert.ok(!f.calls.slice(calls).includes('interactive'));
+   if(state.status==='signed-in'){
+    assert.equal(op,'signIn');assert.equal(mode,'account');
+    assert.equal(state.accountLabel,'user_b@example.test');
+    if(browser)assert.ok(remember);
+   }else{
+    assert.ok(!state.accountLabel);
+    assert.ok(!f.reads.slice(reads).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+   }
+   if(op!=='signIn')assert.equal(f.calls.length,calls);
+   if(['signed-out','local'].includes(mode)){
+    const prior=cut.disk.get(DURABLE_KEY)?.kind==='active'||!browser&&cut.volatile.get(VOLATILE_KEY)?.kind==='active';
+    if(prior)assert.ok(state.canRetryRevocation&&!state.canSignIn);
+   }
+  }
+ });
+}
+const emptyRecord=r=>r===undefined||JSON.stringify(r)==='{"schema":1,"kind":"disabled"}';
+for(const remember of [false,true])for(const mode of ['active','locked','offer','pending']){
+ test('hard expiry removes '+mode+' references, Remember '+remember,async()=>{
+  const f=fixture({lifetime:600000});
+  await f.cmd('signIn',{remember});await theme(f,await f.boot(),'forest');
+  const account=[...f.disk].find(([key])=>key.startsWith(ACCOUNT_STATE_PREFIX));
+  assert.ok(account);
+  if(mode==='locked'||mode==='offer')await f.cmd('lock');
+  if(mode==='pending'){f.pending(true);await f.cmd('signOut')}
+  f.advance(540000);
+  if(mode==='offer'){f.choose('user_B');assert.equal((await f.cmd('recheck')).notice,'switch-offered')}
+  f.advance(59999);
+  const w=f.worker();await w.boot();
+  const before=await w.cmd('status'),calls=f.calls.length;
+  assert.equal(before.switchOffered,mode==='offer');
+  assert.equal(before.canRetryRevocation,mode==='pending');
+  assert.equal(f.alarms.at(-1),1700000600000);
+  f.advance(1);await w.controller.expire();
+  assert.equal(f.calls.length,calls);
+  assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));
+  assert.ok(emptyRecord(f.volatile.get(VOLATILE_KEY)));assert.ok(!f.volatile.get('offer'));
+  assert.equal(f.alarms.at(-1),null);
+  const after=await w.cmd('status');
+  assert.equal(after.status,'signed-out');assert.ok(after.canSignIn&&!after.canRetryRevocation&&!after.remembered);
+  assert.deepEqual(f.disk.get(account[0]),account[1]);
+  f.pending(false);f.choose('user_A');
+  assert.ok((await w.cmd('signIn')).ok);
+  assert.equal((await w.boot()).state.theme.preset,'forest');
+ });
+}
+test('lease and preview expiry re-arm the remaining deadline without a provider call',async()=>{
+ const f=fixture({lifetime:900000});
+ await f.cmd('signIn',{remember:true});await f.boot();
+ assert.equal(f.alarms.at(-1),1700000300000);
+ f.advance(300000);await f.controller.expire();
+ assert.equal(f.alarms.at(-1),1700000900000);assert.deepEqual(f.calls,['interactive']);
+ assert.ok((await f.cmd('status')).canRecheck);
+ assert.ok((await f.cmd('recheck')).ok);await f.cmd('lock');f.choose('user_B');
+ await f.cmd('recheck');assert.equal(f.alarms.at(-1),1700000420000);
+ f.advance(120000);const n=f.calls.length;
+ await f.controller.expire();
+ assert.equal(f.calls.length,n);assert.equal(f.alarms.at(-1),1700000900000);
+ assert.equal((await f.cmd('status')).status,'verification-required');
+});
+test('startup cleans expired references without an alarm or a visible desktop',async()=>{
+ for(const pending of [true,false]){
+  const f=fixture({lifetime:60000});await f.cmd('signIn',{remember:true});await f.boot();
+  if(pending){f.pending(true);await f.cmd('signOut')}else await f.cmd('lock');
+  f.advance(60001);const calls=f.calls.length;f.volatile.clear();
+  await f.worker().controller.restoreForBoot();
+  assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));assert.equal(f.calls.length,calls);
+ }
+});
+const minimalRetry=['absoluteExpiresAt','handle','kind','ledgerId','schema'];
+for(const remember of [false,true])test('pending cleanup carries no identity or consent fields, Remember '+remember,async()=>{
+ const f=fixture();await f.cmd('signIn',{remember});await f.boot();
+ const prior=f.volatile.get(VOLATILE_KEY);f.pending(true);
+ assert.equal((await f.cmd('signOut')).notice,'revocation-pending');
+ assert.deepEqual(Object.keys(f.disk.get(DURABLE_KEY)).sort(),minimalRetry);
+ assert.ok(emptyRecord(f.volatile.get(VOLATILE_KEY)));
+ // 0.28.0 wrote a full continuation as its retry marker.
+ f.disk.set(DURABLE_KEY,{...prior,kind:'revoke'});
+ f.volatile.set(VOLATILE_KEY,prior);
+ const w=f.worker(),n=f.calls.length;await w.boot();
+ assert.deepEqual(Object.keys(f.disk.get(DURABLE_KEY)).sort(),minimalRetry);
+ assert.equal(f.disk.get(DURABLE_KEY).handle,prior.handle);
+ assert.ok(emptyRecord(f.volatile.get(VOLATILE_KEY)));assert.equal(f.calls.length,n);
+ assert.ok((await w.cmd('status')).canRetryRevocation);
+ f.pending(false);assert.ok((await w.cmd('retryRevocation')).ok);
+ assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));assert.equal(f.server.size,0);
+});
+test('idle cutoff retains only revocation until the final deadline and never renews',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ f.advance(86400000);const w=f.worker();await w.boot();
+ const s=await w.cmd('status');
+ assert.ok(!s.remembered&&!s.canRecheck&&!s.accountLabel&&s.canRetryRevocation);
+ assert.deepEqual(Object.keys(f.disk.get(DURABLE_KEY)).sort(),minimalRetry);
+ assert.ok(emptyRecord(f.volatile.get(VOLATILE_KEY)));assert.deepEqual(f.calls,['interactive']);
+ f.advance(6*86400000);await w.controller.expire();
+ assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));assert.deepEqual(f.calls,['interactive']);
+});
+test('unknown records never get rewritten as pending cleanup or silently erased',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ const original=f.disk.get(DURABLE_KEY),bad={...original,kind:'revoke',unrecognized:true};
+ f.disk.set(DURABLE_KEY,bad);f.advance(604800001);
+ const w=f.worker();await w.controller.restoreForBoot();
+ assert.equal((await w.cmd('status')).ok,false);
+ assert.deepEqual(f.disk.get(DURABLE_KEY),bad);
+ assert.deepEqual(f.calls,['interactive']);
+});
+test('a late alarm cannot leave a stale Retry prompt after the cleanup deadline',async()=>{
+ const f=fixture({lifetime:60000});await f.cmd('signIn',{remember:true});await f.boot();
+ f.pending(true);await f.cmd('signOut');f.advance(60000);
+ for(const alarm of [false,true]){
+  if(alarm)await f.controller.expire();
+  const s=await f.cmd('status');
+  assert.equal(s.notice,'revocation-expired');assert.ok(s.canSignIn&&!s.canRetryRevocation);
+ }
+ assert.deepEqual(f.calls,['interactive','revoke']);
+ assert.equal((await f.cmd('retryRevocation')).ok,false);
+ assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));
 });

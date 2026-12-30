@@ -58,13 +58,14 @@ export function createFirstPartyClient({api,keys}){
    const prior=flow.prior&&s.grants[flow.prior].r;
    const same=prior&&s.subject===prior.subject,alternate=flow.intent==='unlock'&&!same;
    const handle=random(),now=Date.now(),r={protocol:PROTOCOL,ledgerId:s.ledgerId,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:same?prior.remember:alternate?false:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?prior.absoluteExpiresAt:now+604800000};
-   const confirmUntil=now+(alternate&&s.shortOffer?5000:120000);
+   if(s.shortSession)r.expiresAt=r.idleExpiresAt=r.absoluteExpiresAt=now+10000;
+   const confirmUntil=Math.min(r.expiresAt,now+(alternate&&s.shortOffer?5000:120000));
    s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior,alternate,confirmUntil};flow=null;await put(s);return json({...r,expiresAt:confirmUntil,confirmation:true});
   }
   const grant=s.grants[b.handle];
   if(!grant||!await proof(grant.key,op,b,b.decision?[b.handle,b.decision]:[b.handle]))return json({},401);
   if(op==='accept'){if(grant.revoked||grant.accepted||Date.now()>=grant.confirmUntil||grant.alternate!==(b.decision==='switch'))return json({},401);if(grant.prior)s.grants[grant.prior].revoked=true;grant.accepted=true;await put(s);return json(grant.r)}
-  if(op==='renew')return grant.revoked||!grant.accepted?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
+  if(op==='renew')return grant.revoked||!grant.accepted?json({},401):json({...grant.r,expiresAt:Math.min(grant.r.idleExpiresAt,Date.now()+300000)});
   if(op==='revoke'){grant.revoked=true;await put(s);return json({protocol:PROTOCOL,revoked:true,providerRevoked:!s.pending})}
   return json({},401);
  }
@@ -151,7 +152,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.28.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.29.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -174,7 +175,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.28.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.29.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -306,6 +307,7 @@ def qualify_first_party_lifecycle(pw,config):
         qualify_ledger_loss(pw,config,root,package)
         qualify_interrupted_restore(pw,config,root,package)
         qualify_selection_failure(pw,config,root)
+        qualify_retention(pw,config,root,package)
 
 def qualify_selection_failure(pw,config,root):
     """Fail a single storage boundary in a separate, disposable worker."""
@@ -386,6 +388,14 @@ def qualify_interrupted_restore(pw,config,root,package):
         theme=full.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")
         theme.click()
         expect(theme).to_have_attribute("aria-pressed","true")
+        # This historical record is inert and must never replace the active V8 grant.
+        full.evaluate("""async()=>{
+          const end=Date.now()-1000;
+          await chrome.storage.local.set({'smi.desktop-auth.continuation.v7':{
+            schema:1,kind:'active',handle:'A'.repeat(43),subject:'user_Old',remember:true,
+            idleExpiresAt:end,absoluteExpiresAt:end
+          }});
+        }""")
         patch(full,{"offline":True})
     finally:
         ctx.close()
@@ -396,6 +406,11 @@ def qualify_interrupted_restore(pw,config,root,package):
         popup=ctx.new_page()
         popup.goto(ORIGIN+"/popup.html")
         gate(popup,"Reconnect your desktop")
+        popup.wait_for_function("""async()=>{
+          const k='smi.desktop-auth.continuation.v7';
+          return (await chrome.storage.local.get(k))[k]===undefined;
+        }""",timeout=10000)
+        print("PASS worker restart removed only the expired V7 continuation while V8 was offline")
         full=ctx.new_page()
         full.goto(ORIGIN+"/desktop.html")
         for view in (popup,full):
@@ -661,3 +676,55 @@ def qualify_locked_restart(pw,config,root,package):
         print("PASS browser restart drops offer, cancelled unlock stays locked, popup sign-out retires both fixture grants")
     finally:
         ctx.close()
+
+def qualify_retention(pw,config,root,package):
+    # Shorten only the simulated grant. Use the extension's actual clock,
+    # alarm listener, storage adapters and two visible surfaces.
+    for mode in ("locked","pending"):
+        directory=root/("expiry-"+mode)
+        directory.mkdir()
+        ctx=launch(pw,config,directory,package)
+        try:
+            qualify_return_route(ctx)
+            popup=ctx.new_page()
+            popup.goto(ORIGIN+"/popup.html")
+            gate(popup)
+            patch(popup,{"shortSession":True,"pending":mode=="pending"})
+            enter(popup,remember=True)
+            full=ctx.new_page()
+            full.goto(ORIGIN+"/desktop.html")
+            signed_in(full)
+            if mode=="locked":
+                panel(full).get_by_role("button",name="Lock desktop",exact=True).click()
+                for view in (full,popup):
+                    gate(view,"Desktop locked")
+            else:
+                panel(full).get_by_role("button",name="Sign out",exact=True).click()
+                for view in (full,popup):
+                    expect(view.get_by_role("button",name="Retry server sign-out")).to_be_visible(timeout=20000)
+                assert full.evaluate("""async()=>{
+                  const k='smi.desktop-auth.continuation.v8',r=(await chrome.storage.local.get(k))[k];
+                  return r?.kind==='revoke'&&Object.keys(r).sort().join(',')==='absoluteExpiresAt,handle,kind,ledgerId,schema';
+                }""")
+            assert full.evaluate("async()=>!!(await chrome.alarms.get('smi-first-party-account-expiry'))")
+            calls=state(full)["calls"]
+            # Wait for the UI to change before querying controller status.
+            for view in (full,popup):
+                gate(view)
+                expect(view.get_by_role("button",name="Sign in with Google",exact=True)).to_be_enabled(timeout=20000)
+                expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+            assert full.evaluate("""async()=>{
+              const k='smi.desktop-auth.continuation.v8',v='smi.desktop-auth.browser-session.v8';
+              const d=await chrome.storage.local.get(k),s=await chrome.storage.session.get([v,v+'.offer']);
+              return !d[k]?.handle&&!d[k]?.subject&&!s[v]?.handle&&!s[v]?.subject&&!s[v+'.offer'];
+            }""")
+            assert state(full)["calls"]==calls
+            if mode=="pending":
+                expect(full.get_by_text("The previous desktop session expired. Server sign-out was never confirmed. You can sign in again.",exact=True)).to_be_visible()
+            for view in (full,popup):
+                current=status(view)
+                assert current["status"]=="signed-out" and not current["remembered"]
+                assert not current["canRecheck"] and not current["canRetryRevocation"] and "accountLabel" not in current
+        finally:
+            ctx.close()
+    print("PASS real alarm purges expired lock and pending sign-out in both views without a provider request")

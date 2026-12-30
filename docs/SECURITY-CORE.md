@@ -52,9 +52,26 @@ of subject, and a local browser UUID is not a registered device. The UI must
 not display a success label while the workspace is detached. From 0.20.0 the worker accepts a verified candidate only during the explicit sign-in/switch transaction and the router hydrates its scoped desktop before reporting ready. No renderer confirmation or identity authority is required. See ACCOUNT-QUALIFICATION.md for the current first-party session and continuation contract; earlier Connect restoration below is historical. Recovery is
 limited to an independently verified canonical subject.
 
+### First-party storage lifetime in the 0.29.0 staging candidate
+
+The workspace selection determines which view may be prepared. A durable
+continuation is a request to reverify. Only a current in-memory lease
+permits attachment. An interrupted transition to signed-out or guest
+mode can recover only the option to finish sign-out. A cleanup marker
+has no subject, email, theme, provider token or Remember flag.
+
+The worker checks deadlines when it runs and uses a single alarm for the
+nearest relevant event. An alarm cannot authorize renewal. At the final
+deadline the worker removes references in session storage before clearing
+the persistent record. Desktop partitions and the installation key remain
+separate. If storage rejects cleanup, keep access closed and retry when
+the worker can read the records again. See [expiry evidence](ACCOUNT-QUALIFICATION.md#v8-expiry-and-interrupted-sign-out-0290)
+and the Chrome [alarm](https://developer.chrome.com/docs/extensions/reference/api/alarms)
+and [storage](https://developer.chrome.com/docs/extensions/reference/api/storage) lifecycle documentation.
+
 ### Remember this browser
 
-The controlled candidate uses opt-in, seven-day, profile-local restoration
+The historical Connect candidate used opt-in, seven-day, profile-local restoration
 preference (a derived partition name and expiry, not a token or login flag).
 Short-lived credentials stay in trusted browser-session storage. On worker
 restart within the browser session, a desktop boot can freshly recheck the

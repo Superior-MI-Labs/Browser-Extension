@@ -18,6 +18,7 @@ const notices={
  unavailable:'Account verification unavailable. No account workspace opened.',
  cancelled:'Sign-in cancelled.',
  'session-lost':'The account service lost the previous session. Server sign-out is unconfirmed. Sign in again to open a desktop.',
+ 'revocation-expired':'The previous desktop session expired. Server sign-out was never confirmed. You can sign in again.',
  'revocation-pending':'Signed out locally. Server revocation has not been confirmed. Retry before signing in again.',
  'permission-required':'Account access permission is unavailable.',
  'state-changed':'Account state changed. Review your current session and try again.',

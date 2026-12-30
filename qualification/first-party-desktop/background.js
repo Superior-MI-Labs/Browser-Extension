@@ -6,7 +6,7 @@ import {RECOVERY_KEY} from './engine/recovery.js';
 import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './engine/workspace-router.js';
 import {createFirstPartyClient,ORIGIN} from './account/client.js';
 import {profileKeys} from './account/profile-key.js';
-import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
+import {createFirstPartySession,pruneExpiredV7,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from './account/controller.js';
 const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const sessionRestricted=chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
@@ -25,7 +25,14 @@ const alarm='smi-first-party-account-expiry';
 const hasPermission=()=>chrome.permissions.contains({permissions:['storage','alarms'],origins:[ORIGIN+'/*']});
 const client=createFirstPartyClient({api:chrome,keys:profileKeys});
 const session=createFirstPartySession({client,durable,volatile,offers,hasPermission,
- onExpiry:async expires=>{if(expires===null)await chrome.alarms.clear(alarm);else await chrome.alarms.create(alarm,{when:expires})}});
+ onExpiry:async expires=>{
+  if(expires===null){await chrome.alarms.clear(alarm);return}
+  // A restarted worker may have lost an in-memory lease. Preserve an
+  // earlier wakeup for already-open views until it has been processed.
+  const pending=await chrome.alarms.get(alarm);
+  if(pending&&pending.scheduledTime>Date.now()&&pending.scheduledTime<=expires)return;
+  await chrome.alarms.create(alarm,{when:expires});
+ }});
 const connections=createConnectionInventory({repository:{load:()=>read(INSTALLATION_KEY),save:v=>write(INSTALLATION_KEY,v)}});
 const router=createWorkspaceRouter({
  selectionRepository:{load:()=>read(WORKSPACE_SELECTION_KEY),save:v=>write(WORKSPACE_SELECTION_KEY,v)},
@@ -47,5 +54,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!validWorkspaceRequest(message)){reply({ok:false,message:'Invalid workspace request.'});return false}
  (async()=>{if(message.type==='boot')await controller.restoreForBoot();return router.run(message)})().then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;
 });
+// Every service-worker start also covers browser restarts and extension
+// updates. Restore deadlines and prune expired data without signing in.
+void session.status().catch(()=>{session.lock()});
+// A failed legacy removal can be retried on the next worker start.
+void pruneExpiredV7({read,remove:key=>chrome.storage.local.remove(key)}).catch(()=>{});
 chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm)void controller.expire().catch(()=>{})});
 chrome.permissions.onRemoved.addListener(()=>{session.lock();void controller.permissionLost().catch(()=>{})});

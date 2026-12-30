@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [previous-0.28.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -37,7 +37,7 @@ assert.equal(receipt.gatewayCI,52824595360);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.28.0');
+assert.equal(receipt.version,'0.29.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -57,6 +57,22 @@ const contract=await load('contract.mjs');
 assert.equal(PROTOCOL,contract.PROTOCOL);assert.equal(EXTENSION_ID,contract.EXTENSION_ID);
 assert.equal(ORIGIN,contract.ORIGIN);
 
+// Optional, explicitly pinned old archive. Exercise the same persistent
+// profile through both overlays without shipping either as a test dependency.
+const currentBuild={createFirstPartyClient,createFirstPartySession,createFirstPartyController};
+let previousBuild;
+if(process.argv[3]){
+ const bytes=readFileSync(process.argv[3]);
+ assert.equal(sha256(bytes),'67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42');
+ writeFileSync(join(root,'previous.zip'),bytes);
+ execFileSync('python3',['-m','zipfile','-e',join(root,'previous.zip'),join(root,'previous')]);
+ previousBuild={
+  createFirstPartyClient:(await load('previous/account/client.js')).createFirstPartyClient,
+  createFirstPartySession:(await load('previous/account/session.js')).createFirstPartySession,
+  createFirstPartyController:(await load('previous/account/controller.js')).createFirstPartyController,
+ };
+}
+
 function port(){
  let value,blocked=false;
  return {load:async()=>structuredClone(value),save:async v=>{
@@ -64,7 +80,7 @@ function port(){
   value=structuredClone(v);
  },remove:async()=>{value=undefined},block:v=>{blocked=v}};
 }
-async function fixture(t){
+async function fixture(t,build=currentBuild){
  const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
  let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
  let ledger,server,db=join(dir,'original.db'),scheduled=[],visits=0;
@@ -133,16 +149,21 @@ async function fixture(t){
  const status=()=>controller.run({channel:ACCOUNT_CHANNEL,op:'status'});
  async function boot(browser=false){
   if(browser){volatile=port();offers=port()}
-  const client=createFirstPartyClient({api,keys,fetchImpl,now});
-  const session=createFirstPartySession({client,durable,volatile,offers,now});
+  const client=build.createFirstPartyClient({api,keys,fetchImpl,now});
+  const session=build.createFirstPartySession({client,durable,volatile,offers,now});
   router=createWorkspaceRouter({selectionRepository,localRepository,accountSession:session,
    accountRepository:id=>{if(!accounts.has(id))accounts.set(id,port());return accounts.get(id)},
    makeAuthority:args=>createAuthority({...args,registry,readGrants:async()=>({permissions:['storage','alarms']})})});
-  controller=createFirstPartyController({session,router});
+  controller=build.createFirstPartyController({session,router});
   await controller.restoreForBoot();return status();
  }
  await boot();
  return {status,boot,restart,revoked,provider,visits:()=>visits,choose:next=>subject=next,
+  upgrade:browser=>{build=currentBuild;return boot(browser)},
+  async retryFields(){return Object.keys(await durable.load()).sort()},
+  async references(){
+   return [(await durable.load())?.handle,(await volatile.load())?.handle,await offers.load()].some(Boolean);
+  },
   blockSelection:v=>selectionRepository.block(v),
   loseNext:op=>{loseReply='/desktop-auth/'+op},
   // Roll back only the browser continuation and its workspace selection.
@@ -375,6 +396,47 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
    assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),2);
    assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
    assert.deepEqual(f.revoked,['session_1']);assert.ok((await f.run('signOut')).ok);
+  }
+ });
+}
+
+// A real extension update clears session storage. Keeping it in half of
+// these simulations also covers a worker-only replacement with surviving data.
+if(previousBuild)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired']){
+ test('0.28.0 to 0.29.0, Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
+  const f=await fixture(t,previousBuild);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  await f.advance(3000);
+  const revoke=f.provider.revoke;
+  if(mode==='locked'||mode==='offer')assert.ok((await f.run('lock')).ok);
+  if(mode==='offer'){f.choose('user_B');assert.equal((await f.run('recheck')).notice,'switch-offered')}
+  if(mode==='pending'){f.provider.revoke=async()=>false;assert.equal((await f.run('signOut')).notice,'revocation-pending')}
+  if(mode==='signed-out')assert.ok((await f.run('signOut')).ok);
+  if(mode==='expired')await f.advance(1800000);else await f.restart();
+  const visits=f.visits();
+  const status=await f.upgrade(browser);
+  assert.equal(f.visits(),visits);
+  const retained=remember||!browser;
+  if(mode==='active'&&retained){
+   assert.equal(status.status,'signed-in');
+   assert.equal(await f.theme(),'forest');assert.equal(status.remembered,remember);
+  }else{
+   assert.equal(await f.theme(),undefined);assert.ok(!status.accountLabel);
+   if(['offer','locked'].includes(mode)&&retained){
+    assert.equal(status.status,'verification-required');
+    assert.equal(status.switchOffered,mode==='offer'&&!browser);
+   }else assert.equal(status.status,'signed-out');
+  }
+  if(mode==='pending'){
+   assert.ok(!status.canSignIn&&status.canRetryRevocation);
+   assert.deepEqual(await f.retryFields(),['absoluteExpiresAt','handle','kind','ledgerId','schema']);
+   f.provider.revoke=revoke;
+   assert.ok((await f.run('retryRevocation')).ok);
+   assert.deepEqual(f.revoked,['session_1']);
+  }
+  if(mode==='expired'){
+   assert.equal(status.remembered,false);assert.equal(await f.references(),false);
   }
  });
 }

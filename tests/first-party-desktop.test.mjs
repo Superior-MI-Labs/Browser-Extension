@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPublicKey,verify,createHash,randomBytes} from 'node:crypto';
 import {createFirstPartyClient,ORIGIN,PROTOCOL,EXTENSION_ID,CALLBACK,CLIENT_ID,fault,validatePair} from '../qualification/first-party-desktop/client.js';
-import {createFirstPartySession} from '../qualification/first-party-desktop/session.js';
+import {createFirstPartySession,pruneExpiredV7} from '../qualification/first-party-desktop/session.js';
 const at=Date.now(),clock=()=>at;
 const random=()=>randomBytes(32).toString('base64url');
 const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
@@ -249,4 +249,36 @@ test('a renewal from a different ledger cannot be installed as a previous scope'
  f.renewPatch(v=>({...v,ledgerId:random()}));
  await assert.rejects(s.recheck(),{code:'denied'});
  assert.equal(await s.acquireScope(),null);assert.equal((await s.status()).status,'signed-out');
+});
+
+test('only an exact expired 0.26.0 continuation can be removed from the historical key',async()=>{
+ const key='smi.desktop-auth.continuation.v7',removed=[];
+ const old={schema:1,kind:'active',handle:random(),subject:'user_A',remember:true,idleExpiresAt:at,absoluteExpiresAt:at};
+ const run=async v=>pruneExpiredV7({now:clock,read:async k=>{assert.equal(k,key);return v},remove:async k=>removed.push(k)});
+ for(const v of [null,undefined,{},...[
+  {schema:2},{kind:'future'},{ledgerId},{remember:1},{subject:'invalid'},{handle:'bad'},
+  {absoluteExpiresAt:at+1},{idleExpiresAt:at+1},{idleExpiresAt:0},{absoluteExpiresAt:NaN}
+ ].map(extra=>({...old,...extra}))])await run(v);
+ assert.deepEqual(removed,[]);
+ await run(old);await run({...old,kind:'revoke',remember:false});
+ assert.deepEqual(removed,[key,key]);
+});
+
+for(const blocked of [false,true])test('cleanup retries a rejected removal with an inert write, write rejected '+blocked,async()=>{
+ const f=sessions(),s=f.session();
+ await s.signIn({remember:true});await s.remember();
+ const deadline=(await f.durable.load()).absoluteExpiresAt;
+ const operations=[];
+ let fail=blocked;
+ const durable={load:f.durable.load,remove:async()=>{operations.push('remove');throw fault('storage')},
+  save:async value=>{operations.push('save');if(fail)throw fault('storage');await f.durable.save(value)}};
+ const next=createFirstPartySession({client:f.client,durable,volatile:f.volatile,now:()=>deadline});
+ if(blocked){
+  await assert.rejects(next.status(),{code:'storage'});assert.equal(await next.acquireScope(),null);
+  assert.equal((await f.volatile.load()).kind,'disabled');fail=false;
+ }
+ assert.equal((await next.status()).status,'signed-out');
+ assert.deepEqual(await f.durable.load(),{schema:1,kind:'disabled'});
+ assert.deepEqual(operations,blocked?['remove','save','remove','save']:['remove','save']);
+ assert.deepEqual(f.calls,['signIn']);
 });

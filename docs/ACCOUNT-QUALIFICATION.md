@@ -696,6 +696,59 @@ revision before counting that test. The staging archive has SHA-256
 The manifest changed only in version. Neither fixture is in the ZIP.
 There is no live qualification or release approval for this candidate.
 
+#### V8 expiry and interrupted sign-out 0.29.0
+
+**Isolated qualification, December 30, 2026.** The [0.28.0 baseline](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d0c42d619431371cfc326e0599af447d26)
+passed [Chromium run 52826094014](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52826094014).
+That run included blocked selection writes, two full restarts and offline
+reconnect. Its [archive](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52826094014/artifacts/18272457338)
+matched the CI digest, gateway receipt and independent build.
+
+The next tests found that 0.28.0 could hide an expired identity but leave
+its references in storage. A stop immediately after the router saved a
+signed-out or guest selection could also lose the option to finish server
+sign-out. Fourteen new tests reproduced gaps in cleanup, deadlines and
+interrupted sign-out. Three more showed that retry records included the
+subject and Remember preference.
+
+The 0.29.0 candidate keeps the [same V8 gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069).
+The account worker distinguishes four events.
+
+| Event | Result |
+| --- | --- |
+| Short verification lease ends | Fence the view. Keep eligible restoration data. A valid boot or explicit recheck must verify the grant again. |
+| Alternate offer ends | Clear the preview and leave the original locked. Keep the next deadline armed. |
+| Idle limit reached or signed-out/guest selection interrupted cleanup | Keep only a retry record until the absolute limit. No automatic provider call. |
+| Absolute limit reached | Drop the browser-session reference before the durable one. Drop any outstanding preview. A missed confirmation is never reported as a successful upstream sign-out. |
+
+The retry record contains only schema, operation kind, ledger generation,
+opaque handle and absolute deadline. It never authorizes restoration. Old
+V8 records are compacted in the worker. The worker also checks only the
+known V7 durable key from 0.26.0, removing its recognized record only
+after the absolute deadline. Unrecognized formats and live V7 records
+are left alone. No old grant is exchanged or carried forward.
+
+Local verification passed 217 Node tests, three packaging checks and 72
+[paired cases](../tests/paired-recovery.mjs). The 48 base cases use the
+packaged client with loopback HTTP, temporary SQLite and a simulated
+provider. The other 24 exercise the 0.28.0 to 0.29.0 account modules under
+both storage policies. Node tests now restart a worker at each committed
+write during lock, logout, guest entry and account switching. Chromium
+tests use real worker alarms and synthetic deadlines. Check CI on the exact
+revision for browser evidence. See [reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+Staging ZIP SHA-256 `7ec16045ac0e77a97535824ae9d6cec940b4c68d7c6069fd9dfce37a1441f21f`.
+Only the manifest version changed in the grant and permission configuration.
+The ordinary development archive stayed byte-identical. No hosted service
+or user installation changed.
+
+**Limits.** Physical removal requires the worker to run and storage to
+accept a removal or inert overwrite. On a failure, a later wake or status
+check retries cleanup. The session deadline is checked independently.
+Local expiry cannot attest to provider cleanup. Simulated upgrades do
+not establish live browser or provider acceptance. Matching older snapshots
+of both server files still require a separate trusted restore boundary.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

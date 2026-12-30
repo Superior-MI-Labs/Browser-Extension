@@ -29,8 +29,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
    const offer=permitted&&retained&&mode==='locked'&&s.switchOffered===true;
+   const expired=s.revocationExpired&&['idle','revocation-pending','verification-required'].includes(last);
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
-    notice:offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
+    notice:offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':expired?'revocation-expired':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
     ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
@@ -132,9 +133,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   bootJob=(async()=>{
    try{
     const w=await router.inspectAccount();
-    if(!current(e)||job||w.mode!=='account'||w.attached)return;
-    const s=await session.status();
-    if(current(e)&&!job&&!s.requiresUnlock&&s.status==='verification-required')await start('recheck');
+    if(!current(e)||job||w.attached)return;
+    const s=await session.status({selection:w.mode});
+    if(current(e)&&!job&&w.mode==='account'&&!s.requiresUnlock&&s.status==='verification-required')await start('recheck');
    }catch{/* no authority from an unreadable record */}
   })();
   try{await bootJob}finally{bootJob=null}
@@ -214,10 +215,16 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  // An ordinary lease may revalidate on the next boot. Never auto-renew a
  // manual lock, failed switch, sign-out or expired continuation.
  async function expire(){
-  if(job)return;
   const e=generation;
-  try{const s=await session.status();if(current(e)&&!job&&s.status!=='signed-in'){bootChecked=false;session.lock();const n=begin('expiry');last='verification-required';publish();try{if(s.revocationPending)await session.retryRevocation()}finally{finish(n)}}}
-  catch{if(current(e)){bootChecked=true;session.lock();rotate();last='unavailable';publish()}}
+  try{
+   const s=await session.status({alarmFired:true});
+   if(!current(e)||job||s.status==='signed-in')return;
+   bootChecked=false;session.lock();
+   const n=begin('expiry');last=s.status==='verification-required'?'verification-required':'idle';
+   finish(n);
+  }catch{
+   if(current(e)&&!job){bootChecked=true;session.lock();rotate();last='storage-interrupted';publish()}
+  }
  }
  async function permissionLost(){if(!await hasPermission()){session.lock();bootChecked=true;publish();return stop('signOut')}}
  return Object.freeze({run,restoreForBoot,expire,permissionLost});
