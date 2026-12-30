@@ -4,7 +4,7 @@ import {el,button} from '../engine/dom.js';
 import {icon} from '../engine/icons.js';
 export const request=(op,fields={})=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op,...fields});
 const notices={
- 'storage-interrupted':'This browser could not save the change. Keep this device with you and try again when storage is available.',
+ 'storage-interrupted':'This change may not survive a restart. Keep this browser open and try again before leaving this device.',
  'account-storage-unavailable':'Your account data could not be opened. No data was replaced. Try again or continue locally.',
  'unlock-denied':'We couldn’t verify this choice. Your desktop is still locked.',
  denied:'Verification failed. No workspace opened. You can try again or continue locally.',

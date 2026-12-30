@@ -749,6 +749,59 @@ Local expiry cannot attest to provider cleanup. Simulated upgrades do
 not establish live browser or provider acceptance. Matching older snapshots
 of both server files still require a separate trusted restore boundary.
 
+#### V8 clock and storage recovery 0.30.0
+
+The [0.29.0 baseline](https://github.com/Superior-MI-Labs/Browser-Extension/commit/4270a051ce1e04d115e36d61dd21c8d58734b583)
+passed [Chromium qualification](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52829529314).
+Its [archive](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52829529314/artifacts/18273349180)
+matched the local ZIP, receipt and gateway pin.
+
+**Reproduced on December 30, 2026.** With disk writes and removals
+blocked and the simulated gateway offline, a failed lock or sign-out
+could leave an active remembered grant on disk. Even after storage
+recovered, a full browser restart could renew it. Separately, moving the
+clock backward could extend an open desktop or revive a view that had
+already observed expiry. Failed cleanup followed by a clock correction
+could bring back an expired prompt.
+
+The account worker now checks elapsed time and wall time on the same
+in-memory lease, including when canceling a switch. Either deadline ends
+access. A backward correction over one second relative to elapsed time
+requires verification again. Smaller corrections cannot extend the
+elapsed budget. A new worker has no verified lease. It still needs
+gateway verification before opening an account workspace.
+
+When a local change fails, the worker restricts only the matching grant.
+It retries storage on the next status check or wakeup and requests a
+wake within one minute if the restriction is still at risk. A temporary
+lock can replace an existing remembered grant with a locked one. It
+cannot create Remember consent. A sign-out keeps only the minimal retry
+record. Repair never opens a chooser or calls the provider. A failed
+hard-expiry removal stays expired in that worker across a clock correction.
+Desktop settings and unrelated records are left alone.
+
+**Recovery limit.** If storage cannot record the request and the gateway
+cannot complete it, keep the browser open and the device with you. Retry
+when storage returns. Losing the worker when it holds the only copy, or
+closing the browser with only a temporary restriction, can leave a
+remembered grant eligible for verification. A failed action is not proof
+of sign-out. No local clock check can attest to server state after a
+complete host rollback.
+
+Local checks passed 253 extension tests, three packaging tests, 47
+unchanged gateway broker tests and 118 [paired scenarios](../tests/paired-recovery.mjs).
+These include 70 base cases with loopback HTTP, SQLite and a simulated
+provider, plus 24 upgrade cases each from 0.28.0 and 0.29.0. Clock and sleep
+changes are simulated. The separate Chromium test uses a disposable
+storage adapter and provider to exercise the popup, full tab, worker stop,
+browser exit and explicit sign-out retry. Check the workflow for this
+revision for browser results. [Reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
+
+Staging ZIP SHA-256 `893f97cabbdea0fe7270cc4cbed85e2a51923eeb023bb0fe2f636d7b93cabfdc`.
+The regular development package remains byte-identical. The staging
+manifest changed only its version. The gateway pin is unchanged. Live
+Chrome, Vivaldi and provider qualification remains open.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

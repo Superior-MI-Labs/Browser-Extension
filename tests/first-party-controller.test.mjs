@@ -9,7 +9,7 @@ import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first
 import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
 function fixture({lifetime=604800000,trace=false}={}){
  const ledgerId=randomBytes(32).toString('base64url'),disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
- let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
+ let elapsed=0,now=1700000000000,removeFault=null,expiryHook=null,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
  const cuts=[];
  const checkpoint=()=>{if(trace)cuts.push(structuredClone({disk,volatile,server}))};
  const repo=(m,k)=>({
@@ -18,7 +18,10 @@ function fixture({lifetime=604800000,trace=false}={}){
    if(saveFault===k||saveFault==='all'||saveFault==='local'&&m===disk)throw Error('storage fault');
    m.set(k,structuredClone(v));checkpoint();
   },
-  remove:async()=>{m.delete(k);checkpoint()}
+  remove:async()=>{
+   if(removeFault==='all'||removeFault==='local'&&m===disk)throw Error('removal fault');
+   m.delete(k);checkpoint();
+  }
  });
  const client={
   signIn:async({remember,prior,intent})=>{calls.push('interactive');if(offline)throw fault('unavailable');
@@ -34,7 +37,7 @@ function fixture({lifetime=604800000,trace=false}={}){
   revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
  };
  const worker=()=>{
-  const session=createFirstPartySession({client,offers:repo(volatile,'offer'),durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,hasPermission:async()=>permission,onExpiry:async v=>alarms.push(v)});
+  const session=createFirstPartySession({client,offers:repo(volatile,'offer'),durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,elapsedNow:()=>elapsed,hasPermission:async()=>permission,onExpiry:async v=>{alarms.push(v);expiryHook?.()}});
   const router=createWorkspaceRouter({selectionRepository:repo(disk,WORKSPACE_SELECTION_KEY),localRepository:repo(disk,STATE_KEY),accountRepository:k=>repo(disk,k),accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
   const notifications=[];
   const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
@@ -43,7 +46,8 @@ function fixture({lifetime=604800000,trace=false}={}){
    rawCmd(op,{actionRevision:(await rawCmd('status')).actionRevision,...fields},full);
   return {session,router,controller,notifications,rawCmd,cmd,boot:async()=>{await controller.restoreForBoot();return router.run({type:'boot'})}};
  };
- return {cuts,refuse:v=>refuse=v,disk,volatile,server,calls,alarms,reads,worker,advance:v=>now+=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
+ return {cuts,refuse:v=>refuse=v,disk,volatile,server,calls,alarms,reads,worker,advance:v=>{elapsed+=v;now+=v},shift:v=>now+=v,tick:v=>elapsed+=v,
+  onAlarm:v=>expiryHook=v,removeFault:v=>removeFault=v,choose:v=>subject=v,offline:v=>offline=v,pending:v=>pending=v,permission:v=>permission=v,block:v=>block=v,wrongSubject:v=>wrongSubject=v,saveFault:v=>saveFault=v,...worker()};
 }
 const theme=(w,b,preset)=>w.router.run({type:'theme',workspaceEpoch:b.workspace.epoch,patch:{preset}});
 test('actual first-party controller and router: one remembered grant, A/B/A, lock and stale scope fencing',async()=>{
@@ -620,3 +624,161 @@ test('a late alarm cannot leave a stale Retry prompt after the cleanup deadline'
  assert.equal((await f.cmd('retryRevocation')).ok,false);
  assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));
 });
+
+// Vary elapsed and calendar time separately. A browser may wake before its
+// alarm, and reading the router must enforce expiry without waiting for UI.
+for(const remember of [true,false]){
+ for(const change of ['backwards','elapsed','sleep']){
+  test('open view stops on '+change+' before alarm, Remember '+remember,async()=>{
+   const f=fixture();await f.cmd('signIn',{remember});const a=await f.boot();
+   const scope=await f.session.acquireScope();assert.ok(scope);
+   if(change==='backwards'){f.advance(120000);assert.ok(f.session.scopeIsCurrent(scope));f.shift(-60000)}
+   if(change==='elapsed')f.tick(300000);
+   if(change==='sleep')f.shift(300000);
+   assert.equal(f.session.scopeIsCurrent(scope),false);
+   if(change==='sleep')f.shift(-300000);
+   assert.equal(f.session.scopeIsCurrent(scope),false);
+   const n=f.reads.length;
+   assert.equal((await theme(f,a,'forest')).ok,false);
+   const s=await f.cmd('status');
+   assert.equal(s.accountLabel,undefined);assert.equal(s.canRecheck,true);
+   assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+   assert.deepEqual(f.calls,['interactive']);
+   assert.ok((await f.cmd('recheck')).ok);assert.deepEqual(f.calls,['interactive','renew']);
+   assert.equal((await f.boot()).state.theme.preset,'harbor');
+   assert.equal((await f.cmd('status')).remembered,remember);
+  });
+ }
+ test('cancel cannot revive a suspended lease after a clock adjustment, Remember '+remember,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember});await f.boot();
+  const resume=f.session.suspend();f.shift(-30000);
+  assert.equal(await resume(),false);assert.equal(await f.session.acquireScope(),null);
+ });
+ for(const mode of ['active','locked','offer','pending']){
+  test('wake after hard expiry, then rewind, '+mode+', Remember '+remember,async()=>{
+   const f=fixture({lifetime:90000});await f.cmd('signIn',{remember});await f.boot();
+   if(mode==='locked'||mode==='offer')await f.cmd('lock');
+   if(mode==='offer'){f.choose('user_B');assert.equal((await f.cmd('recheck')).notice,'switch-offered')}
+   if(mode==='pending'){f.pending(true);await f.cmd('signOut')}
+   const n=f.calls.length;
+   f.shift(88200000);f.offline(true);await f.worker().controller.restoreForBoot();
+   assert.ok(emptyRecord(f.disk.get(DURABLE_KEY))&&emptyRecord(f.volatile.get(VOLATILE_KEY))&&!f.volatile.get('offer'));
+   f.shift(-88200000);f.offline(false);
+   const w=f.worker();await w.boot();
+   const s=await w.cmd('status');assert.equal(s.status,'signed-out');
+   assert.ok(!s.accountLabel&&!s.canRetryRevocation&&!s.switchOffered);assert.equal(f.calls.length,n);
+  });
+ }
+}
+test('expiry while awaiting the alarm cannot return a signed-in label',async()=>{
+ const f=fixture();await f.cmd('signIn');await f.boot();
+ f.onAlarm(()=>{f.onAlarm(null);f.advance(300000)});
+ const s=await f.session.status({alarmFired:true});
+ assert.equal(s.status,'verification-required');assert.ok(!s.accountLabel);
+ assert.equal(await f.session.acquireScope(),null);
+});
+test('a small clock correction keeps the lease but cannot extend it',async()=>{
+ const f=fixture();await f.cmd('signIn');await f.boot();
+ const scope=await f.session.acquireScope();f.advance(299999);f.shift(-200);
+ assert.ok(f.session.scopeIsCurrent(scope));f.advance(1);
+ assert.equal(f.session.scopeIsCurrent(scope),false);
+});
+
+for(const fault of ['local','all'])for(const op of ['lock','signIn','signOut','useLocal']){
+ test('storage rejects '+fault+' writes and removals with gateway offline during '+op,async()=>{
+  const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
+  const original=f.disk.get(DURABLE_KEY),n=f.reads.length;
+  f.saveFault(fault);f.removeFault(fault);f.offline(true);
+  const logout=['signOut','useLocal'].includes(op);
+  assert.equal((await f.cmd(op)).ok,false);
+  assert.equal(await f.session.acquireScope(),null);
+  assert.deepEqual(f.disk.get(DURABLE_KEY),original);
+  assert.deepEqual(f.calls,logout?['interactive','revoke']:['interactive']);
+  assert.equal(f.alarms.at(-1),1700000060000); // no follow-up UI request needed
+  const w=fault==='local'?f.worker():f;
+  const interrupted=await w.cmd('status');
+  assert.ok(!interrupted.accountLabel);
+  assert.equal(interrupted.notice,'storage-interrupted');
+  assert.equal(f.alarms.at(-1),1700000060000);
+  assert.equal((await w.boot()).code,fault==='all'?'workspace-unavailable':'workspace-locked');
+  assert.equal(f.calls.includes('renew'),false);
+  f.removeFault(null);f.saveFault(null);f.advance(60000);
+  await w.controller.expire();
+  const marker=f.disk.get(DURABLE_KEY);assert.equal(marker.kind,logout?'revoke':'locked');
+  assert.equal(marker.handle,original.handle);
+  if(logout)assert.deepEqual(Object.keys(marker).sort(),minimalRetry);
+  f.volatile.clear();f.offline(false);
+  const next=f.worker();assert.equal((await next.boot()).code,'workspace-locked');
+  const s=await next.cmd('status');assert.ok(!s.accountLabel);
+  assert.equal(f.calls.includes('renew'),false);
+  assert.ok(!f.reads.slice(n).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  if(logout){
+   assert.ok(s.canRetryRevocation&&!s.canRecheck);
+   assert.ok((await next.cmd('retryRevocation')).ok);
+   assert.equal(f.server.size,0);assert.deepEqual(f.calls,['interactive','revoke','revoke']);
+  }else{
+   assert.equal(s.workspaceMode,'locked');assert.ok(s.remembered);
+   assert.ok((await next.cmd('recheck')).ok);assert.equal((await next.boot()).state.theme.preset,'forest');
+   assert.deepEqual(f.calls,['interactive','interactive']);
+  }
+ });
+}
+for(const op of ['lock','signOut'])test('recovery after total outage preserves session-only consent for '+op,async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:false});await f.boot();
+ f.saveFault('all');f.removeFault('all');f.offline(true);
+ assert.equal((await f.cmd(op)).ok,false);
+ f.saveFault(null);f.removeFault(null);await f.cmd('status');
+ if(op==='lock'){
+  assert.ok(emptyRecord(f.disk.get(DURABLE_KEY)));
+  assert.equal(f.volatile.get(VOLATILE_KEY).kind,'locked');
+ }else assert.deepEqual(Object.keys(f.disk.get(DURABLE_KEY)).sort(),minimalRetry);
+ f.volatile.clear();f.offline(false);
+ const next=f.worker();await next.boot();const s=await next.cmd('status');
+ assert.ok(!s.remembered&&!s.accountLabel&&!s.canRecheck);assert.equal(s.canRetryRevocation,op==='signOut');
+ assert.equal(f.calls.includes('renew'),false);
+});
+test('a delayed repair cannot change the next account or a conflicting pair',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ f.saveFault('all');f.removeFault('all');f.offline(true);
+ assert.equal((await f.cmd('signOut')).ok,false);
+ const other=fixture();other.choose('user_B');await other.cmd('signIn',{remember:true});await other.boot();
+ const replacement=other.disk.get(DURABLE_KEY);
+ f.disk.set(DURABLE_KEY,replacement);f.saveFault(null);f.removeFault(null);
+ assert.equal((await f.cmd('status')).ok,false);
+ assert.deepEqual(f.disk.get(DURABLE_KEY),replacement);
+ f.volatile.clear();await f.controller.expire();
+ assert.equal((await f.cmd('status')).canRetryRevocation,false);
+ assert.deepEqual(f.disk.get(DURABLE_KEY),replacement);
+ assert.deepEqual(f.calls,['interactive','revoke']);
+});
+test('when temporary storage recovers first it carries the sign-out over a worker restart',async()=>{
+ const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+ f.saveFault('all');f.removeFault('all');f.offline(true);
+ assert.equal((await f.cmd('signOut')).ok,false);
+ f.saveFault('local');f.removeFault('local');await f.controller.expire();
+ assert.deepEqual(Object.keys(f.volatile.get(VOLATILE_KEY)).sort(),minimalRetry);
+ const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
+ f.saveFault(null);f.removeFault(null);await w.controller.expire();
+ assert.ok(emptyRecord(f.volatile.get(VOLATILE_KEY)));
+ assert.deepEqual(Object.keys(f.disk.get(DURABLE_KEY)).sort(),minimalRetry);
+ assert.deepEqual(f.calls,['interactive','revoke']);
+});
+
+for(const remember of [true,false])for(const mode of ['active','locked','pending']){
+ test('clock correction during a failed hard-expiry removal cannot recover '+mode+', Remember '+remember,async()=>{
+  const f=fixture({lifetime:90000});await f.cmd('signIn',{remember});await f.boot();
+  if(mode==='locked')await f.cmd('lock');
+  if(mode==='pending'){f.pending(true);await f.cmd('signOut')}
+  const n=f.calls.length;
+  f.shift(90000);f.saveFault('all');f.removeFault('all');f.offline(true);
+  await f.controller.expire();
+  assert.equal(await f.session.acquireScope(),null);
+  f.shift(-90000);f.saveFault(null);f.removeFault(null);
+  const s=await f.cmd('status');assert.equal(s.status,'signed-out');
+  assert.ok(!s.canRecheck&&!s.canRetryRevocation&&!s.accountLabel);
+  assert.ok(emptyRecord(f.disk.get(DURABLE_KEY))&&emptyRecord(f.volatile.get(VOLATILE_KEY)));
+  f.offline(false);
+  const w=f.worker();await w.boot();
+  assert.equal((await w.cmd('status')).status,'signed-out');assert.equal(f.calls.length,n);
+ });
+}

@@ -31,7 +31,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    const offer=permitted&&retained&&mode==='locked'&&s.switchOffered===true;
    const expired=s.revocationExpired&&['idle','revocation-pending','verification-required'].includes(last);
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
-    notice:offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':expired?'revocation-expired':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
+    notice:s.storageInterrupted?'storage-interrupted':offer?'switch-offered':s.recoveryRequired?'session-lost':s.revocationPending?'revocation-pending':!permitted?'permission-required':expired?'revocation-expired':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
     ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
     canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
@@ -40,7 +40,11 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   const result=await router.pauseAccount();
   // The selection store and the session port are independent. A failed
   // selection must not turn a deliberate lock into a normal boot restore.
-  if(!result.ok&&current(e))await session.requireUnlock();
+  if(!result.ok&&current(e)){
+   // Both failures describe the same interrupted storage operation.
+   // Keep the failed router result even if its fallback also failed.
+   try{await session.requireUnlock()}catch{/* the lease is already fenced */}
+  }
   return result;
  }
  async function start(kind,remember=false,source){

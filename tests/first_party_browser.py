@@ -1,7 +1,7 @@
 """Exact first-party package denial plus a disposable browser transport fixture.
 
 The provider fixture changes the client import in a temporary extracted archive.
-A separate storage fixture also rejects writes to the selection key on demand.
+A separate storage fixture can also reject selection and continuation changes.
 The UI, router, controller, session, IndexedDB key store and client protocol are
 the actual package code. No network or real provider tokens.
 """
@@ -152,7 +152,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.29.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.30.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -175,7 +175,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.29.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.30.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -310,7 +310,7 @@ def qualify_first_party_lifecycle(pw,config):
         qualify_retention(pw,config,root,package)
 
 def qualify_selection_failure(pw,config,root):
-    """Fail a single storage boundary in a separate, disposable worker."""
+    """Simulate storage faults in a separate disposable worker."""
     directory=root/"write-failure"
     directory.mkdir()
     package=directory/"extension"
@@ -320,9 +320,12 @@ def qualify_selection_failure(pw,config,root):
     worker=package/"background.js"
     source=worker.read_text()
     save="await chrome.storage.local.set({[key]:value})"
-    assert source.count(save)==1 and source.count("'./account/client.js'")==1
-    reject="if(key===WORKSPACE_SELECTION_KEY&&(await chrome.storage.local.get('smi.first-party.browser-fixture'))['smi.first-party.browser-fixture']?.blockSelection)throw Error('synthetic write failure');"
-    worker.write_text(source.replace("'./account/client.js'","'./account/fixture-client.js'").replace(save,reject+save))
+    remove="await chrome.storage.local.remove(DURABLE_KEY)"
+    assert source.count(save)==source.count(remove)==source.count("'./account/client.js'")==1
+    flags="(await chrome.storage.local.get('smi.first-party.browser-fixture'))['smi.first-party.browser-fixture']"
+    reject=f"const flags={flags};if((key===WORKSPACE_SELECTION_KEY&&flags?.blockSelection)||(key===DURABLE_KEY&&flags?.blockDisk))throw Error('synthetic write failure');"
+    keep=f"if({flags}?.blockDisk)throw Error('synthetic removal failure');"
+    worker.write_text(source.replace("'./account/client.js'","'./account/fixture-client.js'").replace(save,reject+save).replace(remove,keep+remove))
 
     ctx=launch(pw,config,directory,package)
     try:
@@ -354,7 +357,7 @@ def qualify_selection_failure(pw,config,root):
         patch(full,{"blockSelection":True})
         panel(full).get_by_role("button",name="Sign out",exact=True).click()
         gate(full)
-        expect(full.get_by_text("This browser could not save the change. Keep this device with you and try again when storage is available.",exact=True)).to_be_visible(timeout=20000)
+        expect(full.get_by_text("This change may not survive a restart. Keep this browser open and try again before leaving this device.",exact=True)).to_be_visible(timeout=20000)
         assert state(full)["calls"].count("revoke")==1
         patch(full,{"blockSelection":False})
     finally:
@@ -370,6 +373,71 @@ def qualify_selection_failure(pw,config,root):
         assert "renew" not in state(popup)["calls"]
         expect(popup.get_by_role("button",name="Start menu")).to_have_count(0)
         print("PASS selection write failure at lock and logout, two browser restarts, no automatic renewal")
+    finally:
+        ctx.close()
+    qualify_offline_storage(pw,config,root,package)
+
+def qualify_offline_storage(pw,config,root,package):
+    directory=root/"combined-outage"
+    directory.mkdir()
+    for marker in ("locked","revoke"):
+        ctx=launch(pw,config,directory,package)
+        try:
+            qualify_return_route(ctx)
+            popup=ctx.new_page()
+            popup.goto(ORIGIN+"/popup.html")
+            if marker=="locked":
+                gate(popup)
+                enter(popup,remember=True)
+            else:
+                gate(popup,"Desktop locked")
+                assert "renew" not in state(popup)["calls"]
+                popup.get_by_role("button",name="Unlock desktop",exact=True).click()
+                assert signed_in(popup)["remembered"]
+            full=ctx.new_page()
+            full.goto(ORIGIN+"/desktop.html")
+            signed_in(full)
+            patch(full,{"blockSelection":True,"blockDisk":True,"offline":True})
+            view,action=(popup,"Lock desktop") if marker=="locked" else (full,"Sign out")
+            panel(view).get_by_role("button",name=action,exact=True).click()
+            for page in (popup,full):
+                gate(page,"Desktop locked" if marker=="locked" else "Sign in to Superior MI")
+                expect(page.get_by_text("This change may not survive a restart. Keep this browser open and try again before leaving this device.",exact=True)).to_be_visible(timeout=20000)
+                expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+                assert "accountLabel" not in status(page)
+            assert full.evaluate("""async kind=>{
+              const d='smi.desktop-auth.continuation.v8',v='smi.desktop-auth.browser-session.v8';
+              return (await chrome.storage.local.get(d))[d]?.kind==='active'&&
+                     (await chrome.storage.session.get(v))[v]?.kind===kind;
+            }""",marker)
+            calls=state(full)["calls"]
+            assert "renew" not in calls and calls.count("revoke")==int(marker=="revoke")
+            _restart_worker(ctx,full,ORIGIN+"/background.js")
+            assert status(full)["notice"]=="storage-interrupted"
+            patch(full,{"blockSelection":False,"blockDisk":False})
+            assert "accountLabel" not in status(full)
+            assert full.evaluate("""async kind=>{
+              const k='smi.desktop-auth.continuation.v8',r=(await chrome.storage.local.get(k))[k];
+              return r?.kind===kind&&(kind==='locked'||Object.keys(r).sort().join(',')==='absoluteExpiresAt,handle,kind,ledgerId,schema');
+            }""",marker)
+            assert state(full)["calls"]==calls
+            patch(full,{"offline":False})
+        finally:
+            ctx.close()
+    ctx=launch(pw,config,directory,package)
+    try:
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        gate(full)
+        current=status(full)
+        assert current["canRetryRevocation"] and not current["canRecheck"] and "accountLabel" not in current
+        retry=full.get_by_role("button",name="Retry server sign-out")
+        retry.click()
+        expect(full.get_by_role("button",name="Sign in with Google",exact=True)).to_be_enabled(timeout=20000)
+        assert not status(full)["canRetryRevocation"]
+        calls=state(full)["calls"]
+        assert "renew" not in calls and calls.count("interactive")==2 and calls.count("revoke")==2
+        print("PASS simultaneous storage and gateway outage, both surfaces, worker and browser restarts, explicit retry")
     finally:
         ctx.close()
 

@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [previous-0.28.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [0.28.0.zip] [0.29.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -14,7 +14,7 @@ import {request} from 'node:http';
 import {execFileSync} from 'node:child_process';
 
 const platform=process.argv[2];
-assert.ok(platform,'Pass the reviewed Platform checkout as the only argument');
+assert.ok(platform,'Pass the reviewed Platform checkout as the first argument');
 const root=mkdtempSync(join(tmpdir(),'desktop-pair-'));
 after(()=>rmSync(root,{recursive:true,force:true}));
 const sha256=b=>createHash('sha256').update(b).digest('hex');
@@ -37,7 +37,7 @@ assert.equal(receipt.gatewayCI,52824595360);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.29.0');
+assert.equal(receipt.version,'0.30.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -60,17 +60,22 @@ assert.equal(ORIGIN,contract.ORIGIN);
 // Optional, explicitly pinned old archive. Exercise the same persistent
 // profile through both overlays without shipping either as a test dependency.
 const currentBuild={createFirstPartyClient,createFirstPartySession,createFirstPartyController};
-let previousBuild;
-if(process.argv[3]){
- const bytes=readFileSync(process.argv[3]);
- assert.equal(sha256(bytes),'67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42');
- writeFileSync(join(root,'previous.zip'),bytes);
- execFileSync('python3',['-m','zipfile','-e',join(root,'previous.zip'),join(root,'previous')]);
- previousBuild={
-  createFirstPartyClient:(await load('previous/account/client.js')).createFirstPartyClient,
-  createFirstPartySession:(await load('previous/account/session.js')).createFirstPartySession,
-  createFirstPartyController:(await load('previous/account/controller.js')).createFirstPartyController,
- };
+const pins=new Map([
+ ['67c8c12fa382387f2b55582ece3dd28744f6baadf28353741c7c74bc7b5e2b42','0.28.0'],
+ ['7ec16045ac0e77a97535824ae9d6cec940b4c68d7c6069fd9dfce37a1441f21f','0.29.0'],
+]);
+const previousBuilds=new Map();
+for(const path of process.argv.slice(3)){
+ const bytes=readFileSync(path),version=pins.get(sha256(bytes));
+ assert.ok(version&&!previousBuilds.has(version),'Unknown or duplicate upgrade archive');
+ const file=join(root,version+'.zip');
+ writeFileSync(file,bytes);
+ execFileSync('python3',['-m','zipfile','-e',file,join(root,version)]);
+ previousBuilds.set(version,{
+  createFirstPartyClient:(await load(version+'/account/client.js')).createFirstPartyClient,
+  createFirstPartySession:(await load(version+'/account/session.js')).createFirstPartySession,
+  createFirstPartyController:(await load(version+'/account/controller.js')).createFirstPartyController,
+ });
 }
 
 function port(){
@@ -78,7 +83,10 @@ function port(){
  return {load:async()=>structuredClone(value),save:async v=>{
   if(blocked)throw new Error('simulated storage write failure');
   value=structuredClone(v);
- },remove:async()=>{value=undefined},block:v=>{blocked=v}};
+ },remove:async()=>{
+  if(blocked)throw new Error('simulated storage removal failure');
+  value=undefined;
+ },block:v=>{blocked=v}};
 }
 async function fixture(t,build=currentBuild){
  const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
@@ -125,9 +133,11 @@ async function fixture(t,build=currentBuild){
    req.on('error',reject);req.end(init.body);
   });
  }
- let loseReply;
+ let loseReply,offline=false,clockOffset=0;
+ const clientTime=()=>time+clockOffset;
  const fetchImpl=async(url,init)=>{
   const u=new URL(url);assert.equal(u.origin,ORIGIN);
+  if(offline)throw new TypeError('simulated gateway outage');
   const response=await send(u.pathname,init);
   if(loseReply===u.pathname&&response.ok){
    loseReply=null;throw new TypeError('simulated connection loss after commit');
@@ -149,8 +159,8 @@ async function fixture(t,build=currentBuild){
  const status=()=>controller.run({channel:ACCOUNT_CHANNEL,op:'status'});
  async function boot(browser=false){
   if(browser){volatile=port();offers=port()}
-  const client=build.createFirstPartyClient({api,keys,fetchImpl,now});
-  const session=build.createFirstPartySession({client,durable,volatile,offers,now});
+  const client=build.createFirstPartyClient({api,keys,fetchImpl,now:clientTime});
+  const session=build.createFirstPartySession({client,durable,volatile,offers,now:clientTime,elapsedNow:now});
   router=createWorkspaceRouter({selectionRepository,localRepository,accountSession:session,
    accountRepository:id=>{if(!accounts.has(id))accounts.set(id,port());return accounts.get(id)},
    makeAuthority:args=>createAuthority({...args,registry,readGrants:async()=>({permissions:['storage','alarms']})})});
@@ -165,6 +175,11 @@ async function fixture(t,build=currentBuild){
    return [(await durable.load())?.handle,(await volatile.load())?.handle,await offers.load()].some(Boolean);
   },
   blockSelection:v=>selectionRepository.block(v),
+  outage:mode=>{
+   selectionRepository.block(!!mode);durable.block(!!mode);
+   volatile.block(mode==='all');offline=!!mode;
+  },
+  shiftClock:ms=>clockOffset+=ms,
   loseNext:op=>{loseReply='/desktop-auth/'+op},
   // Roll back only the browser continuation and its workspace selection.
   // Keep the actual profile key and both account workspaces intact.
@@ -402,8 +417,8 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
 
 // A real extension update clears session storage. Keeping it in half of
 // these simulations also covers a worker-only replacement with surviving data.
-if(previousBuild)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired']){
- test('0.28.0 to 0.29.0, Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
+for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired']){
+ test(version+' to '+receipt.version+', Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
   const f=await fixture(t,previousBuild);
   assert.ok((await f.run('signIn',{remember})).ok);
   assert.equal(await f.theme('forest'),'forest');
@@ -438,5 +453,54 @@ if(previousBuild)for(const remember of [false,true])for(const browser of [false,
   if(mode==='expired'){
    assert.equal(status.remembered,false);assert.equal(await f.references(),false);
   }
+ });
+}
+
+for(const remember of [false,true])for(const mode of ['local','all'])for(const action of ['lock','signIn','signOut','useLocal']){
+ test('offline during '+action+' with '+mode+' storage blocked, Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');await f.advance(3000);
+  f.outage(mode);
+  const result=await f.run(action,{},action==='useLocal');
+  assert.ok(!result.ok);assert.equal(result.notice,'storage-interrupted');
+  assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
+  if(mode==='local')await f.boot(); // session storage survived the worker
+  assert.equal((await f.status()).notice,mode==='local'&&!remember&&['lock','signIn'].includes(action)?'idle':'storage-interrupted');
+  await f.restart();f.outage(null);
+  const repaired=await f.status();
+  assert.ok(!repaired.accountLabel);assert.deepEqual(f.revoked,[]);
+  const after=await f.boot(true);
+  assert.equal(await f.theme(),undefined);
+  assert.ok(!after.accountLabel);assert.equal(f.visits(),1);
+  if(['signOut','useLocal'].includes(action)){
+   assert.ok(after.canRetryRevocation&&!after.canRecheck);
+   assert.deepEqual(await f.retryFields(),['absoluteExpiresAt','handle','kind','ledgerId','schema']);
+   assert.ok((await f.run('retryRevocation')).ok);assert.deepEqual(f.revoked,['session_1']);
+  }else if(remember){
+   assert.equal(after.workspaceMode,'locked');assert.ok(after.canRecheck);
+   assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),2);
+   assert.equal(await f.theme(),'forest');assert.ok((await f.status()).remembered);
+   assert.ok((await f.run('signOut')).ok);
+  }else{
+   assert.equal(after.status,'signed-out');assert.ok(!after.canRecheck&&!after.remembered);
+  }
+ });
+}
+
+for(const remember of [false,true])for(const change of ['rewind','sleep','stalled']){
+ test('client time '+change+' requires fresh verification, Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  await f.advance(change==='rewind'?3000:300000);
+  const offset=change==='rewind'?-60000:change==='stalled'?-300000:0;
+  f.shiftClock(offset);
+  assert.equal(await f.theme('azure'),undefined);
+  f.shiftClock(-offset);
+  assert.equal(await f.theme(),undefined);
+  const s=await f.status();assert.ok(!s.accountLabel&&s.canRecheck);
+  assert.deepEqual(f.revoked,[]);assert.equal(f.visits(),1);
+  assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),1);
+  assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+  assert.ok((await f.run('signOut')).ok);
  });
 }
