@@ -4,7 +4,7 @@
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,copyFileSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -21,8 +21,8 @@ const sha256=b=>createHash('sha256').update(b).digest('hex');
 const files={
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'c5adab61127b95b76f18d7c10305d035f831e690a797a5c34d0d10f53873232c',
- broker:'884fac5639effce883a2b14c4b27452bf44ccf5a3b6ab381af3962ae35e98c68',
- ledger:'e4eb797e8a2ac5908121ac348644827ba193661f4d055a1873629f69c3ab8b0f',
+ broker:'1da027bcc0ba636958656a49b1d3d96b610ecf1a03db5ab75540e6ff6d012df6',
+ ledger:'1ef27c85d1ed24447adf944d199889a02fc559f1c93cae3e483673017e57f61d',
  http:'2deeeae6e2d17ec2ba109e028ac8e074a3df1bd0498e92227b7fa21bddd708bd'
 };
 for(const [name,hash] of Object.entries(files)){
@@ -32,7 +32,12 @@ for(const [name,hash] of Object.entries(files)){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'89467742398b08a1f0e084b69918cc1ae8e07c2e');
+assert.equal(receipt.gatewayCommit,'7614397b74f5cd2efeb8947763d84bf0f5cb4069');
+assert.equal(receipt.gatewayCI,52824595360);
+const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
+assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
+assert.equal(receipt.gatewayCI,binding.gatewayCI);
+assert.equal(receipt.version,'0.27.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -101,8 +106,14 @@ async function fixture(t){
    req.on('error',reject);req.end(init.body);
   });
  }
- const fetchImpl=(url,init)=>{
-  const u=new URL(url);assert.equal(u.origin,ORIGIN);return send(u.pathname,init);
+ let loseReply;
+ const fetchImpl=async(url,init)=>{
+  const u=new URL(url);assert.equal(u.origin,ORIGIN);
+  const response=await send(u.pathname,init);
+  if(loseReply===u.pathname&&response.ok){
+   loseReply=null;throw new TypeError('simulated connection loss after commit');
+  }
+  return response;
  };
  let landing,key;
  const keys={load:async()=>key,create:async()=>key??=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify'])};
@@ -128,7 +139,22 @@ async function fixture(t){
   await controller.restoreForBoot();return status();
  }
  await boot();
- return {status,boot,restart,revoked,visits:()=>visits,choose:next=>subject=next,
+ return {status,boot,restart,revoked,provider,visits:()=>visits,choose:next=>subject=next,
+  loseNext:op=>{loseReply='/desktop-auth/'+op},
+  // Roll back only the browser continuation and its workspace selection.
+  // Keep the actual profile key and both account workspaces intact.
+  async captureBrowser(){
+   const d=await durable.load(),v=await volatile.load(),selection=await selectionRepository.load();
+   return async()=>{
+    await durable.save(d);await volatile.save(v);await selectionRepository.save(selection);
+    return boot();
+   };
+  },
+  async snapshot(){await close();copyFileSync(db,db+'.old');await restart()},
+  async restoreOlder(){
+   await close();copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);await restart();
+  },
+  async restoreLatest(){await close();copyFileSync(db+'.latest',db);await restart()},
   async run(op,fields={}){
    return controller.run({channel:ACCOUNT_CHANNEL,op,actionRevision:(await status()).actionRevision,...fields},{full:false});
   },
@@ -193,5 +219,133 @@ for(const restart of [false,true])for(const choice of ['wait','declineSwitch','c
   }
   assert.ok((await f.run('signOut')).ok);
   assert.deepEqual(f.revoked.slice().sort(),['session_1','session_2']);
+ });
+}
+
+for(const remember of [false,true]){
+ test('lost logout receipt plus stale backup, Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');await f.snapshot();
+  f.loseNext('revoke');
+  assert.equal((await f.run('signOut')).notice,'revocation-pending');
+  assert.deepEqual(f.revoked,['session_1']);
+  await assert.rejects(f.restoreOlder(),{code:'storage'});
+  const locked=await f.boot(true);
+  assert.equal(locked.status,'signed-out');assert.ok(locked.canRetryRevocation&&!locked.canSignIn);
+  assert.equal(await f.theme(),undefined);
+  assert.equal((await f.run('retryRevocation')).ok,false);
+  await f.restoreLatest();
+  assert.ok((await f.run('retryRevocation')).ok);
+  assert.deepEqual(f.revoked,['session_1']);assert.equal(f.visits(),1);
+  assert.equal((await f.boot(true)).status,'signed-out');
+  f.choose('user_B');assert.ok((await f.run('signIn')).ok);
+  assert.equal(await f.theme(),'harbor');assert.ok((await f.run('signOut')).ok);
+ });
+ test('lost renewal receipt recovers with only the committed rotation, Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');await f.advance(2000);
+  const refresh=f.provider.refresh,seen=[],next='synthetic-rotated-token';
+  f.provider.refresh=async token=>{
+   seen.push(token);return {...await refresh(seen[0]),refreshToken:next};
+  };
+  f.loseNext('renew');
+  const state=await f.boot(remember);
+  assert.equal(state.status,'verification-required');
+  assert.ok(!state.accountLabel&&state.canRecheck);assert.equal(await f.theme(),undefined);
+  await f.restart();assert.ok((await f.run('recheck')).ok);
+  assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+  assert.deepEqual(seen,['synthetic-refresh-1',next]);assert.equal(f.visits(),1);
+  assert.deepEqual(f.revoked,[]);assert.ok((await f.run('signOut')).ok);
+ });
+ for(const terminal of [false,true])test('refresh outage then '+(terminal?'refusal':'recovery')+', Remember '+remember,async t=>{
+  const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');await f.advance(2000);
+  const refresh=f.provider.refresh;let calls=0;
+  f.provider.refresh=async token=>{
+   if(++calls===1)throw contract.fault('unavailable');
+   if(terminal)throw contract.fault('denied');
+   return refresh(token);
+  };
+  const state=await f.boot(remember);
+  assert.equal(state.status,'verification-required');assert.ok(!state.accountLabel&&state.canRecheck);
+  assert.equal(await f.theme(),undefined);
+  await f.restart();await f.advance(999);
+  assert.equal((await f.run('recheck')).ok,false);assert.equal(calls,1);
+  assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
+  await f.advance(1);
+  assert.equal((await f.run('recheck')).ok,!terminal);assert.equal(calls,2);
+  assert.equal(f.visits(),1);
+  if(terminal){
+   assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,['session_1']);
+   assert.equal((await f.boot(true)).status,'signed-out');
+   f.choose('user_B');assert.ok((await f.run('signIn')).ok);assert.equal(await f.theme(),'harbor');
+  }else{
+   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+   assert.deepEqual(f.revoked,[]);
+  }
+  assert.ok((await f.run('signOut')).ok);
+ });
+}
+
+for(const replacing of [false,true])for(const step of ['start','complete','accept']){
+ test('lost '+step+' reply during '+(replacing?'switch':'initial sign-in')+' cannot attach a desktop',async t=>{
+  const f=await fixture(t);
+  if(replacing){
+   assert.ok((await f.run('signIn',{remember:true})).ok);
+   await f.theme('forest');await f.advance(3000);f.choose('user_B');
+  }
+  f.loseNext(step);
+  assert.equal((await f.run('signIn',{remember:true})).ok,false);
+  assert.equal(await f.theme(),undefined);
+  const visits=Number(replacing)+Number(step!=='start');
+  assert.equal(f.visits(),visits);
+  await f.restart();await f.advance(120000);
+  const state=await f.boot(true);
+  assert.equal(state.status,replacing&&step!=='accept'?'verification-required':'signed-out');
+  assert.ok(!state.accountLabel);assert.equal(await f.theme(),undefined);
+  assert.equal(f.visits(),visits);
+  if(state.canSignOut)assert.ok((await f.run('signOut')).ok);
+  const expected=Array.from({length:visits},(_,i)=>'session_'+(i+1));
+  assert.deepEqual([...f.revoked].sort(),expected);
+  assert.ok((await f.run('signIn')).ok);assert.equal(await f.theme(),'harbor');
+  assert.ok((await f.run('signOut')).ok);
+ });
+}
+
+for(const remember of [false,true])for(const action of ['signOut','switch','expired','pending']){
+ test('older browser continuation after '+action+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);await f.theme('forest');
+  const restoreOld=await f.captureBrowser();
+  await f.advance(3000);
+  let restoreCurrent;
+  const revoke=f.provider.revoke;
+  if(action==='switch'){
+   f.choose('user_B');assert.ok((await f.run('signIn',{remember})).ok);
+   await f.theme('harbor');restoreCurrent=await f.captureBrowser();
+  }else if(action==='expired'){
+   await f.advance(1800000);
+  }else{
+   if(action==='pending')f.provider.revoke=async()=>false;
+   assert.equal((await f.run('signOut')).ok,action==='signOut');
+  }
+  if(action!=='expired')await f.restart();
+  const stale=await restoreOld();
+  assert.equal(stale.status,'signed-out');
+  assert.ok(!stale.accountLabel&&!stale.canRecheck&&!stale.remembered);
+  assert.equal(await f.theme(),undefined);
+  assert.equal(f.visits(),action==='switch'?2:1);
+  if(action==='pending'){
+   assert.ok(stale.canRetryRevocation&&!stale.canSignIn);
+   f.provider.revoke=revoke;assert.ok((await f.run('retryRevocation')).ok);
+  }
+  assert.deepEqual(f.revoked,action==='expired'?[]:['session_1']);
+  if(restoreCurrent){
+   const current=await restoreCurrent();
+   assert.equal(current.accountLabel,'user_b@example.test');assert.equal(current.remembered,remember);
+   assert.equal(await f.theme(),'harbor');assert.ok((await f.run('signOut')).ok);
+   assert.deepEqual(f.revoked,['session_1','session_2']);
+  }
  });
 }

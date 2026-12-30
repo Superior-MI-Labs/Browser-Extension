@@ -303,6 +303,63 @@ def qualify_first_party_lifecycle(pw,config):
         qualify_locked_restart(pw,config,root,package)
         qualify_profile_isolation(pw,config,root,package)
         qualify_ledger_loss(pw,config,root,package)
+        qualify_interrupted_restore(pw,config,root,package)
+
+def qualify_interrupted_restore(pw,config,root,package):
+    """A transient outage keeps both surfaces private without asking Google again."""
+    directory=root/"restore-outage"
+    directory.mkdir()
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        gate(full)
+        enter(full,remember=True)
+        full.get_by_role("button",name="Appearance settings").click()
+        theme=full.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")
+        theme.click()
+        expect(theme).to_have_attribute("aria-pressed","true")
+        patch(full,{"offline":True})
+    finally:
+        ctx.close()
+
+    ctx=launch(pw,config,directory,package)
+    try:
+        qualify_return_route(ctx)
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup,"Reconnect your desktop")
+        full=ctx.new_page()
+        full.goto(ORIGIN+"/desktop.html")
+        for view in (popup,full):
+            gate(view,"Reconnect your desktop")
+            current=status(view)
+            assert current["status"]=="verification-required" and current["canRecheck"]
+            assert current["remembered"] and "accountLabel" not in current
+            expect(view.get_by_role("region",name="Appearance")).to_have_count(0)
+            expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+        before=state(popup)["calls"]
+        assert before.count("interactive")==1 and before.count("renew")>=1
+        assert "revoke" not in before
+        patch(popup,{"offline":False})
+        popup.get_by_role("button",name="Reconnect",exact=True).click()
+        for view in (popup,full):
+            current=signed_in(view)
+            assert current["remembered"] and current["accountLabel"]=="user_fixturea@example.test"
+            theme=view.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest")
+            expect(theme).to_have_attribute("aria-pressed","true")
+        after=state(full)["calls"]
+        assert after.count("interactive")==1 and after.count("renew")==before.count("renew")+1
+        assert "revoke" not in after
+        panel(full).get_by_role("button",name="Sign out",exact=True).click()
+        for view in (popup,full):
+            gate(view)
+            assert "accountLabel" not in status(view)
+        assert state(full)["calls"].count("revoke")==1
+        print("PASS interrupted restore after browser restart, private popup and full view, one reconnect without chooser")
+    finally:
+        ctx.close()
 
 def qualify_ledger_loss(pw,config,root,package):
     """Only the disposable provider loses data. Keep the real extension profile."""

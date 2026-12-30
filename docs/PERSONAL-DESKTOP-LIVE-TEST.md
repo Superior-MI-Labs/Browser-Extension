@@ -22,7 +22,12 @@ python3 scripts/build-first-party-desktop.py
 node tests/paired-recovery.mjs /path/to/Superior-MI-Platform
 ```
 
-The paired runner is independent of the build and Chromium workflow.
+The paired runner checks the gateway and CI pins, five module digests
+and the ZIP receipt. Its 40 scenarios include stale browser and database copies, dropped replies,
+restart during provider outages, retry timing, consent, sign-out and themes.
+It runs independently of the build and Chromium workflow. The separate
+Chromium test uses a simulated outage at browser restart and checks that
+both surfaces hide the workspace until a single reconnect succeeds.
 Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270)
 before considering live qualification. Never simulate data loss on a
 hosted service or a user's installation.
@@ -39,7 +44,7 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.27.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway 8946774](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/89467742398b08a1f0e084b69918cc1ae8e07c2e), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52821305735), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.27.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52824595360), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 

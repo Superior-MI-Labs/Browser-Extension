@@ -604,6 +604,54 @@ backup rollback, failed cleanup, storage retention, fresh authentication
 with the actual provider and both installed browsers before promotion.
 The isolated service must stay suspended between coordinated trials.
 
+#### V8 restore and interruption checks
+
+**Current offline pairing, December 30, 2026.** Use [gateway 7614397](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/7614397b74f5cd2efeb8947763d84bf0f5cb4069)
+and [qualification run 52824595360](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52824595360).
+The prior V8 pairing above is historical. The new receipt references this
+gateway. No V8 extension runtime bytes changed. The 0.27.0 ZIP still has
+SHA-256 `679bbd4f797ba94aea928bd7609012181a28f96106241fd7a61a692c4c024ef2`.
+
+Seven new checks failed before the gateway changes. They covered a
+pre-logout backup with and without upstream confirmation, an unmatched
+checkpoint, a stalled refresh, missing backoff, handling of a duplicate request during
+a slow response and a sign-out racing earlier session cleanup. The updated
+gateway passed 52 authentication tests and 43 shared tests locally and
+in CI. Two tests exit a separate process during a provider operation.
+A new signed request can reclaim an abandoned renewal after 15 seconds.
+A temporary outage preserves the existing deadline. A refusal closes
+the grant. Neither situation authorizes cached workspace access.
+
+The [local packaged runner](../tests/paired-recovery.mjs) passed all
+40 checks with a temporary HTTP listener, SQLite files and a simulated
+identity provider. The runner checks both receipt pins and five source
+digests before opening the listener. The original 18 restart and switch
+cases are joined by the following checks.
+
+- Eight cover a lost sign-out reply and stale database, a lost renewal
+  reply following token rotation, and outages followed by recovery or
+  refusal with each Remember setting.
+- Six lose the response to start, complete or accept during initial
+  sign-in and account switching. No unanswered operation attached a
+  desktop. The fixture checked cleanup of every session it could attribute.
+- Eight restore older browser records after sign-out, switch, expiration
+  or pending revocation with both Remember settings. No old desktop
+  reopened. The replacement account retained its own settings.
+
+The local suite also passed 174 Node tests and three packaging checks.
+The Chromium workflow exercises an offline browser restart, privacy in
+both surfaces and reconnect without repeating the chooser. Check the
+workflow for the exact extension revision before counting browser evidence.
+
+**Restore boundary.** The gateway checks a separate commit marker before
+using either file. A mismatch or missing half blocks the broker. Keep the
+checkpoint outside ledger backups. [The recovery procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/7614397b74f5cd2efeb8947763d84bf0f5cb4069/experiments/desktop-auth/README.md#database-restore-safety-and-interrupted-requests)
+explains why a matching old snapshot of both files remains undetectable.
+Production needs an independently retained record outside the restore
+boundary. Provider exchanges lost before verified ownership and cleanup
+past cutoff still require independent reconciliation. No hosted restore,
+live provider interaction or installed-browser qualification was performed.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.
