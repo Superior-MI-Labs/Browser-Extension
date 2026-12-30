@@ -1200,35 +1200,53 @@ def reload_unpacked(ctx,expected):
             mixed.close()
         print("PASS cached V7 worker blocked before any account request in both V8 views",flush=True)
 
-    # Playwright can retain the original worker object. Observe the active
-    # transport and the running module instead of waiting for a new object.
-    # Reload destroys the initiating page. Schedule the call after evaluate
-    # can return and require Chromium to close that exact document.
+    # Use the same Extensions page reload as an unpacked installation.
+    # The browser is disposable and the item must match our exact test ID.
+    # Keep hostname resolution disabled and both HTTP routes blocked.
+    ctx.set_offline(False)
+    manager=ctx.new_page()
+    manager.goto("chrome://extensions/")
+    item=manager.locator("extensions-item#"+EXT)
+    expect(item).to_have_count(1)
+    reload_button=item.locator("#dev-reload-button")
+    if not reload_button.is_visible():
+        developer=manager.locator("extensions-toolbar #devMode")
+        if developer.get_attribute("aria-checked")!="true":
+            developer.click(timeout=5000)
+    expect(reload_button).to_be_visible()
     with probe.expect_event("close",timeout=10000):
-        probe.evaluate("()=>{setTimeout(()=>chrome.runtime.reload(),50)}")
-    deadline=time.monotonic()+15
+        reload_button.click()
+    deadline=time.monotonic()+12
+    seen=set()
     while time.monotonic()<deadline:
         check=ctx.new_page()
         try:
             check.goto(ORIGIN+"/desktop.css",timeout=2000)
-            if check.evaluate("chrome.runtime.id")!=EXT or transport(check)!=expected:
-                continue
+            if check.evaluate("chrome.runtime.id")!=EXT:
+                seen.add("missing extension identity");continue
+            active=transport(check)
+            if active!=expected:
+                seen.add("unexpected transport" if active else "fixture not active");continue
             if check.evaluate("chrome.runtime.getManifest().version")!="0.35.0":
-                continue
+                seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
-            # A real extension page must hear the matching worker.
             check.goto(ORIGIN+"/popup.html",timeout=2000)
             if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
-                continue
+                seen.add("no build confirmation");continue
+            manager.close()
+            if expected is None:
+                ctx.set_offline(True)
             print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",flush=True)
             return
-        except BrowserError:
-            # A tab can disappear or fail navigation during extension reload.
+        except BrowserError as error:
+            seen.add(type(error).__name__)
             continue
         finally:
             if not check.is_closed():
                 check.close()
-    raise AssertionError("The expected worker did not take over after extension reload")
+            if not manager.is_closed():
+                manager.wait_for_timeout(150)
+    raise AssertionError("Worker did not take over after Extensions page reload: "+str(sorted(seen)))
 
 
 def qualify_account_upgrade(pw,config,baseline):
