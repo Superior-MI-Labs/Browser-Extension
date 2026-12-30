@@ -12,13 +12,17 @@ function fixture(){
  let now=1700000000000,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
  const repo=(m,k)=>({load:async()=>{reads.push(k);return structuredClone(m.get(k))},save:async v=>{if(saveFault===k)throw Error('storage fault');m.set(k,structuredClone(v))}});
  const client={
-  signIn:async({remember})=>{calls.push('interactive');if(offline)throw fault('unavailable');const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return {...r,expiresAt:now+120000,confirmation:true}},
+  signIn:async({remember,prior,intent})=>{calls.push('interactive');if(offline)throw fault('unavailable');
+   const old=server.get(prior),same=old?.subject===subject;
+   if(same)remember=old.remember;
+   else if(intent==='unlock')remember=false;
+   const handle=randomBytes(32).toString('base64url'),r={protocol:PROTOCOL,issuer:ORIGIN,subject,email:subject.toLowerCase()+"@example.test",handle,remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?old.absoluteExpiresAt:now+604800000};server.set(handle,r);if(block)await block;return {...r,expiresAt:now+120000,confirmation:true}},
   accept:async h=>{const r=server.get(h);if(refuse||!r)throw fault('denied');return r},
   renew:async h=>{calls.push('renew');if(offline)throw fault('unavailable');const r=server.get(h);if(!r)throw fault('denied');return {...r,subject:wrongSubject?'user_B':r.subject,expiresAt:now+300000,idleExpiresAt:Math.min(now+86400000,r.absoluteExpiresAt)}},
   revoke:async h=>{calls.push('revoke');if(offline)throw fault('unavailable');if(pending)return {revoked:true,providerRevoked:false};server.delete(h);return {revoked:true,providerRevoked:true}}
  };
  const worker=()=>{
-  const session=createFirstPartySession({client,durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,hasPermission:async()=>permission,onExpiry:async v=>alarms.push(v)});
+  const session=createFirstPartySession({client,offers:repo(volatile,'offer'),durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,hasPermission:async()=>permission,onExpiry:async v=>alarms.push(v)});
   const router=createWorkspaceRouter({selectionRepository:repo(disk,WORKSPACE_SELECTION_KEY),localRepository:repo(disk,STATE_KEY),accountRepository:k=>repo(disk,k),accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
   const notifications=[];
   const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
@@ -32,7 +36,7 @@ function fixture(){
 const theme=(w,b,preset)=>w.router.run({type:'theme',workspaceEpoch:b.workspace.epoch,patch:{preset}});
 test('actual first-party controller and router: one remembered grant, A/B/A, lock and stale scope fencing',async()=>{
  const f=fixture();assert.equal((await f.cmd('signOut')).ok,false);
- assert.equal((await f.cmd('signIn',{remember:true},false)).notice,'open-full');
+ assert.equal((await f.cmd('signIn',{remember:true,subject:'user_A'},false)).notice,'invalid');
  assert.equal((await f.cmd('signIn',{subject:'user_B'})).notice,'invalid');
  assert.ok((await f.cmd('signIn',{remember:true})).ok);const a=await f.boot();
  assert.equal((await f.cmd('status')).status,'signed-in');assert.equal((await f.cmd('status')).remembered,true);
@@ -40,8 +44,8 @@ test('actual first-party controller and router: one remembered grant, A/B/A, loc
  assert.ok((await f.cmd('lock')).ok);assert.equal(f.disk.get(WORKSPACE_SELECTION_KEY).mode,'locked');
  const lock=f.worker();assert.equal((await lock.boot()).code,'workspace-locked');assert.deepEqual(f.calls,['interactive']);
  assert.ok((await lock.cmd('recheck')).ok);assert.equal((await lock.boot()).state.theme.preset,'forest');
- assert.equal((await lock.cmd('signIn')).notice,'same-account');
- assert.equal((await lock.boot()).code,'workspace-locked');assert.ok((await lock.cmd('recheck')).ok);
+ assert.ok((await lock.cmd('signIn')).ok);
+ assert.equal((await lock.cmd('status')).remembered,true);
  assert.equal((await lock.boot()).state.theme.preset,'forest');
  assert.equal((await lock.cmd('status')).accountLabel,'user_a@example.test');
  assert.ok(!JSON.stringify(f.disk.get(DURABLE_KEY)).includes('@example.test'));
@@ -106,15 +110,53 @@ test('failed account hydration is not signed in; deliberate retry opens only tha
  assert.equal((await f.boot()).state.theme.preset,'forest');
  assert.equal((await f.rawCmd('confirm',{confirmationId:crypto.randomUUID()})).ok,false);
 });
-test('same-account selection keeps A locked and offers explicit same-account recovery',async()=>{
+test('popup starts login, same choice needs one interaction and preserves consent, and logout fences both views',async()=>{
+ for(const remember of [true,false]){
+  const f=fixture();
+  assert.ok((await f.cmd('signIn',{remember},false)).ok);
+  const a=await f.boot();await theme(f,a,'forest');
+  const stale=await f.cmd('status');
+  assert.ok((await f.cmd('signIn',{remember:!remember},false)).ok);
+  assert.equal((await f.cmd('status')).remembered,remember);
+  assert.equal((await f.boot()).state.theme.preset,'forest');
+  assert.deepEqual(f.calls,['interactive','interactive']);
+  assert.equal((await f.rawCmd('signOut',{actionRevision:stale.actionRevision},false)).notice,'state-changed');
+  assert.ok((await f.cmd('signOut',{},false)).ok);
+  assert.equal((await f.boot()).code,'workspace-locked');
+ }
+});
+
+test('alternate during unlock stays sealed until a current explicit confirmation, including worker restart',async()=>{
  const f=fixture();await f.cmd('signIn',{remember:true});await theme(f,await f.boot(),'forest');
- assert.equal((await f.cmd('signIn')).notice,'same-account');
- assert.equal((await f.cmd('status')).status,'verification-required');
+ assert.ok((await f.cmd('lock',{},false)).ok);f.choose('user_B');
+ const before=await f.cmd('status');
+ assert.equal((await f.cmd('recheck',{},false)).notice,'switch-offered');
  assert.equal((await f.boot()).code,'workspace-locked');
- assert.equal((await f.cmd('signIn')).notice,'same-account');
- assert.ok((await f.cmd('recheck')).ok);
- assert.equal((await f.cmd('status')).status,'signed-in');
- assert.equal((await f.boot()).state.theme.preset,'forest');
+ const shown=await f.cmd('status');
+ assert.ok(shown.switchOffered);assert.ok(!JSON.stringify(shown).match(/user_[AB]|@|handle|partition/));
+ assert.equal((await f.rawCmd('confirmSwitch',{actionRevision:before.actionRevision})).notice,'state-changed');
+ const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
+ assert.equal((await w.rawCmd('confirmSwitch',{actionRevision:shown.actionRevision})).notice,'state-changed');
+ assert.ok((await w.cmd('confirmSwitch',{},false)).ok);
+ const next=await w.cmd('status');assert.equal(next.remembered,false);
+ assert.equal(next.accountLabel,'user_b@example.test');
+ assert.equal((await w.boot()).state.theme.preset,'harbor');
+ assert.equal((await w.cmd('confirmSwitch')).ok,false);
+ assert.deepEqual(f.calls,['interactive','interactive']);
+});
+test('decline, expiry, logout and guest entry cannot activate a proposed account',async()=>{
+ for(const op of ['declineSwitch','expire','signOut','useLocal']){
+  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();await f.cmd('lock');f.choose('user_B');
+  await f.cmd('recheck');const before=await f.cmd('status');assert.ok(before.switchOffered);
+  if(op==='expire'){f.advance(120001);await f.controller.expire()}
+  else assert.ok((await f.cmd(op)).ok);
+  assert.equal((await f.cmd('confirmSwitch')).ok,false);
+  const s=await f.cmd('status');assert.ok(!s.switchOffered);assert.equal(s.accountLabel,undefined);
+  if(op==='declineSwitch'||op==='expire'){
+   assert.equal(s.status,'verification-required');f.choose('user_A');assert.ok((await f.cmd('recheck')).ok);
+   assert.equal((await f.cmd('status')).remembered,true);
+  }else assert.equal(s.status,'signed-out');
+ }
 });
 
 test('explicit guest entry from either surface hydrates only local state in one transaction; prior account stays fenced',async()=>{
@@ -183,10 +225,9 @@ test('failed switch preserves locked A and requires deliberate matching interact
  f.volatile.clear();const w=f.worker();f.offline(false);
  assert.equal((await w.boot()).code,'workspace-locked');
  assert.ok((await w.cmd('status')).canSignOut);
- assert.deepEqual(await w.cmd('recheck'),{ok:false,notice:'unlock-denied'}); // B cannot unlock A
- const locked=await w.cmd('status');
- assert.equal(locked.notice,'unlock-denied');assert.equal(locked.accountLabel,undefined);
- assert.ok(locked.canRecheck&&locked.canSignIn&&locked.canSignOut);
+ assert.equal((await w.cmd('recheck')).notice,'switch-offered');
+ assert.ok((await w.cmd('declineSwitch')).ok);
+ assert.equal((await w.cmd('status')).accountLabel,undefined);
  assert.equal((await w.boot()).code,'workspace-locked');
  f.choose('user_A');assert.ok((await w.cmd('recheck')).ok);
  assert.ok(!f.calls.includes('renew'));assert.equal(f.calls.at(-1),'interactive');
@@ -194,13 +235,13 @@ test('failed switch preserves locked A and requires deliberate matching interact
  assert.equal((await w.boot()).state.theme.preset,'forest');
 });
 
-test('cancelled switch ignores late candidate, retains locked A and permits sign-out without unlock',async()=>{
+test('cancelled open switch revives only the live prior scope and ignores late candidate',async()=>{
  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
  const old=f.disk.get(DURABLE_KEY);let finish;f.block(new Promise(r=>finish=r));
  f.choose('user_B');const login=f.cmd('signIn');
  while(f.calls.filter(x=>x==='interactive').length<2)await new Promise(r=>setTimeout(r,1));
  assert.equal((await f.router.run({type:'boot'})).code,'workspace-locked');
- assert.ok((await f.cmd('cancel')).ok);assert.equal((await f.cmd('status')).canSignOut,true);
+ assert.ok((await f.cmd('cancel')).ok);assert.equal((await f.cmd('status')).accountLabel,'user_a@example.test');
  assert.deepEqual(f.disk.get(DURABLE_KEY),old);
  assert.ok((await f.cmd('signOut')).ok);finish();assert.equal((await login).notice,'cancelled');
  assert.equal((await f.cmd('status')).status,'signed-out');
@@ -231,5 +272,19 @@ test('definitive replacement refusal preserves previous consent without restorin
   const w=f.worker();assert.equal((await w.boot()).code,'workspace-locked');
   f.choose('user_A');f.refuse(false);
   assert.ok((await w.cmd('recheck')).ok);assert.equal((await w.cmd('status')).remembered,remember);
+ }
+});
+
+test('cancel cannot restore a locked desktop or an expired prior lease',async()=>{
+ for(const locked of [false,true]){
+  const f=fixture();await f.cmd('signIn',{remember:true});await f.boot();
+  if(locked)await f.cmd('lock');
+  let release;f.block(new Promise(r=>release=r));
+  f.choose('user_B');const op=f.cmd(locked?'recheck':'signIn');
+  while(f.calls.length<2)await new Promise(r=>setTimeout(r,1));
+  if(!locked)f.advance(300001);
+  await f.cmd('cancel');release();await op;
+  assert.equal((await f.boot()).code,'workspace-locked');
+  assert.equal((await f.cmd('status')).status,'verification-required');
  }
 });

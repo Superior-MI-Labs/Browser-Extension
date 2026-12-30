@@ -27,29 +27,40 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    if(!permitted)session.lock();
    const attached=permitted&&w.attached&&s.status==='signed-in';
    const retained=account&&s.status!=='signed-out';
+   const offer=permitted&&retained&&w.mode==='locked'&&s.switchOffered===true;
    return {ok:true,status:attached?'signed-in':retained?'verification-required':'signed-out',busy:false,actionRevision,
-    notice:s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):last==='verified'?'verification-required':last,
-    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached,
-    canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending};
+    notice:offer?'switch-offered':s.revocationPending?'revocation-pending':!permitted?'permission-required':attached?(['remember-failed','same-account'].includes(last)?last:'verified'):['switch-offered','verified'].includes(last)?'verification-required':last,
+    ...(attached?{accountLabel:s.accountLabel}:{}),workspaceMode:w.mode,workspaceEpoch:w.epoch,remembered:account&&s.remembered===true,canRecheck:permitted&&retained&&!attached&&!offer,switchOffered:offer,
+    canSignOut:attached||retained,canRetryRevocation:s.revocationPending===true,canSignIn:permitted&&!s.revocationPending&&!offer};
   }catch{return {ok:false,status:'signed-out',busy:false,notice:'unavailable'};}
  }
  async function start(kind,remember=false,source){
   if(!enabled())return reply(false,'gateway-pending');
   if(job)return reply(false,'busy');
   const e=begin(kind);last='working';
-  const interactive=kind==='signIn'||kind==='unlock';
+  const interactive=['signIn','unlock','confirmSwitch'].includes(kind);
   let committed=false;
-  if(interactive)session.lock();
+  if(kind==='signIn')job.resume=session.suspend();
+  else if(interactive)session.lock();
+  const committing=consent=>{
+   if(!current(e))throw Object.assign(Error('Cancelled'),{code:'cancelled'});
+   remember=consent;job={kind:'committing'};rotate();publish();
+  };
   publish();
   try{
    if(!await hasPermission()||!current(e))throw Error('Permission unavailable');
    if(interactive){
-    // Persist locked selection before opening any provider tab. Failure or
-    // cancellation can never trigger an automatic boot into the prior account.
-    if(!(await router.pauseAccount()).ok||!current(e))throw Error('Workspace unavailable');
-    if((await session.status()).revocationPending)throw Error('Revocation pending');
+    // Fence every old view before provider interaction. Only an explicit
+    // cancellation of an open switch may reattach the in-memory prior lease.
+    const state=await session.status();
     if(!current(e))return reply(false,'cancelled');
-    await session.signIn({remember,source,unlock:kind==='unlock'});
+    if(state.revocationPending||!!state.switchOffered!==(kind==='confirmSwitch'))return reply(false,'invalid');
+    const unlock=kind==='unlock'||!job.resume&&state.status==='verification-required';
+    if(!(await router.pauseAccount()).ok||!current(e))throw Error('Workspace unavailable');
+    const result=kind==='confirmSwitch'?await session.confirmSwitch(committing):
+     await session.signIn({remember,source,unlock,onCommit:committing});
+    if(!current(e))return reply(false,'cancelled');
+    if(result.offered){last='switch-offered';return reply(true,last)}
     committed=true;
    }else await session.recheck();
    if(!current(e))return reply(false,'cancelled');
@@ -64,6 +75,9 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    return current(e)?reply(true,last):reply(false,'cancelled');
   }catch(error){
    if(!current(e))return reply(false,'cancelled');
+   if(error?.code==='cancelled'&&job?.resume){
+    await stop('cancel');return reply(false,'cancelled');
+   }
    // Failed renewals leave a non-authorizing continuation for deliberate
    // retry. An incomplete new login must not leave an attaching lease.
    session.lock();
@@ -77,12 +91,17 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
  }
  async function stop(kind){
   if(job&& !['signIn','unlock','recheck'].includes(job.kind))return reply(false,'busy');
+  const resume=kind==='cancel'?job?.resume:null;
   const e=begin(kind);last='working';bootChecked=true;
   // Fence session and router before any asynchronous cleanup.
   session.lock();
   const op=kind==='local'?router.enterLocal():kind==='cancel'?router.pauseAccount():router.signOutAccount();publish();
   try{
    if(!(await op).ok)throw Error('Workspace unavailable');
+   if(resume&&current(e)&&await resume()){
+    if(!current(e)||!(await router.attachAccount()).ok){session.lock();throw Error('Workspace unavailable')}
+    last='verified';return reply(true,last);
+   }
    const s=await session.status();
    if(!current(e))return reply(false,'cancelled');
    last=s.revocationPending?'revocation-pending':kind==='cancel'?'cancelled':'idle';
@@ -111,12 +130,11 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    Object.keys(message).some(k=>!['channel','op',...(message.op!=='status'?['actionRevision']:[]),...(message.op==='signIn'?['remember']:[])].includes(k))||
    (Object.hasOwn(message,'remember')&&typeof message.remember!=='boolean'))return reply(false,'invalid');
   if(message.op==='status')return status();
-  if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryRevocation'].includes(message.op))return reply(false,'invalid');
-  if(!full&&message.op!=='useLocal')return reply(false,'open-full');
+  if(!['useLocal','signIn','cancel','recheck','restore','signOut','lock','retryRevocation','confirmSwitch','declineSwitch'].includes(message.op))return reply(false,'invalid');
   const observed=message.actionRevision;
   if(typeof observed!=='string'||observed!==actionRevision)return stale();
   const stillCurrent=()=>observed===actionRevision;
-  // A trusted popup can explicitly choose guest access, never account authority.
+  // Both trusted extension surfaces share the same one-use action revision.
   if(message.op==='useLocal'){
    if(job)return reply(false,full?'busy':'open-full');
    // A stale popup must not revoke an already attached account or interrupt a
@@ -129,10 +147,20 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    }
    return stop('local');
   }
-  if(!full)return reply(false,'open-full');
   if(!enabled())return reply(false,'gateway-pending');
   switch(message.op){
    case 'signIn':return start('signIn',message.remember===true,source);
+   case 'confirmSwitch':
+   case 'declineSwitch':{
+    const e=generation,s=await status();
+    if(!stillCurrent())return stale();
+    if(!current(e)||job||!s.switchOffered)return reply(false,'invalid');
+    if(message.op==='confirmSwitch')return start('confirmSwitch');
+    const n=begin('decline');publish();
+    try{await session.declineSwitch();last='verification-required';return reply(true,last)}
+    catch{last='unavailable';return reply(false,last)}
+    finally{finish(n)}
+   }
    case 'cancel':return job&&['signIn','unlock','recheck'].includes(job.kind)?stop('cancel'):reply(false,'idle');
    case 'recheck':
    case 'restore':{

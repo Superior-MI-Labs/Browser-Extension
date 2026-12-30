@@ -1,6 +1,39 @@
 # Actual desktop account qualification, controlled staging only
 
-## Current candidate 0.25.0 · controlled testing only
+## Current candidate 0.26.0 · two enrolled Google accounts only
+
+0.25.0 is closed. Use the 0.26.0 test ZIP in both normal profiles in
+place. Keep the same extension ID, installation key, Google sessions and
+workspace data. V7 ignores earlier trial handles. Never clear browser data.
+Wait for both installations before activating one 30-minute window. Verify
+the receipt, [gateway 8672990](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/8672990cbd2a3ebb9e71363a733deca035f0d6a7),
+[gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52699044340),
+live deployment, health and V7 metadata. Stop on the first unexpected result.
+Record only aliases, browser, step, timing and sanitized outcomes.
+
+1. Close old desktop tabs. Start from the actual toolbar popup in Chrome.
+   Check Remember and sign in as A. Only the provider tab should open.
+   Reopen the popup to check A and the theme. In Vivaldi repeat as B with
+   Remember off. Verify the other profile stays independent.
+2. On each open account, switch to itself. Expect one chooser and the
+   original account, theme and remember policy. Close the chooser during a
+   switch. A still-live original desktop should return. A manually locked
+   desktop must remain locked if its chooser is cancelled.
+3. Lock from the popup. Unlock with the original account. Repeat with
+   the other account, reopen the popup, and verify the switch question
+   without either workspace. Decline once. Repeat and confirm. The other
+   account must open without another Google trip or inherited Remember.
+   Verify sign-out and the two-minute expiry also invalidate the offer.
+4. Check the full desktop mirrors the popup. Switch A to B to A in Chrome
+   and B to A to B in Vivaldi. Check independent themes and explicitly set
+   the last Remember choice in each. Verify opted-in and opted-out restart,
+   manual lock across restart, worker suspension, expiry, guest isolation
+   and sign-out from both sizes.
+5. Sign out before the deadline. Disable and suspend only the staging
+   gateway. Check upstream cleanup separately, including abandoned choices.
+   Never revoke unrelated provider sessions. Document unrun steps.
+
+## Historical 0.25.0 · recovery passed, interaction redesign required
 
 0.24.0 is retired. The hosted unlock route twice returned the wrong
 identity after unchanged choices. V6 uses the same Google chooser through

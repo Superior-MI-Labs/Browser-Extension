@@ -15,10 +15,14 @@ const write=async(key,value)=>{await restricted;await chrome.storage.local.set({
 const durable={load:()=>read(DURABLE_KEY),save:v=>write(DURABLE_KEY,v)};
 const volatile={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(VOLATILE_KEY))[VOLATILE_KEY]},
  save:async v=>{await sessionRestricted;await chrome.storage.session.set({[VOLATILE_KEY]:v})}};
+// No preview in persistent storage. Losing it never activates an account.
+const offerKey=VOLATILE_KEY+'.offer';
+const offers={load:async()=>{await sessionRestricted;return (await chrome.storage.session.get(offerKey))[offerKey]},
+ save:async v=>{await sessionRestricted;await (v?chrome.storage.session.set({[offerKey]:v}):chrome.storage.session.remove(offerKey))}};
 const alarm='smi-first-party-account-expiry';
 const hasPermission=()=>chrome.permissions.contains({permissions:['storage','alarms'],origins:[ORIGIN+'/*']});
 const client=createFirstPartyClient({api:chrome,keys:profileKeys});
-const session=createFirstPartySession({client,durable,volatile,hasPermission,
+const session=createFirstPartySession({client,durable,volatile,offers,hasPermission,
  onExpiry:async expires=>{if(expires===null)await chrome.alarms.clear(alarm);else await chrome.alarms.create(alarm,{when:expires})}});
 const connections=createConnectionInventory({repository:{load:()=>read(INSTALLATION_KEY),save:v=>write(INSTALLATION_KEY,v)}});
 const router=createWorkspaceRouter({

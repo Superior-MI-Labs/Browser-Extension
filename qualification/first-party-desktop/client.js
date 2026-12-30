@@ -1,7 +1,7 @@
 // Staging identity only. Worker-only; no renderer message entrypoint,
 // arbitrary signing/export, provider credentials or delegated capability.
 export const ORIGIN='https://superior-mi-desktop-account-staging.onrender.com';
-export const PROTOCOL='smi.desktop-auth.v6';
+export const PROTOCOL='smi.desktop-auth.v7';
 export const EXTENSION_ID='koibgedlmiccjjjoccjeabhppokdhkpo';
 export const CALLBACK=ORIGIN+'/desktop-auth/return';
 export const CLIENT_ID='client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z';
@@ -40,12 +40,12 @@ export function validatePending(v,now=Date.now()){
  if(checked.expiresAt>now+125000)throw fault('denied');
  return Object.freeze({...checked,confirmation:true});
 }
-function validAuthorize(v,unlock){
+function validAuthorize(v,replacing){
  if(typeof v!=='string'||v.length>2048)return false;
  try{
   const u=new URL(v),p=u.searchParams;
   const route={provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',
-   ...(unlock?{max_age:'0'}:{})};
+   ...(replacing?{max_age:'0'}:{})};
   const expected={...route,client_id:CLIENT_ID,redirect_uri:PROVIDER_CALLBACK,response_type:'code',code_challenge_method:'S256'};
   return u.origin+u.pathname===AUTHORIZE&&!u.hash&&!u.username&&!u.password&&p.size===Object.keys(expected).length+2&&Object.entries(expected).every(([k,v])=>p.getAll(k).length===1&&p.get(k)===v)&&
    p.getAll('state').length===1&&opaque(p.get('state'))&&p.getAll('code_challenge').length===1&&opaque(p.get('code_challenge'));
@@ -136,20 +136,22 @@ export function createFirstPartyClient({api,keys,fetchImpl=fetch,now=Date.now}){
    if(!exact(m,['protocol','namespace','clientId','callback','providerCallback'])||m.protocol!==PROTOCOL||m.namespace!==ORIGIN||m.clientId!==CLIENT_ID||m.callback!==CALLBACK||m.providerCallback!==PROVIDER_CALLBACK)throw fault('denied');
    const {jwk,prove}=await key(prior===null),state=random(),verifier=random(),challenge=await hash(verifier);
    const r=await request('start',{state,challenge,remember,key:jwk,...(prior?{prior,intent}:{}),proof:await prove('start',[state,challenge,remember,jwk.x,jwk.y,...(prior?[prior,intent]:[])])});
-   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,intent==='unlock'))throw fault('denied');
+   if(!exact(r,['protocol','authorizationUrl'])||r.protocol!==PROTOCOL||!validAuthorize(r.authorizationUrl,prior!==null))throw fault('denied');
    const closeReturn=await browserReturn(api,r.authorizationUrl,signal,source);
    try{
     if(signal?.aborted)throw fault('cancelled');
     const ticket=state;
     const receipt=validatePending(await request('complete',{ticket,verifier,proof:await prove('complete',[ticket,verifier])}),now());
-    if(receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
+    if(!prior&&receipt.remember!==remember){await revoke(receipt.handle).catch(()=>{});throw fault('denied')}
     return receipt;
    }finally{await closeReturn()}
   }finally{signingIn=false}
  }
- async function accept(handle){
+ async function accept(handle,confirmSwitch=false){
   if(!opaque(handle))throw fault('denied');const {prove}=await key(false);
-  const r=validateReceipt(await request('accept',{handle,proof:await prove('accept',[handle])}),now());
+  if(typeof confirmSwitch!=='boolean')throw fault('denied');
+  const fields=confirmSwitch?[handle,'switch']:[handle];
+  const r=validateReceipt(await request('accept',{handle,...(confirmSwitch?{decision:'switch'}:{}),proof:await prove('accept',fields)}),now());
   if(r.handle!==handle)throw fault('denied');return r;
  }
  async function renew(handle){

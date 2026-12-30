@@ -16,7 +16,9 @@ function decode(v){
 const record=r=>({schema:1,kind:'active',handle:r.handle,subject:r.subject,absoluteExpiresAt:r.absoluteExpiresAt,idleExpiresAt:r.idleExpiresAt,remember:r.remember});
 const revocation=r=>({...record(r),kind:'revoke'});
 const matches=(a,b)=>a.handle===b.handle&&a.subject===b.subject&&a.absoluteExpiresAt===b.absoluteExpiresAt&&a.remember===b.remember;
-export function createFirstPartySession({client,durable,volatile,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
+export function createFirstPartySession({client,durable,volatile,offers,now=Date.now,onExpiry=async()=>{},hasPermission=async()=>true}){
+ let ephemeralOffer=null;
+ const previews=offers??{load:async()=>ephemeralOffer,save:async v=>{ephemeralOffer=v}};
  let lease=null,epoch=0,tail=Promise.resolve(),working=false,interactive=null;
  const queue=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
  const fence=()=>{lease=null;interactive?.abort();return ++epoch};
@@ -65,43 +67,56 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   await durable.save(revocation(p));await volatile.save(disabled);await onExpiry(null);
   return {providerRevoked:await cleanupPending(p)};
  }
- async function signIn({remember=false,source,unlock=false}={}){
-  if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
-  const e=fence();working=true;const abort=new AbortController();interactive=abort;
-  try{
-   const previous=await queue(async()=>{
-    check(e);const old=await read();check(e);
-    if(fresh(old))return old;
-    if(unlock)throw fault('denied');
-    const retired=await retire();check(e);
-    if(!retired.providerRevoked&&!retired.expired)throw fault('unavailable');
-    return null;
+ // Only the controller that suspended an open desktop can return to it.
+ // A lock, a restart, a changed handle or lease expiry removes that option.
+ function suspend(){
+  const prior=lease;fence();
+  if(!prior||prior.receipt.expiresAt<=now())return null;
+  let used=false;
+  return async()=>{
+   if(used)return false;
+   used=true;const e=epoch;
+   return queue(async()=>{
+    const r=await read();
+    if(!fresh(r)||!matches(prior.receipt,r)||!await hasPermission()||
+       e!==epoch||prior.receipt.expiresAt<=now())return false;
+    lease=Object.freeze({receipt:prior.receipt,scope:Object.freeze({...prior.scope})});
+    return true;
    });
-   const intent=previous?(unlock?'unlock':'switch'):null;
-   // Retain only a locked continuation while choosing. The broker checks
-   // the same relationship before committing. Neither UI supplies a subject.
-   if(unlock)remember=previous.remember;
-   const p=validatePending(await client.signIn({remember,signal:abort.signal,source,prior:previous?.handle??null,intent}),now());
-   if(previous){
-    const same=previous.subject===p.subject;
-    const mismatch=unlock?(!same||p.absoluteExpiresAt>previous.absoluteExpiresAt):same;
-    if(mismatch||p.handle===previous.handle||p.remember!==remember||epoch!==e){
-     if(p.handle!==previous.handle)await client.revoke(p.handle).catch(()=>{});
-     check(e);throw fault(mismatch&&!unlock?'same-account':'denied');
-    }
-   }
-   return await queue(async()=>{
-    // Never replace a newer sign-out journal with a delayed switch result.
+  };
+ }
+ async function proposal(old){
+  const v=await previews.load();
+  if(!v)return null;
+  try{
+   if(!fresh(old)||!exact(v,['prior','preview'])||v.prior!==old.handle)throw fault('denied');
+   const p=validatePending(v.preview,now());
+   if(p.handle===old.handle||p.subject===old.subject||p.remember)throw fault('denied');
+   return p;
+  }catch{
+   await previews.save(null);return null;
+  }
+ }
+ async function discard(){
+  const p=await proposal(await read());
+  if(!p)return false;
+  await previews.save(null);
+  await client.revoke(p.handle).catch(()=>{}); // gateway also retires expired previews
+  return true;
+ }
+ async function commit(p,previous,e,onCommit,alternate=false){
     const before=previous?decode(await durable.load()):null;
     if(previous&&(epoch!==e||!await hasPermission()||epoch!==e)){
      await client.revoke(p.handle).catch(()=>{});check(e);throw fault('denied');
     }
+    // This is the point of no return. A cancel must never race acceptance.
+    if(e===epoch)onCommit(p.remember);
     let refused=false;
     try{
      await durable.save(revocation(p));check(e);
-     if(p.remember!==remember||!await hasPermission())throw fault('denied');check(e);
+     if(!await hasPermission())throw fault('denied');check(e);
      let response;
-     try{response=await client.accept(p.handle)}
+     try{response=await client.accept(p.handle,alternate)}
      catch(error){refused=error.code==='denied';throw error}
      const r=validateReceipt(response,now());check(e);
      if(!matches(p,r)||p.email!==r.email)throw fault('denied');
@@ -122,8 +137,57 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
      try{await durable.save(revocation(p));await volatile.save(disabled);await cleanupPending(p)}catch{await client.revoke(p.handle).catch(()=>{})}
      throw error;
     }
+
+ }
+ async function signIn({remember=false,source,unlock=false,onCommit=()=>{}}={}){
+  if(working)throw fault('busy');if(typeof remember!=='boolean')throw fault('denied');
+  const e=fence();working=true;const abort=new AbortController();interactive=abort;
+  try{
+   const previous=await queue(async()=>{
+    check(e);const old=await read();check(e);
+    if(await proposal(old))throw fault('busy');
+    if(fresh(old))return old;
+    if(unlock)throw fault('denied');
+    const retired=await retire();check(e);
+    if(!retired.providerRevoked&&!retired.expired)throw fault('unavailable');
+    return null;
+   });
+   check(e);
+   const intent=previous?(unlock?'unlock':'switch'):null;
+   if(unlock)remember=previous.remember;
+   const p=validatePending(await client.signIn({remember,signal:abort.signal,source,prior:previous?.handle??null,intent}),now());
+   const same=previous?.subject===p.subject,alternate=unlock&&!same;
+   const expected=same?previous.remember:alternate?false:remember;
+   if(p.handle===previous?.handle||p.remember!==expected||same&&p.absoluteExpiresAt>previous.absoluteExpiresAt||
+      previous&&epoch!==e){
+    if(p.handle!==previous?.handle)await client.revoke(p.handle).catch(()=>{});
+    check(e);throw fault('denied');
+   }
+   return await queue(async()=>{
+    if(!alternate)return commit(p,previous,e,onCommit);
+    try{
+     check(e);
+     if(!await hasPermission()||!matches(previous,await read()))throw fault('denied');
+     check(e);await previews.save({prior:previous.handle,preview:p});
+     await onExpiry(p.expiresAt);check(e);
+     return {offered:true};
+    }catch(error){
+     await previews.save(null).catch(()=>{});await client.revoke(p.handle).catch(()=>{});throw error;
+    }
    });
   }finally{interactive=null;working=false}
+ }
+ async function confirmSwitch(onCommit=()=>{}){
+  if(working)throw fault('busy');
+  const e=fence();working=true;
+  try{
+   return await queue(async()=>{
+    const previous=await read(),p=await proposal(previous);check(e);
+    if(!p)throw fault('denied');
+    await previews.save(null);check(e);
+    return commit(p,previous,e,onCommit,true);
+   });
+  }finally{working=false}
  }
  async function remember(){
   const e=epoch;
@@ -151,7 +215,11 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
    });
   }finally{working=false}
  }
- function signOut(){fence();return queue(retire)}
+ function signOut(){fence();return queue(async()=>{
+  // Never let failure to discard a pending offer prevent local sign-out.
+  try{await discard()}catch{}
+  return retire();
+ })}
  async function inspect(){
   const e=epoch;
   try{
@@ -165,12 +233,13 @@ export function createFirstPartySession({client,durable,volatile,now=Date.now,on
   return queue(async()=>{
    const {record:r,remembered}=await inspect();
    if(lease)return {status:'signed-in',accountLabel:lease.receipt.email,remembered,expiresAt:lease.receipt.expiresAt};
-   return {status:fresh(r)?'verification-required':'signed-out',revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
+   const offer=await proposal(r);
+   return {status:fresh(r)?'verification-required':'signed-out',...(offer?{switchOffered:true}:{}),revocationPending:r.kind==='revoke'&&r.absoluteExpiresAt>now(),...(remembered?{remembered:true}:{})};
   });
  }
  async function acquireScope(){return queue(async()=>{try{await inspect();return lease?.scope??null}catch{return null}})}
  const scopeIsCurrent=scope=>!!lease&&scope===lease.scope&&lease.receipt.expiresAt>now();
- return Object.freeze({signIn,remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
+ return Object.freeze({signIn,suspend,confirmSwitch,declineSwitch:()=>queue(discard),remember,recheck,restore:recheck,signOut,status,acquireScope,scopeIsCurrent,
   // A privacy lock preserves the server session, but never an active lease.
   lock:()=>{fence()},retryRevocation:()=>queue(async()=>{const d=decode(await durable.load());if(d.kind!=='revoke')return false;await volatile.save(disabled);if(d.absoluteExpiresAt<=now()){await durable.save(disabled);return false}return cleanupPending(d)})
  });

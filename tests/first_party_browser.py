@@ -44,17 +44,19 @@ export function createFirstPartyClient({api,keys}){
    if(!await proof(b.key,op,b,[b.state,b.challenge,b.remember,b.key.x,b.key.y,...(b.prior?[b.prior,b.intent]:[])]))return json({},401);
    if(b.prior&&(!s.grants[b.prior]?.accepted||s.grants[b.prior].revoked))return json({},401);
    flow={...b,ticket:b.state};
-   const query=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.intent==='unlock'?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
+   const query=new URLSearchParams({provider:'GoogleOAuth','provider_query_params[prompt]':'select_account',...(b.prior?{max_age:'0'}:{}),client_id:CLIENT_ID,redirect_uri:ORIGIN+'/desktop-auth/callback',response_type:'code',state:random(),code_challenge:random(),code_challenge_method:'S256'});
    return json({protocol:PROTOCOL,authorizationUrl:'https://api.workos.com/user_management/authorize?'+query});
   }
   if(op==='complete'){
    if(!flow||b.ticket!==flow.ticket||await hash(b.verifier)!==flow.challenge||!await proof(flow.key,op,b,[b.ticket,b.verifier]))return json({},401);
-   const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:flow.intent==='unlock'?s.grants[flow.prior].r.absoluteExpiresAt:now+604800000};
-   s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior};flow=null;await put(s);return json({...r,expiresAt:now+120000,confirmation:true});
+   const prior=flow.prior&&s.grants[flow.prior].r;
+   const same=prior&&s.subject===prior.subject,alternate=flow.intent==='unlock'&&!same;
+   const handle=random(),now=Date.now(),r={protocol:PROTOCOL,issuer:ORIGIN,subject:s.subject,email:s.subject.toLowerCase()+'@example.test',handle,remember:same?prior.remember:alternate?false:flow.remember,expiresAt:now+300000,idleExpiresAt:now+86400000,absoluteExpiresAt:same?prior.absoluteExpiresAt:now+604800000};
+   s.grants[handle]={key:flow.key,r,accepted:false,prior:flow.prior,alternate};flow=null;await put(s);return json({...r,expiresAt:now+120000,confirmation:true});
   }
   const grant=s.grants[b.handle];
-  if(!grant||!await proof(grant.key,op,b,[b.handle]))return json({},401);
-  if(op==='accept'){if(grant.revoked||grant.accepted)return json({},401);if(grant.prior)s.grants[grant.prior].revoked=true;grant.accepted=true;await put(s);return json(grant.r)}
+  if(!grant||!await proof(grant.key,op,b,b.decision?[b.handle,b.decision]:[b.handle]))return json({},401);
+  if(op==='accept'){if(grant.revoked||grant.accepted||grant.alternate!==(b.decision==='switch'))return json({},401);if(grant.prior)s.grants[grant.prior].revoked=true;grant.accepted=true;await put(s);return json(grant.r)}
   if(op==='renew')return grant.revoked||!grant.accepted?json({},401):json({...grant.r,expiresAt:Date.now()+300000});
   if(op==='revoke'){grant.revoked=true;await put(s);return json({protocol:PROTOCOL,revoked:true,providerRevoked:!s.pending})}
   return json({},401);
@@ -65,11 +67,9 @@ export function createFirstPartyClient({api,keys}){
    if(!flow||!v.active)throw Error('Unexpected flow');
    const params=new URL(v.url).searchParams;
    if(params.get('provider')!=='GoogleOAuth'||params.get('provider_query_params[prompt]')!=='select_account'||
-      params.get('max_age')!==(flow.intent==='unlock'?'0':null))throw Error('Wrong account chooser');
+      params.get('max_age')!==(flow.prior?'0':null))throw Error('Wrong account chooser');
    const s=await get();s.calls.push('interactive');await put(s);
-   const same=flow.prior&&s.grants[flow.prior].r.subject===s.subject;
-   const outcome=flow.intent==='unlock'&&!same?'-denied':flow.intent==='switch'&&same?'-mismatch':'';
-   const result=CALLBACK+(s.landing||outcome);
+   const result=s.hold?'about:blank':CALLBACK+(s.landing||'');
    return api.tabs.create({...v,url:result,active:true})
   },
   get:id=>api.tabs.get(id),remove:id=>api.tabs.remove(id)}};
@@ -117,7 +117,7 @@ def enter(page,remember=True):
     check=page.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)")
     if remember:check.check()
     else:check.uncheck()
-    page.get_by_role("button",name="Sign in",exact=True).click()
+    page.get_by_role("button",name="Sign in with Google",exact=True).click()
     signed_in(page)
     expect(page.get_by_role("button",name="Continue with verified account")).to_have_count(0)
     assert not any(p.url.startswith(BINDING["redirectUri"]) for p in page.context.pages)
@@ -131,7 +131,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.25.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.26.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -154,7 +154,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.25.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.26.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def qualify_first_party_lifecycle(pw,config):
@@ -166,15 +166,34 @@ def qualify_first_party_lifecycle(pw,config):
         worker.write_text(text.replace("'./account/client.js'","'./account/fixture-client.js'"))
         ctx=launch(pw,config,root,package);qualify_return_route(ctx)
         try:
-            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");enter(page)
+            # Simulate toolbar dismissal while the Google tab has focus.
+            # No full desktop exists at dispatch or before the callback.
+            popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html")
+            gate(popup);patch(popup,{"hold":True})
+            popup.get_by_role("checkbox",name="Remember this browser for this test window (up to 30 minutes)").check()
+            with ctx.expect_page(timeout=15000) as opened:
+                popup.get_by_role("button",name="Sign in with Google",exact=True).click()
+            chooser=opened.value
+            assert not any(p.url==ORIGIN+"/desktop.html" for p in ctx.pages)
+            popup.close()
+            with chooser.expect_event("close",timeout=20000):
+                try:chooser.goto(BINDING["redirectUri"],wait_until="commit")
+                except Exception:
+                    if not chooser.is_closed():raise
+            popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html");signed_in(popup)
+            assert status(popup)["remembered"]
+            assert not any(p.url==ORIGIN+"/desktop.html" for p in ctx.pages)
+            patch(popup,{"hold":False})
+            print("PASS popup sign-in with sender closed before callback, no desktop tab, reopening restores account")
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");signed_in(page)
             assert state(page)["calls"].count("interactive")==1
             # Actual alarms and actual IndexedDB non-extractable key; no explicit
             # test-only operation exists on the real worker.
             assert page.evaluate("async()=>!!(await chrome.alarms.get('smi-first-party-account-expiry'))")
-            popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html");signed_in(popup)
-            assert popup.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut'})")["notice"]=="open-full"
-            panel(page).get_by_role("button",name="Lock desktop").click();gate(page);gate(popup)
-            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page)
+            assert popup.evaluate("()=>chrome.runtime.sendMessage({channel:'smi.personal-account.v1',op:'signOut'})")["notice"]=="state-changed"
+            panel(popup).get_by_role("button",name="Lock desktop").click()
+            gate(page,"Desktop locked");gate(popup,"Desktop locked")
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page,"Desktop locked")
             assert state(page)["calls"].count("renew")==0
             page.get_by_role("button",name="Unlock desktop").click();signed_in(page);signed_in(popup)
             assert state(page)["calls"].count("renew")==0
@@ -208,54 +227,58 @@ def qualify_first_party_lifecycle(pw,config):
             patch(page,{"subject":"user_FixtureA"})
             panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
             expect(panel(page).get_by_text("Signed in as user_fixturea@example.test",exact=True)).to_be_visible()
-            # Exercise the real rejected return route before redemption, including tab cleanup.
-            before=state(page)["calls"].count("complete")
-            panel(page).get_by_role("button",name="Switch account").click()
-            expect(page.get_by_text("You chose the current account. Select Unlock desktop to return to it.",exact=True)).to_be_visible(timeout=20000)
-            gate(page)
-            assert status(page)["status"]=="verification-required"
-            expect(page.get_by_role("button",name="Sign out",exact=True)).to_be_visible()
-            expect(page.get_by_role("button",name="Unlock desktop")).to_be_visible()
-            expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+            # A same-account choice should finish in one visit.
+            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
+            assert status(page)["accountLabel"]=="user_fixturea@example.test"
+            assert state(page)["calls"].count("interactive")==5
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
-            expect(page.get_by_role("button",name="Choose another Google account")).to_be_enabled()
-            patch(page,{"subject":"user_FixtureB"})
-            page.get_by_role("button",name="Unlock desktop").click()
-            expect(page.get_by_text("Desktop still locked. Choose the original account to unlock, or choose another account to switch.",exact=True)).to_be_visible(timeout=20000)
+            patch(page,{"hold":True})
+            with ctx.expect_page(timeout=15000) as opened:
+                panel(page).get_by_role("button",name="Switch account").click()
+            gate(page,"Checking your account…")
+            opened.value.close();signed_in(page)
+            assert status(page)["accountLabel"]=="user_fixturea@example.test"
+            patch(page,{"hold":False,"subject":"user_FixtureB"})
+            panel(page).get_by_role("button",name="Lock desktop").click();gate(page,"Desktop locked")
+            page.get_by_role("button",name="Unlock desktop").click();gate(page,"Switch accounts?")
             locked=status(page)
             assert locked["status"]=="verification-required" and "accountLabel" not in locked
-            assert locked["canRecheck"] and locked["canSignIn"] and locked["canSignOut"]
+            assert locked["switchOffered"] and locked["canSignOut"]
+            expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+            page.get_by_role("button",name="Keep desktop locked").click();gate(page,"Desktop locked")
+            assert "accountLabel" not in status(page)
+            page.get_by_role("button",name="Unlock desktop").click();gate(page,"Switch accounts?")
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
-            assert state(page)["calls"].count("complete")==before
-            patch(page,{"subject":"user_FixtureA"})
-            page.get_by_role("button",name="Unlock desktop").click();signed_in(page)
-            assert status(page)["accountLabel"]=="user_fixturea@example.test"
-            assert state(page)["calls"].count("complete")==before+1
-            assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
-            assert state(page)["calls"].count("renew")==2
-            print("PASS same choice, wrong unlock, explicit original-account recovery, tab cleanup")
-            panel(page).get_by_role("button",name="Lock desktop").click();gate(page)
+            _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page,"Switch accounts?")
+            other=ctx.new_page();other.goto(ORIGIN+"/popup.html");gate(other,"Switch accounts?")
+            before=state(page)["calls"].count("interactive")
+            other.get_by_role("button",name="Switch to selected account").click()
+            signed_in(page);signed_in(other)
+            assert status(page)["accountLabel"]=="user_fixtureb@example.test" and not status(other)["remembered"]
+            assert state(page)["calls"].count("interactive")==before==8
+            print("PASS unchanged choice, provider cancellation, locked alternate decline, worker restart and one-chooser popup confirmation")
+            panel(other).get_by_role("button",name="Lock desktop").click();gate(page,"Desktop locked");other.close()
             patch(page,{"landing":"-denied"})
-            page.get_by_role("button",name="Choose another Google account").click()
-            expect(page.get_by_text("Verification failed. No workspace opened. You can try again or continue locally.",exact=True)).to_be_visible(timeout=20000)
+            page.get_by_role("button",name="Unlock desktop").click()
+            expect(page.get_by_text("We couldn’t verify this choice. Your desktop is still locked.",exact=True)).to_be_visible(timeout=20000)
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
             assert status(page)["status"]=="verification-required"
             patch(page,{"landing":"","pending":True})
             page.get_by_role("button",name="Sign out",exact=True).click();gate(page,"Sign in to Superior MI")
             expect(page.get_by_text("Signed out locally. Server revocation has not been confirmed. Retry before signing in again.")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Sign out",exact=True)).to_have_count(0)
-            expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_disabled()
+            expect(page.get_by_role("button",name="Sign in with Google",exact=True)).to_be_disabled()
             patch(page,{"pending":False})
             page.get_by_role("button",name="Retry server sign-out").click()
-            expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled(timeout=20000)
+            expect(page.get_by_role("button",name="Sign in with Google",exact=True)).to_be_enabled(timeout=20000)
             enter(page,remember=False)
-            assert state(page)["calls"].count("interactive")==9
+            assert state(page)["calls"].count("interactive")==10
         finally:ctx.close()
         ctx=launch(pw,config,root,package)
         try:
             page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page)
             assert status(page)["status"]=="signed-out"
-            assert state(page)["calls"].count("interactive")==9
+            assert state(page)["calls"].count("interactive")==10
             assert state(page)["calls"].count("renew")==2
             print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
         finally:ctx.close()

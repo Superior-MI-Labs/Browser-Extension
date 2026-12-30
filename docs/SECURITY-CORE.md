@@ -132,3 +132,17 @@ Stale commands are denied and never replayed automatically. This prevents
 misdirected intent across otherwise trusted concurrent desktop views. It is
 not authentication or an authorization grant: sender validation, session
 fencing and workspace authority remain independently mandatory.
+
+### Staging 0.26.0 · shared desktop account controls
+
+Only the two trusted extension surfaces may submit account operations.
+Both supply a current worker-issued action revision. Neither supplies a
+subject, session handle, expected identity or authentication result.
+Closing the popup does not grant, cancel or transfer account authority.
+The locked screen distinguishes a proposed switch from a successful unlock.
+A switch from an unlock requires an independent signed decision and never
+inherits remember consent. A suspended prior lease may be reattached only
+for cancellation before commit in the same worker, while it remains valid.
+Changes to account choice, controller lifetime or authority invalidate
+stale commands. This supersedes the historical full-tab restriction for
+the isolated first-party test package only.

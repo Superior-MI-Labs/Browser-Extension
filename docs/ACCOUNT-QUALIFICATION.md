@@ -381,3 +381,30 @@ confirmed revoked. The gateway was disabled and suspended. Automatic cleanup
 of rejected attempts remains open. No claim of complete live acceptance for
 reciprocal switching in both browsers, cancellation, restart, persistence,
 expiry, guest isolation or cross-view state after failed unlock.
+
+### 0.26.0 · direct popup and full desktop account selection
+
+The V7 service worker owns one transaction for both trusted surfaces. The
+popup can close while the provider tab is active. Reopening it queries the
+same worker status. The provider tab has no authority to select a partition.
+No new permissions, remote code, website or production changes.
+
+- An active switch back to the current subject uses the same fresh proof
+  and preserves the prior policy and deadline. Choosing a different subject
+  opens that account with its own explicitly selected remember policy.
+- The workspace is hidden during the chooser. Only a cancellation with the
+  original unexpired in-memory lease, matching handle, permission and
+  current operation can resume a previously open desktop. No timeout,
+  worker death or deliberate lock can use this path.
+- A different verified subject during unlock yields a two-minute proposal
+  held in browser-session storage. The UI receives a boolean without
+  account identifiers or credentials. An explicit switch signs the decision
+  with the proposed handle. It defaults to session-only. Decline, sign-out,
+  expiry and loss of the prior grant cannot open either workspace.
+- The gateway schedules cleanup of unredeemed reservations and unaccepted
+  owned grants. A host restart, hard deadline or provider outage can
+  interrupt this staging cleanup. Unowned exchanges are never grounds for
+  a blanket revoke. Verify exact upstream receipts after each live trial.
+
+Use the [0.26.0 test plan](PERSONAL-DESKTOP-LIVE-TEST.md). A simulated
+provider cannot establish live Google behavior or actual toolbar dismissal.
