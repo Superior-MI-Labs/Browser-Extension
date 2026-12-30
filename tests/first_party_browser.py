@@ -282,3 +282,79 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==2
             print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
         finally:ctx.close()
+        qualify_locked_restart(pw,config,root,package)
+
+def qualify_locked_restart(pw,config,root,package):
+    """A real profile restart loses a pending choice. Only the locked original may be retained."""
+    profile_root=root/"locked-restart"
+    profile_root.mkdir()
+    ctx=launch(pw,config,profile_root,package)
+    try:
+        qualify_return_route(ctx)
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup)
+        enter(popup,remember=True)
+        panel(popup).get_by_role("button",name="Lock desktop").click()
+        gate(popup,"Desktop locked")
+        patch(popup,{"subject":"user_FixtureB"})
+        popup.get_by_role("button",name="Unlock desktop").click()
+        gate(popup,"Switch accounts?")
+        assert state(popup)["calls"].count("accept")==1
+        assert status(popup)["switchOffered"]
+    finally:
+        ctx.close()
+
+    ctx=launch(pw,config,profile_root,package)
+    try:
+        qualify_return_route(ctx)
+        page=ctx.new_page()
+        page.goto(ORIGIN+"/desktop.html")
+        gate(page,"Desktop locked")
+        locked=status(page)
+        assert locked["remembered"] and locked["canRecheck"] and not locked["switchOffered"]
+        assert "accountLabel" not in locked
+        assert "renew" not in state(page)["calls"]
+        expect(page.get_by_role("button",name="Switch to selected account")).to_have_count(0)
+
+        # Closing a chooser from an explicit lock must never resume the old desktop.
+        patch(page,{"hold":True})
+        with ctx.expect_page(timeout=15000) as opened:
+            page.get_by_role("button",name="Unlock desktop").click()
+        gate(page,"Checking your account…")
+        opened.value.close()
+        gate(page,"Desktop locked")
+        assert "accountLabel" not in status(page)
+        patch(page,{"hold":False,"subject":"user_FixtureA"})
+        page.get_by_role("button",name="Unlock desktop").click()
+        signed_in(page)
+        assert status(page)["accountLabel"]=="user_fixturea@example.test"
+        assert status(page)["remembered"]
+
+        # Track just this pair. The synthetic transport has no upstream expiry timer.
+        panel(page).get_by_role("button",name="Lock desktop").click()
+        gate(page,"Desktop locked")
+        patch(page,{"subject":"user_FixtureB"})
+        previous=set(state(page)["grants"])
+        page.get_by_role("button",name="Unlock desktop").click()
+        gate(page,"Switch accounts?")
+        grants=state(page)["grants"]
+        candidate,=set(grants)-previous
+        original=grants[candidate]["prior"]
+        assert grants[original]["accepted"] and not grants[candidate]["accepted"]
+        popup=ctx.new_page()
+        popup.goto(ORIGIN+"/popup.html")
+        gate(popup,"Switch accounts?")
+        popup.get_by_role("button",name="Sign out",exact=True).click()
+        for view in (page,popup):
+            gate(view)
+            signed_out=status(view)
+            assert signed_out["status"]=="signed-out" and not signed_out["switchOffered"]
+            assert "accountLabel" not in signed_out
+            expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
+        after=state(page)
+        assert all(after["grants"][h]["revoked"] for h in (candidate,original))
+        assert after["calls"].count("accept")==2 and "renew" not in after["calls"]
+        print("PASS browser restart drops offer, cancelled unlock stays locked, popup sign-out retires both fixture grants")
+    finally:
+        ctx.close()

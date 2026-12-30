@@ -159,6 +159,57 @@ test('decline, expiry, logout and guest entry cannot activate a proposed account
  }
 });
 
+test('an alternate choice expires at the deadline even if the browser has not delivered the alarm',async()=>{
+ for(const remember of [true,false]){
+  const f=fixture();
+  assert.ok((await f.cmd('signIn',{remember},false)).ok);
+  const original=await f.boot();
+  assert.ok((await theme(f,original,'forest')).ok);
+  assert.ok((await f.cmd('lock')).ok);
+  f.choose('user_B');
+  assert.equal((await f.cmd('recheck',{},false)).notice,'switch-offered');
+  f.advance(119999);
+  const offer=await f.cmd('status');
+  assert.equal(offer.switchOffered,true);
+  const reads=f.reads.length;
+  f.advance(1);
+  // Simulate a click in the other view before the scheduled alarm runs.
+  assert.equal((await f.rawCmd('confirmSwitch',{actionRevision:offer.actionRevision})).ok,false);
+  assert.equal((await f.boot()).code,'workspace-locked');
+  assert.equal((await f.cmd('status')).switchOffered,false);
+  assert.equal(f.volatile.get('offer'),null);
+  assert.ok(!f.reads.slice(reads).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+  assert.deepEqual(f.calls,['interactive','interactive']);
+  f.choose('user_A');
+  assert.ok((await f.cmd('recheck')).ok);
+  assert.equal((await f.boot()).state.theme.preset,'forest');
+  assert.equal((await f.cmd('status')).remembered,remember);
+ }
+});
+
+test('a full browser restart discards a switch offer without silently unlocking either desktop',async()=>{
+ for(const remember of [true,false]){
+  const f=fixture();
+  assert.ok((await f.cmd('signIn',{remember})).ok);
+  assert.ok((await f.cmd('lock',{},false)).ok);
+  f.choose('user_B');
+  assert.equal((await f.cmd('recheck')).notice,'switch-offered');
+  const {actionRevision}=await f.cmd('status');
+  f.volatile.clear();
+  const reads=f.reads.length,next=f.worker();
+  assert.equal((await next.boot()).code,'workspace-locked');
+  const s=await next.cmd('status');
+  assert.equal(s.switchOffered,false);
+  assert.equal(s.accountLabel,undefined);
+  assert.equal(s.canRecheck,remember);
+  assert.equal(s.status,remember?'verification-required':'signed-out');
+  assert.equal((await next.rawCmd('confirmSwitch',{actionRevision},false)).notice,'state-changed');
+  assert.equal((await next.cmd('confirmSwitch')).ok,false);
+  assert.deepEqual(f.calls,['interactive','interactive']);
+  assert.ok(!f.reads.slice(reads).some(k=>k.startsWith(ACCOUNT_STATE_PREFIX)));
+ }
+});
+
 test('explicit guest entry from either surface hydrates only local state in one transaction; prior account stays fenced',async()=>{
  const f=fixture(),fresh=await f.boot();
  assert.equal(fresh.state.session.entryRequired,true);
