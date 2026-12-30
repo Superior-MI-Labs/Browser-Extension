@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -40,7 +40,7 @@ assert.equal(receipt.gatewayCI,52862184791);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.34.0');
+assert.equal(receipt.version,'0.35.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -71,6 +71,7 @@ const pins=new Map([
  ['5d2cb3ff7cede6c7c6afca204ff6fded0808fe2e76c664a691a03ea68360064a','0.31.0'],
  ['a75518d181c7e94f7f499920d364a730a0eb360eb8abb0e84cf2b853e59873d4','0.32.0'],
  ['9dba7a1caa293538cad0deb25b62bd8d3f65ae2d15e9b93367fdff41430edab9','0.33.0'],
+ ['43c03e7ad489f56671d52919a93be47bfe7aa4dc21bd5cfd7f28fd16960a8f3a','0.34.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of archives){
@@ -493,20 +494,25 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
 
 // A real extension update clears session storage. Keeping it in half of
 // these simulations also covers a worker-only replacement with surviving data.
-for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired']){
+for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired',...(version==='0.34.0'?['interrupted']:[])]){
  test(version+' to '+receipt.version+', Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
   const f=await fixture(t,previousBuild);
   assert.ok((await f.run('signIn',{remember})).ok);
   assert.equal(await f.theme('forest'),'forest');
   await f.advance(3000);
+  // Starting with 0.34.0 a clean last close is required. Replace the
+  // worker without that acknowledgment in a separate set of cases.
+  if(version==='0.34.0'&&mode==='active')await f.cleanClose();
+  if(mode==='interrupted')assert.equal(f.stop()?.kind,'locked');
   const revoke=f.provider.revoke;
   if(mode==='locked'||mode==='offer')assert.ok((await f.run('lock')).ok);
   if(mode==='offer'){f.choose('user_B');assert.equal((await f.run('recheck')).notice,'switch-offered')}
   if(mode==='pending'){f.provider.revoke=async()=>false;assert.equal((await f.run('signOut')).notice,'revocation-pending')}
   if(mode==='signed-out')assert.ok((await f.run('signOut')).ok);
   if(mode==='expired')await f.advance(1800000);else await f.restart();
-  const visits=f.visits();
+  const visits=f.visits(),requests=f.operations.length;
   const status=await f.upgrade(browser);
+  if(mode==='interrupted')assert.equal(f.operations.length,requests);
   assert.equal(f.visits(),visits);
   const retained=remember||!browser;
   if(mode==='active'&&retained){
@@ -514,9 +520,14 @@ for(const [version,previousBuild] of previousBuilds)for(const remember of [false
    assert.equal(await f.theme(),'forest');assert.equal(status.remembered,remember);
   }else{
    assert.equal(await f.theme(),undefined);assert.ok(!status.accountLabel);
-   if(['offer','locked'].includes(mode)&&retained){
+   if(['offer','locked','interrupted'].includes(mode)&&retained){
     assert.equal(status.status,'verification-required');
     assert.equal(status.switchOffered,mode==='offer'&&!browser);
+    if(mode==='interrupted'){
+     assert.equal(status.workspaceMode,'locked');assert.ok(status.canRecheck);
+     assert.ok((await f.run('recheck')).ok);assert.equal(f.visits(),visits+1);
+     assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+    }
    }else assert.equal(status.status,'signed-out');
   }
   if(mode==='pending'){

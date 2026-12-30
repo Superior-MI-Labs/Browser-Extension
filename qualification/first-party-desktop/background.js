@@ -5,6 +5,7 @@ import {validWorkspaceRequest} from './engine/permissions.js';
 import {RECOVERY_KEY} from './engine/recovery.js';
 import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from './engine/workspace-router.js';
 import {createFirstPartyClient,ORIGIN} from './account/client.js';
+import {ACCOUNT_BUILD,BUILD_CHANNEL} from './account/record-keys.js';
 import {profileKeys,interruptions} from './account/profile-key.js';
 import {createFirstPartySession,pruneExpiredV7,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from './account/controller.js';
@@ -48,6 +49,11 @@ const router=createWorkspaceRouter({
 const controller=createFirstPartyController({session,router,hasPermission,notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{})}});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
+ if(chrome.runtime.getManifest().version!==ACCOUNT_BUILD)return false;
+ if(message?.channel===BUILD_CHANNEL){
+  if(Object.keys(message).length!==1)return false;
+  reply(ACCOUNT_BUILD);return false;
+ }
  const full=sender.url===chrome.runtime.getURL('desktop.html');
  if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full,documentId:sender.documentId,source:full&&sender.tab?{tabId:sender.tab.id,windowId:sender.tab.windowId}:undefined}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
  if(message?.channel!=='smi.framework.v2'||message.type==='workspace.useLocal')return false;

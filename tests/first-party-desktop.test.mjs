@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 import {createPublicKey,verify,createHash,randomBytes} from 'node:crypto';
 import {createFirstPartyClient,ORIGIN,PROTOCOL,EXTENSION_ID,CALLBACK,CLIENT_ID,fault,validatePair} from '../qualification/first-party-desktop/client.js';
 import {createFirstPartySession,pruneExpiredV7} from '../qualification/first-party-desktop/session.js';
+import {compatibleBuild,ACCOUNT_BUILD,BUILD_CHANNEL} from '../qualification/first-party-desktop/record-keys.js';
+
+test('unpacked desktop startup requires a matching running worker, even with a current manifest',async()=>{
+ const calls=[];
+ const runtime={getManifest:()=>({version:ACCOUNT_BUILD}),sendMessage:async message=>{calls.push(message);return ACCOUNT_BUILD}};
+ assert.equal(await compatibleBuild(runtime),true);
+ assert.deepEqual(calls,[{channel:BUILD_CHANNEL}]);
+ for(const reply of [undefined,null,false,'0.26.0','0.34.0',{version:ACCOUNT_BUILD}]){
+  assert.equal(await compatibleBuild({...runtime,sendMessage:async()=>reply}),false);
+ }
+ assert.equal(await compatibleBuild({...runtime,sendMessage:async()=>{throw Error('worker unavailable')}}),false);
+ assert.equal(await compatibleBuild({...runtime,getManifest:()=>({version:'0.26.0'})}),false);
+ assert.equal(calls.length,1);
+});
+
 const at=Date.now(),clock=()=>at;
 const random=()=>randomBytes(32).toString('base64url');
 const pair=()=>crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);

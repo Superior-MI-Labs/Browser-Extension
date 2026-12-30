@@ -97,6 +97,13 @@ class AccountPackagingTests(unittest.TestCase):
                 copy_path.rename(path)
         self.assertFalse((self.root / "dist").exists())
 
+    def test_reject_worker_version_drift(self):
+        path = self.overlay / "record-keys.js"
+        path.write_text(path.read_text().replace("export const ACCOUNT_BUILD=", "export const PRIOR_BUILD="))
+        with self.assertRaisesRegex(ValueError, "worker version"):
+            self.assemble(self.root)
+        self.assertFalse((self.root / "dist").exists())
+
     def test_reject_invalid_binding(self):
         original = json.loads(self.binding.read_text())
         for field, value in (("schema", True), ("track", "release"), ("origin", "https://example.test"),

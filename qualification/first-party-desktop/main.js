@@ -4,7 +4,7 @@ import {createStore} from './engine/store.js';
 import {mountDesktop} from './engine/shell.js';
 import {mountRecovery} from './engine/recovery-view.js';
 import {desktopAvailable} from './engine/session.js';
-import {DURABLE_KEY,VOLATILE_KEY} from './account/record-keys.js';
+import {DURABLE_KEY,VOLATILE_KEY,compatibleBuild} from './account/record-keys.js';
 import {mountEntry,mountAccountMenu,request} from './account/entry-view.js';
 const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
@@ -45,8 +45,18 @@ function stopDisplayed(op,send){
  }
  void attempt();
 }
+function showUpdate(){
+ const title=el('h1',{text:'Check the desktop update',tabindex:'-1'});
+ const detail=el('p',{role:'status',text:'This view couldn’t confirm the background version. Try again. If this continues, close the desktop views and reload Superior MI Desktop on your browser’s Extensions page. Keep it installed.'});
+ const retry=button('Try again',reload,{className:'btn entry-primary',text:'Try again'});
+ mount.replaceChildren(el('section',{class:'entry-screen auth-entry','aria-label':'Desktop update'},
+  el('div',{class:'entry-card'},el('div',{class:'entry-body'},title,detail,el('div',{class:'auth-actions'},retry)))));
+ title.focus({preventScroll:true});
+}
 mountEntry(mount,{surface,starting:true});
-try{
+// No workspace boot, automatic renewal or account command before the check.
+if(!await compatibleBuild(chrome.runtime))showUpdate();
+else try{
  const store=await createStore(chrome,registry,localStorage,{onInvalidated:reload,accountInvalidationKeys:{local:[DURABLE_KEY],session:[VOLATILE_KEY]}});
  const r=await request('status').catch(()=>null);
  if(!navigating){

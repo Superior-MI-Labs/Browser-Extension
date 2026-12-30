@@ -8,7 +8,7 @@ from build import package_sources, validate_manifest, write_archive, require, so
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.34.0"
+VERSION="0.35.0"
 ACCOUNT_FILES=("client.js","profile-key.js","session.js","controller.js","entry-view.js","record-keys.js")
 
 def reviewed_file(path):
@@ -42,6 +42,7 @@ def build(root=ROOT):
     for name in ACCOUNT_FILES:
         files["account/"+name]=reviewed_file(overlay/name)
     files["desktop.css"]+=b"\n"+reviewed_file(overlay/"entry.css")
+    require(f"export const ACCOUNT_BUILD='{VERSION}';" in files["account/record-keys.js"].decode(),"Desktop worker version differs from manifest")
     client=files["account/client.js"].decode()
     for literal in (origin,ext,d["clientId"],d["protocol"],d["redirectPath"]):
         require(literal in client,"Runtime binding differs from review")

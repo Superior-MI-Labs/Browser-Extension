@@ -8,8 +8,8 @@ the actual package code. No network or real provider tokens.
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-import json, hashlib, os, shutil, stat, sys
-from playwright.sync_api import expect
+import json, hashlib, os, shutil, stat, sys, time
+from playwright.sync_api import expect, Error as BrowserError
 from account_browser import _restart_worker
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,7 +21,10 @@ STATE="smi.first-party.browser-fixture"
 FIXTURE=r"""
 import {createFirstPartyClient as actual,ORIGIN,PROTOCOL,CLIENT_ID,CALLBACK} from './client.js';
 export {ORIGIN};
-globalThis.fixtureProtocol=PROTOCOL;
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(sender.id===chrome.runtime.id&&sender.url===chrome.runtime.getURL('desktop.css')&&message?.channel==='fixture.transport')reply(PROTOCOL);
+ return false;
+});
 const KEY='smi.first-party.browser-fixture',utf8=new TextEncoder();
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -88,7 +91,7 @@ export function createFirstPartyClient({api,keys}){
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
-    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.34.0"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.35.0"
     for field in ("extensionId","gatewayCommit","gatewayCI"):
         assert receipt[field]==BINDING[field]
     if os.getenv("GITHUB_SHA"):
@@ -241,11 +244,26 @@ def qualify_first_party_desktop(pw,config):
         root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
         ctx=launch(pw,config,root,package)
         try:
+            # Force a mismatch independently of the host's worker cache policy.
+            mixed=ctx.new_page()
+            mixed.add_init_script("""(()=>{
+              const send=chrome.runtime.sendMessage.bind(chrome.runtime);
+              globalThis.sent=[];
+              chrome.runtime.sendMessage=message=>{
+                globalThis.sent.push(message.channel);
+                if(message.channel==='smi.desktop.build.v1')return Promise.resolve('0.26.0');
+                return send(message);
+              };
+            })()""")
+            mixed.goto(ORIGIN+"/popup.html")
+            gate(mixed,"Check the desktop update")
+            assert mixed.evaluate("globalThis.sent")==["smi.desktop.build.v1"]
+            mixed.close()
             page=ctx.new_page();page.goto(ORIGIN+"/desktop.html")
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.34.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.35.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -271,7 +289,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.34.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.35.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def clean_close(ctx,*views):
@@ -1152,32 +1170,62 @@ def profile_identity(page):
     }""")
 
 
+def transport(probe):
+    # Only the disposable provider fixture responds to this probe. It never
+    # boots a workspace. The exact archive has no such transport.
+    return probe.evaluate("""async()=>{
+      try{return (await chrome.runtime.sendMessage({channel:'fixture.transport'}))??null}
+      catch{return null}
+    }""")
+
+
 def reload_unpacked(ctx,expected):
-    # Chromium can retain a previous service worker across browser restarts.
-    # Wake it without booting a workspace, then perform the extension reload
-    # that installs an unpacked update. Never clear profile data.
     probe=ctx.new_page()
     probe.goto(ORIGIN+"/desktop.css")
-    probe.evaluate("""async()=>{try{await chrome.runtime.sendMessage({channel:'fixture.wake'})}catch{}}""")
-    script=ORIGIN+"/background.js"
-    active=next(w for w in ctx.service_workers if w.url==script)
-    version=active.evaluate("chrome.runtime.getManifest().version")
-    protocol=active.evaluate("globalThis.fixtureProtocol")
+    assert probe.evaluate("chrome.runtime.id")==EXT
+    protocol=transport(probe)
     assert protocol in (None,"smi.desktop-auth.v7","smi.desktop-auth.v8")
-    print("Before explicit reload, manifest",version,"worker",protocol or "packaged",flush=True)
-    with ctx.expect_event("serviceworker",predicate=lambda w:w.url==script,timeout=15000) as started:
-        probe.evaluate("()=>{setTimeout(()=>chrome.runtime.reload(),0)}")
-    worker=started.value
-    # Sending a message waits for the service worker module to finish loading.
-    fresh=ctx.new_page()
-    fresh.goto(ORIGIN+"/desktop.css")
-    fresh.evaluate("""async()=>{try{await chrome.runtime.sendMessage({channel:'fixture.wake'})}catch{}}""")
-    fresh.close()
-    assert worker.evaluate("chrome.runtime.getManifest().version")=="0.34.0"
-    assert worker.evaluate("globalThis.fixtureProtocol") == expected
-    if not probe.is_closed():
-        probe.close()
-    print("PASS explicit unpacked reload selected",expected or "packaged 0.34.0",flush=True)
+    print("Before explicit reload, manifest",probe.evaluate("chrome.runtime.getManifest().version"),
+          "worker",protocol or "packaged",flush=True)
+    if protocol=="smi.desktop-auth.v7":
+        for path in ("popup.html","desktop.html"):
+            mixed=ctx.new_page()
+            mixed.goto(ORIGIN+"/"+path)
+            gate(mixed,"Check the desktop update")
+            expect(mixed.get_by_role("button",name="Try again")).to_be_enabled()
+            expect(mixed.get_by_role("button",name="Start menu")).to_have_count(0)
+            expect(mixed.get_by_role("button",name="Sign in with Google")).to_have_count(0)
+            assert state(mixed) is None
+            assert "@" not in mixed.locator("body").inner_text()
+            mixed.close()
+        print("PASS cached V7 worker blocked before any account request in both V8 views",flush=True)
+
+    # Playwright can retain the original worker object. Observe the active
+    # transport and the running module instead of waiting for a new object.
+    probe.evaluate("()=>{chrome.runtime.reload()}")
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        check=ctx.new_page()
+        try:
+            check.goto(ORIGIN+"/desktop.css",timeout=2000)
+            if check.evaluate("chrome.runtime.id")!=EXT or transport(check)!=expected:
+                continue
+            if check.evaluate("chrome.runtime.getManifest().version")!="0.35.0":
+                continue
+            # A temporarily disconnected port does not prove readiness.
+            # A real extension page must hear the matching worker.
+            check.goto(ORIGIN+"/popup.html",timeout=2000)
+            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
+                continue
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",flush=True)
+            return
+        except BrowserError:
+            # A tab can disappear or fail navigation during extension reload.
+            continue
+        finally:
+            if not check.is_closed():
+                check.close()
+    raise AssertionError("The expected worker did not take over after extension reload")
 
 
 def qualify_account_upgrade(pw,config,baseline):
@@ -1229,7 +1277,7 @@ def qualify_account_upgrade(pw,config,baseline):
                 assert state(view) is None
                 assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
                     return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
-                assert view.evaluate("chrome.runtime.getManifest().version")=="0.34.0"
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.35.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
             ctx.close()
@@ -1260,7 +1308,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert calls.count("interactive")==2 and "renew" not in calls
             panel(page).get_by_role("button",name="Sign out",exact=True).click()
             private_gate(page,"Sign in to Superior MI")
-            print("PASS 0.26.0 -> 0.34.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+            print("PASS 0.26.0 -> 0.35.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
         finally:
             ctx.close()
 

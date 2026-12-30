@@ -1,6 +1,6 @@
 # Actual desktop account qualification, controlled staging only
 
-## Automated recovery candidate 0.34.0 · V8
+## Automated recovery candidate 0.35.0 · V8
 
 **Keep staging suspended. No browser installation is requested.** The new
 candidate is for isolated qualification. The installed 0.26.0 clients
@@ -28,7 +28,8 @@ of [0.28.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d
 [0.30.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7726ecb1436570f69e13e2a6e40256174c1fc077),
 [0.31.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7317753096a7668b83c7ea2278d73f9808ac7d2c),
 [0.32.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/78346cd30f56d4902a65ae8e1d7d7f0abdfbe872),
-and [0.33.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/b869aa4a6b62054c0b7010b607f4298651328361)
+[0.33.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/b869aa4a6b62054c0b7010b607f4298651328361),
+and [0.34.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/8af7fd90475accceb42a5aef390f44f142aa0e6b)
 with the same build commands above. The runner verifies the SHA-256
 before extraction. It loads the previous account modules on the same
 isolated profile, then switches to the current ones. Half of the cases
@@ -42,7 +43,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform \
   /path/to/0.30.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 To repeat the same matrix with the checkpoint outside the restored
@@ -61,7 +63,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
   /path/to/0.30.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 The paired runner checks the gateway and CI pins, five module digests
@@ -139,7 +142,7 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.34.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.35.0 ZIP receipt. After replacing the unpacked directory, explicitly reload this extension on the Extensions page before opening either view. If the update warning persists, stop and keep the installation intact. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 
