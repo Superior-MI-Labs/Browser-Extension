@@ -21,6 +21,7 @@ STATE="smi.first-party.browser-fixture"
 FIXTURE=r"""
 import {createFirstPartyClient as actual,ORIGIN,PROTOCOL,CLIENT_ID,CALLBACK} from './client.js';
 export {ORIGIN};
+globalThis.fixtureProtocol=PROTOCOL;
 const KEY='smi.first-party.browser-fixture',utf8=new TextEncoder();
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -1151,6 +1152,34 @@ def profile_identity(page):
     }""")
 
 
+def reload_unpacked(ctx,expected):
+    # Chromium can retain a previous service worker across browser restarts.
+    # Wake it without booting a workspace, then perform the extension reload
+    # that installs an unpacked update. Never clear profile data.
+    probe=ctx.new_page()
+    probe.goto(ORIGIN+"/desktop.css")
+    probe.evaluate("""async()=>{try{await chrome.runtime.sendMessage({channel:'fixture.wake'})}catch{}}""")
+    script=ORIGIN+"/background.js"
+    active=next(w for w in ctx.service_workers if w.url==script)
+    version=active.evaluate("chrome.runtime.getManifest().version")
+    protocol=active.evaluate("globalThis.fixtureProtocol")
+    assert protocol in (None,"smi.desktop-auth.v7","smi.desktop-auth.v8")
+    print("Before explicit reload, manifest",version,"worker",protocol or "packaged",flush=True)
+    with ctx.expect_event("serviceworker",predicate=lambda w:w.url==script,timeout=15000) as started:
+        probe.evaluate("()=>{setTimeout(()=>chrome.runtime.reload(),0)}")
+    worker=started.value
+    # Sending a message waits for the service worker module to finish loading.
+    fresh=ctx.new_page()
+    fresh.goto(ORIGIN+"/desktop.css")
+    fresh.evaluate("""async()=>{try{await chrome.runtime.sendMessage({channel:'fixture.wake'})}catch{}}""")
+    fresh.close()
+    assert worker.evaluate("chrome.runtime.getManifest().version")=="0.34.0"
+    assert worker.evaluate("globalThis.fixtureProtocol") == expected
+    if not probe.is_closed():
+        probe.close()
+    print("PASS explicit unpacked reload selected",expected or "packaged 0.34.0",flush=True)
+
+
 def qualify_account_upgrade(pw,config,baseline):
     """Upgrade the same unpacked directory and profile. No provider connection."""
     assert hashlib.sha256(baseline.read_bytes()).hexdigest()=="0d7af79960ddcc56b0feb4053d24a203ed6620ffbb0d874e8087d88301fe6809"
@@ -1187,13 +1216,19 @@ def qualify_account_upgrade(pw,config,baseline):
         unpack(package)
         ctx=launch(pw,config,root,package)
         try:
+            reload_unpacked(ctx,None)
             for path in ("popup.html","desktop.html"):
                 view=ctx.new_page()
                 view.goto(ORIGIN+"/"+path)
                 private_gate(view,"Sign in to Superior MI")
                 current=status(view)
                 assert current["status"]=="signed-out" and not current["remembered"] and not current["canRecheck"]
+                assert current["canSignIn"] and not current["canRetryRevocation"]
+                expect(view.get_by_role("button",name="Sign in with Google",exact=True)).to_be_enabled()
                 expect(view.get_by_role("checkbox",name="Remember this browser")).not_to_be_checked()
+                assert state(view) is None
+                assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
+                    return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
                 assert view.evaluate("chrome.runtime.getManifest().version")=="0.34.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
@@ -1203,6 +1238,7 @@ def qualify_account_upgrade(pw,config,baseline):
         use_fixture(package)
         ctx=launch(pw,config,root,package)
         try:
+            reload_unpacked(ctx,"smi.desktop-auth.v8")
             qualify_return_route(ctx)
             page=ctx.new_page()
             page.goto(ORIGIN+"/desktop.html")

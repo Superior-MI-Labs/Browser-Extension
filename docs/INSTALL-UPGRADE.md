@@ -46,8 +46,10 @@ until separately qualified.
   loading from a different path or uninstalling can create a different
   extension identity or remove local storage. Do not overlay unrelated files
   or replace any other extension directory.
-- Reopen the profile and reload the unpacked extension from Extensions if
-  needed. Reopen both popup and full tab. Verify version, local entry/pause,
+- Reopen the profile and explicitly select **Reload** for the correct unpacked
+  extension on the Extensions management page. A browser restart alone can
+  leave an older background worker in place. Confirm the expected version
+  before opening either surface. Verify local entry/pause,
   themes, open layouts, installed/disabled apps and local data before
   continuing. System > Health can help diagnose read/save/service availability.
 
