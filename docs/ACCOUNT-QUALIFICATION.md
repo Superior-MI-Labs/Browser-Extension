@@ -867,7 +867,9 @@ On December 30, 2026 the [0.31.0 client](https://github.com/Superior-MI-Labs/Bro
 passed [Chromium checks](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52836991352)
 including an exit before storage recovery. Its [archive](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52836991352/artifacts/18274609797)
 matched the independent build. The client ZIP stayed byte-identical for
-this pairing. Its receipt now pins [Platform ad33401](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ad334012fdff1f003faacac29f07c501e6289249)
+this pairing. [Chromium run 52839108907](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52839108907)
+passed and the downloaded ZIP matched the local build. That receipt pinned
+[Platform ad33401](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ad334012fdff1f003faacac29f07c501e6289249)
 and [gateway run 52838652420](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52838652420).
 Use the receipt to identify the tested combination.
 
@@ -899,6 +901,43 @@ files can still agree. Recovery requires a trusted current record outside
 that restore or a controlled reset and fresh verification. Local tests do
 not establish independent hosting, power-loss behavior or live acceptance.
 No hosted data, credentials or user installations were used in these tests.
+
+#### V8 planned backup recovery
+
+The unchanged 0.31.0 archive now pairs with [Platform 6e07f4d](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/6e07f4d94b52fe1496bb63673c00c651e8227831).
+[Gateway qualification](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52840869717)
+passed 77 desktop account tests, 43 shared tests, dependency audit,
+source parity and package verification. The receipt identifies this pairing.
+
+The [planned stop procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/6e07f4d94b52fe1496bb63673c00c651e8227831/experiments/desktop-auth/README.md#restoring-both-files-after-a-planned-stop)
+closes the writer and returns a record for separate custody. A stopped pair
+cannot open as an ordinary restart. With the current record, only the
+latest pair opened across 36 combinations of six ledger versions and six
+checkpoint versions. A wrong key did not consume the record. The gateway
+also refused an earlier record with the current backup.
+
+The [paired runner](../tests/paired-recovery.mjs) passed 190 cases in the
+adjacent layout and 214 in the retained layout. The latter includes all
+198 previous cases and 16 additional cases with both Remember settings.
+
+- Eight restore the browser continuation and both older server files after
+  a sign-out, lost reply, pending cleanup or switch. The old server could
+  not start. With the actual current pair restored, the old grant stayed
+  denied. Only the replacement account could recover its own settings.
+- Four lose the stop record after confirmed provider sign-out, including
+  a lost response to the browser. A new key and empty generation after
+  reconciliation required fresh verification. Each account kept its theme
+  and the previous Remember decision did not carry over.
+- Two keep unconfirmed sign-out pending across worker and browser restarts
+  with no automatic reset. Two reject an older provider authentication
+  after a reset and verify that a fresh retry recovers the desktop.
+
+The controller simulates an independent operator in memory. Restoring an
+old matching record with the old files can undo protection. Actual record
+custody, consumption, operator reconciliation, total device write failure
+and live provider behavior remain open. A crash cannot produce a clean
+stop record. Neither the hosted launcher nor the extension enables or
+stores this recovery mechanism. No live configuration changed.
 
 #### Phase 1 regression evidence on December 30, 2026
 

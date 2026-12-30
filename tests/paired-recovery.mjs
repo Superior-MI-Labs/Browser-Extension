@@ -23,7 +23,7 @@ const files={
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'c5adab61127b95b76f18d7c10305d035f831e690a797a5c34d0d10f53873232c',
  broker:'1da027bcc0ba636958656a49b1d3d96b610ecf1a03db5ab75540e6ff6d012df6',
- ledger:'69120404f7851374773786636d594662d3b1e7617c7e3c7266ddb4b2f73f3366',
+ ledger:'70bc12782adef515142c507c0e041f250237355711fb66bfefc75186185667a4',
  http:'2deeeae6e2d17ec2ba109e028ac8e074a3df1bd0498e92227b7fa21bddd708bd'
 };
 for(const [name,hash] of Object.entries(files)){
@@ -33,8 +33,8 @@ for(const [name,hash] of Object.entries(files)){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'ad334012fdff1f003faacac29f07c501e6289249');
-assert.equal(receipt.gatewayCI,52838652420);
+assert.equal(receipt.gatewayCommit,'6e07f4d94b52fe1496bb63673c00c651e8227831');
+assert.equal(receipt.gatewayCI,52840869717);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
@@ -91,7 +91,8 @@ function port(){
  },block:v=>{blocked=v}};
 }
 async function fixture(t,build=currentBuild){
- const dir=mkdtempSync(join(root,'case-')),secret=randomBytes(32);
+ const dir=mkdtempSync(join(root,'case-'));
+ let secret=randomBytes(32),stopRecord;
  let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
  const local=join(dir,'local'),separate=join(dir,'separate');
  mkdirSync(local);mkdirSync(separate);
@@ -109,19 +110,23 @@ async function fixture(t,build=currentBuild){
   },
   async revoke(sid){revoked.push(sid);return true}
  };
- async function close(){
+ async function close(planned=false){
   scheduled=[];
   if(server){await new Promise(resolve=>server.close(resolve));server=null}
-  ledger?.close();ledger=null;
+  if(planned)stopRecord=ledger.stopForRestore();
+  else ledger?.close();
+  ledger=null;
  }
- t.after(close);
- async function restart(loss=false,first=false){
+ t.after(()=>close());
+ async function restart(loss=false,first=false,evidence='independent-checkpoint'){
   await close();
   // A named replacement simulates an explicitly provisioned new generation.
   // No ordinary restart or failed open is allowed to provision missing files.
-  if(loss){db=join(local,'replacement.db');checkpointPath=join(separate,'replacement.db')}
-  const open=first||loss?provisionRetainedLedger:openRetainedLedger;
-  ledger=retained?open({path:db,checkpointPath,secret,now}):createLedger({path:db,secret,now});
+  if(loss){db=join(local,'replacement.db');checkpointPath=join(separate,'replacement.db');secret=randomBytes(32)}
+  const opts={path:db,checkpointPath,secret,now};
+  if(!retained)ledger=createLedger({path:db,secret,now});
+  else if(first||loss)ledger=provisionRetainedLedger(opts);
+  else ledger=openRetainedLedger(opts,evidence);
   const broker=createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
    schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
   server=createDesktopAuthHttp({broker,now,expectedHost:'localhost'});
@@ -202,17 +207,36 @@ async function fixture(t,build=currentBuild){
     return boot();
    };
   },
-  async snapshot(){
-   await close();copyFileSync(db,db+'.old');
+  // The controller holds only the most recent stop record. It is never
+  // copied into either backup, the extension or a provider response.
+  async snapshot(whole=false){
+   await close(whole);copyFileSync(db,db+'.old');
    if(retained)copyFileSync(checkpointPath,db+'.old.checkpoint');
-   await restart();
+   if(whole)await restart(false,false,stopRecord);
+   else await restart();
+   stopRecord=undefined;
   },
-  async restoreOlder(){
-   await close();copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);
+  async restoreOlder(whole=false){
+   await close(whole);copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);
    if(retained)copyFileSync(db+'.old.checkpoint',db+'.checkpoint');
-   await restart();
+   if(whole){
+    copyFileSync(checkpointPath,db+'.latest.checkpoint');
+    copyFileSync(db+'.old.checkpoint',checkpointPath);
+    await restart(false,false,stopRecord);
+   }else await restart();
   },
-  async restoreLatest(){await close();copyFileSync(db+'.latest',db);await restart()},
+  async restoreLatest(whole=false){
+   await close();copyFileSync(db+'.latest',db);
+   if(whole){
+    copyFileSync(db+'.latest.checkpoint',checkpointPath);
+    await restart(false,false,stopRecord);
+    stopRecord=undefined;
+   }else await restart();
+  },
+  async loseStopRecord(){
+   await close(true);stopRecord=undefined;
+   await restart(false,false,null);
+  },
   async run(op,fields={},full=false){
    return controller.run({channel:ACCOUNT_CHANNEL,op,actionRevision:(await status()).actionRevision,...fields},{full});
   },
@@ -624,14 +648,15 @@ for(const remember of [false,true]){
 }
 
 // The profile and the application backup can both be stale. Keep the
-// retained checkpoint outside both. Never start a listener on mismatch.
-if(retained)for(const remember of [false,true])for(const action of ['signOut','switch','pending','lost-reply']){
- test('old browser and complete old application backup after '+action+', Remember '+remember,async t=>{
+// retained checkpoint outside both, then restore both server files with
+// only the current stop record kept separate. Never listen on mismatch.
+if(retained)for(const whole of [false,true])for(const remember of [false,true])for(const action of ['signOut','switch','pending','lost-reply']){
+ test('old browser and '+(whole?'two restored server files':'application backup')+' after '+action+', Remember '+remember,async t=>{
   const f=await fixture(t);
   assert.ok((await f.run('signIn',{remember})).ok);
   assert.equal(await f.theme('forest'),'forest');
   const restoreOld=await f.captureBrowser(),revoke=f.provider.revoke;
-  await f.snapshot();await f.advance(3000);
+  await f.snapshot(whole);await f.advance(3000);
   let restoreCurrent;
   if(action==='switch'){
    f.choose('user_B');assert.ok((await f.run('signIn',{remember})).ok);
@@ -643,12 +668,12 @@ if(retained)for(const remember of [false,true])for(const action of ['signOut','s
    assert.equal((await f.run('signOut')).ok,action==='signOut');
   }
   const seen=f.visits(),revoked=[...f.revoked];
-  await assert.rejects(f.restoreOlder(),{code:'storage'});
+  await assert.rejects(f.restoreOlder(whole),{code:'storage'});
   const blocked=await restoreOld();
   assert.equal(blocked.status,'verification-required');assert.ok(!blocked.accountLabel);
   assert.equal(await f.theme(),undefined);assert.equal((await f.run('recheck')).ok,false);
   assert.equal(f.visits(),seen);assert.deepEqual(f.revoked,revoked);
-  await f.restoreLatest();
+  await f.restoreLatest(whole);
   const current=await f.boot();
   assert.equal(current.status,'signed-out');assert.ok(!current.accountLabel&&!current.canRecheck);
   assert.equal(await f.theme(),undefined);assert.equal(f.visits(),seen);
@@ -663,5 +688,77 @@ if(retained)for(const remember of [false,true])for(const action of ['signOut','s
    assert.equal(await f.theme(),'azure');assert.ok((await f.run('signOut')).ok);
    assert.deepEqual(f.revoked,['session_1','session_2']);
   }
+ });
+}
+
+// Losing the external record is not proof of revocation. Use a new pair
+// only after confirming all outstanding provider sessions in the simulator.
+if(retained)for(const remember of [false,true])for(const dropped of [false,true]){
+ test('missing stop record, fresh generation after reconciliation, lost reply '+dropped+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  const restoreOld=await f.captureBrowser();
+  if(dropped)f.loseNext('revoke');
+  assert.equal((await f.run('signOut')).ok,!dropped);
+  await assert.rejects(f.loseStopRecord(),{code:'configuration'});
+  await assert.rejects(f.restart(),{code:'storage'});
+  const closed=await restoreOld();
+  assert.equal(closed.status,'verification-required');assert.ok(!closed.accountLabel);
+  assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
+  assert.deepEqual(f.revoked,['session_1']);
+  await f.advance(3000);await f.restart(true);
+  const reset=await restoreOld();
+  assert.equal(reset.status,'signed-out');assert.equal(reset.notice,'session-lost');
+  assert.ok(reset.canSignIn&&!reset.canRecheck&&!reset.remembered&&!reset.accountLabel);
+  assert.equal(await f.theme(),undefined);assert.equal(f.visits(),1);
+  assert.equal((await f.boot(true)).notice,'session-lost');
+  // An explicit, fresh verification for B cannot open A's preferences.
+  f.choose('user_B');assert.ok((await f.run('signIn')).ok);
+  assert.equal(await f.theme(),'harbor');assert.equal((await f.status()).remembered,false);
+  await f.advance(3000);f.choose('user_A');assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,remember);
+  assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1','session_2','session_3']);
+ });
+}
+
+if(retained)for(const remember of [false,true]){
+ test('missing stop record during pending sign-out cannot imply cleanup, Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');
+  f.provider.revoke=async()=>false;
+  assert.equal((await f.run('signOut')).notice,'revocation-pending');
+  await assert.rejects(f.loseStopRecord(),{code:'configuration'});
+  await assert.rejects(f.restart(),{code:'storage'});
+  for(const browser of [false,true]){
+   const s=await f.boot(browser);
+   assert.ok(s.canRetryRevocation&&!s.canSignIn&&!s.accountLabel);
+   assert.equal((await f.run('retryRevocation')).ok,false);
+   assert.equal(await f.theme(),undefined);
+   assert.deepEqual(f.revoked,[]);assert.equal(f.visits(),1);
+  }
+  // No generation replacement when the operator has no confirmation.
+ });
+ test('stale provider authentication cannot reopen a reset desktop, Remember '+remember,async t=>{
+  const f=await fixture(t),exchange=f.provider.exchange;
+  let original;
+  f.provider.exchange=async()=>original=await exchange();
+  assert.ok((await f.run('signIn',{remember})).ok);
+  await f.theme('forest');const restoreOld=await f.captureBrowser();
+  assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1']);
+  await assert.rejects(f.loseStopRecord(),{code:'configuration'});
+  await f.advance(5000);await f.restart(true);
+  assert.equal((await restoreOld()).notice,'session-lost');
+  // Return a still time-valid provider record with old authentication.
+  f.provider.exchange=async()=>({...original});
+  assert.equal((await f.run('signIn',{remember})).ok,false);
+  assert.equal(await f.theme(),undefined);
+  assert.equal((await f.boot(true)).notice,'session-lost');
+  assert.deepEqual(f.revoked,['session_1']);
+  f.provider.exchange=exchange;
+  assert.ok((await f.run('signIn')).ok);
+  assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,false);
+  assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1','session_2']);
  });
 }

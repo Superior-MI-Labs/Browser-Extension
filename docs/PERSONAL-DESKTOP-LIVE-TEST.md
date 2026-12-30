@@ -41,9 +41,12 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform \
 
 To repeat the same matrix with the checkpoint outside the restored
 directory, add `--retained` directly after the Platform path. The runner
-uses brand-new disposable directories for each test. Eight additional
-cases combine stale browser data and a complete older application backup.
-The hosted launcher still uses adjacent files.
+uses brand-new disposable directories for each test. The 24 additional
+cases cover an older application backup with a current checkpoint, both
+server files restored with an external stop record, and failure or
+reconciliation when the record is lost. The test controller models the
+operator and keeps the record out of the copied files. The hosted
+launcher still uses adjacent files.
 
 ```sh
 node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
@@ -72,6 +75,9 @@ the disposable browser before recovery, reopens it with the failure still
 active and checks the profile stop entry before and after local repair.
 See [the browser results](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310)
 and [the server restore tests](ACCOUNT-QUALIFICATION.md#v8-retained-checkpoint-qualification).
+See [planned backup recovery](ACCOUNT-QUALIFICATION.md#v8-planned-backup-recovery)
+for the exact gateway and the limits of the simulated operator. Do not run
+backup substitution, failure injection or reset exercises on hosted data.
 The ZIP remains at 0.31.0. Its new receipt identifies the tested gateway revision.
 Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270)
 and the [storage interruption checks](ACCOUNT-QUALIFICATION.md#v8-storage-interruption-candidate-0280)
