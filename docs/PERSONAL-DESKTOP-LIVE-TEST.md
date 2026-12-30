@@ -56,7 +56,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ```
 
 The paired runner checks the gateway and CI pins, five module digests
-and the ZIP receipt. Its 118 base scenarios cover stale browser and database
+and the ZIP receipt. Its 122 base scenarios cover stale browser and database
 copies, dropped replies, restart during provider outages, retry timing,
 consent, sign-out, themes, clock changes, delayed wakeups and simultaneous
 storage and gateway failures, browser exit before repair and lost provider replies.
@@ -76,7 +76,7 @@ active and checks the profile stop entry before and after local repair.
 See [the browser results](ACCOUNT-QUALIFICATION.md#v8-restart-before-storage-recovery-0310)
 and [the server restore tests](ACCOUNT-QUALIFICATION.md#v8-retained-checkpoint-qualification).
 See [planned backup recovery](ACCOUNT-QUALIFICATION.md#v8-planned-backup-recovery)
-for the exact gateway and the limits of the simulated operator. Do not run
+for the limits of the simulated operator. Do not run
 backup substitution, failure injection or reset exercises on hosted data.
 The ZIP remains at 0.31.0. Its new receipt identifies the tested gateway revision.
 Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270)
@@ -96,9 +96,18 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.31.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway ad33401](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ad334012fdff1f003faacac29f07c501e6289249), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52838652420), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.31.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
+
+#### Check interrupted attempts
+
+Follow the [interrupted sign-in procedure](ACCOUNT-QUALIFICATION.md#v8-interrupted-provider-exchange).
+A failed verification setup sends no sign-in code. A provider review warning,
+unexplained difference between started exchanges and committed tickets,
+or missing evidence requires separate reconciliation. Do not infer a
+provider logout from a closed desktop, an expired test window or an empty
+log. Never guess which session to end. Preserve only aggregate results.
 
 ### Browser checklist
 

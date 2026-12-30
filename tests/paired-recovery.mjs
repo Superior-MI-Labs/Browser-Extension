@@ -21,8 +21,8 @@ after(()=>rmSync(root,{recursive:true,force:true}));
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const files={
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
- diagnostic:'c5adab61127b95b76f18d7c10305d035f831e690a797a5c34d0d10f53873232c',
- broker:'1da027bcc0ba636958656a49b1d3d96b610ecf1a03db5ab75540e6ff6d012df6',
+ diagnostic:'1312b56cf5316d07cca953a92bb3a045dc644125970a0d352daf4b76c4fb6bdd',
+ broker:'7d706ac5e2946563853f3795ecd5442e9ec3c9d655d1b26963dc77b47b86b54b',
  ledger:'70bc12782adef515142c507c0e041f250237355711fb66bfefc75186185667a4',
  http:'2deeeae6e2d17ec2ba109e028ac8e074a3df1bd0498e92227b7fa21bddd708bd'
 };
@@ -33,8 +33,8 @@ for(const [name,hash] of Object.entries(files)){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'6e07f4d94b52fe1496bb63673c00c651e8227831');
-assert.equal(receipt.gatewayCI,52840869717);
+assert.equal(receipt.gatewayCommit,'ae5cf3f536bb6674756e092a970e1c294bf7a769');
+assert.equal(receipt.gatewayCI,52842845104);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
@@ -98,7 +98,10 @@ async function fixture(t,build=currentBuild){
  mkdirSync(local);mkdirSync(separate);
  let ledger,server,db=join(local,'original.db'),checkpointPath=join(separate,'original.db'),scheduled=[],visits=0;
  const sessions=new Map(),revoked=[],operations=[];
+ const diagnostics=[];
+ const reviews=()=>diagnostics.filter(e=>e==='provider-review-required').length;
  const provider={
+  async prepareExchange(){return provider.exchange},
   async exchange(){
    const sid='session_'+(++visits),refreshToken='synthetic-refresh-'+visits;
    const r={subject,sid,refreshToken,authTime:time,expiresAt:time+300000,email:subject.toLowerCase()+'@example.test'};
@@ -128,7 +131,7 @@ async function fixture(t,build=currentBuild){
   else if(first||loss)ledger=provisionRetainedLedger(opts);
   else ledger=openRetainedLedger(opts,evidence);
   const broker=createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
-   schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
+   report:event=>diagnostics.push(event),schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
   server=createDesktopAuthHttp({broker,now,expectedHost:'localhost'});
   server.listen(0,'127.0.0.1');await once(server,'listening');
  }
@@ -185,7 +188,7 @@ async function fixture(t,build=currentBuild){
   await controller.restoreForBoot();return status();
  }
  await boot();
- return {status,boot,restart,revoked,provider,operations,stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
+ return {status,boot,restart,revoked,provider,operations,reviews,stop:()=>structuredClone(stop),visits:()=>visits,choose:next=>subject=next,
   upgrade:browser=>{build=currentBuild;return boot(browser)},
   async retryFields(){return Object.keys(await durable.load()).sort()},
   async references(){
@@ -615,7 +618,9 @@ for(const remember of [false,true]){
   const result=await f.run('signIn',{remember});
   assert.deepEqual(result,{ok:false,notice:'unavailable'});assert.ok(unknown);
   assert.equal(await f.theme(),undefined);assert.deepEqual(f.revoked,[]);
+  assert.equal(f.reviews(),1);
   f.provider.exchange=exchange;await f.restart();await f.advance(120000);
+  assert.equal(f.reviews(),2);
   const visits=f.visits(),state=await f.boot(remember);
   assert.equal(f.visits(),visits);assert.ok(!state.accountLabel);assert.deepEqual(f.revoked,[]);
   if(replacing){
@@ -628,6 +633,8 @@ for(const remember of [false,true]){
   }
   assert.ok((await f.run('signOut')).ok);assert.ok(!f.revoked.includes(unknown));
   assert.equal(f.visits(),visits+1);
+  await f.restart();assert.equal(f.reviews(),3);
+  assert.ok(!f.revoked.includes(unknown));
  });
  for(const confirmed of [true,false])test('lost provider revocation, later confirmation '+confirmed+', Remember '+remember,async t=>{
   const f=await fixture(t);assert.ok((await f.run('signIn',{remember})).ok);
@@ -760,5 +767,34 @@ if(retained)for(const remember of [false,true]){
   assert.ok((await f.run('signIn')).ok);
   assert.equal(await f.theme(),'forest');assert.equal((await f.status()).remembered,false);
   assert.ok((await f.run('signOut')).ok);assert.deepEqual(f.revoked,['session_1','session_2']);
+ });
+}
+
+// Availability checks precede provider submission. A failed check burns
+// only this callback. Neither a restart nor an unrelated cleanup retries it.
+for(const remember of [false,true])for(const replacing of [false,true]){
+ test('verification service down before exchange, switch '+replacing+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  if(replacing){
+   assert.ok((await f.run('signIn',{remember})).ok);
+   await f.theme('forest');await f.advance(3000);f.choose('user_B');
+  }
+  const prepare=f.provider.prepareExchange,before=f.visits();
+  f.provider.prepareExchange=async()=>{throw contract.fault('unavailable')};
+  assert.deepEqual(await f.run('signIn',{remember}),{ok:false,notice:'unavailable'});
+  assert.equal(f.visits(),before);assert.equal(f.reviews(),0);
+  f.provider.prepareExchange=prepare;await f.restart();await f.advance(120000);
+  const state=await f.boot(remember);
+  assert.equal(await f.theme(),undefined);assert.ok(!state.accountLabel);
+  assert.equal(f.visits(),before);assert.deepEqual(f.revoked,[]);
+  assert.equal(f.reviews(),0);
+  if(replacing){
+   assert.ok(state.canRecheck);f.choose('user_A');
+   assert.ok((await f.run('recheck')).ok);assert.equal(await f.theme(),'forest');
+  }else{
+   assert.ok(state.canSignIn);assert.ok((await f.run('signIn',{remember})).ok);
+  }
+  assert.equal(f.visits(),before+1);assert.ok((await f.run('signOut')).ok);
+  await f.restart();assert.equal(f.reviews(),0);
  });
 }

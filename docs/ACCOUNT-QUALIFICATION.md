@@ -904,7 +904,9 @@ No hosted data, credentials or user installations were used in these tests.
 
 #### V8 planned backup recovery
 
-The unchanged 0.31.0 archive now pairs with [Platform 6e07f4d](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/6e07f4d94b52fe1496bb63673c00c651e8227831).
+The unchanged 0.31.0 archive was tested with [Platform 6e07f4d](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/6e07f4d94b52fe1496bb63673c00c651e8227831).
+[Chromium qualification](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52841153397)
+passed and the downloaded archive matched the local build.
 [Gateway qualification](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52840869717)
 passed 77 desktop account tests, 43 shared tests, dependency audit,
 source parity and package verification. The receipt identifies this pairing.
@@ -938,6 +940,42 @@ custody, consumption, operator reconciliation, total device write failure
 and live provider behavior remain open. A crash cannot produce a clean
 stop record. Neither the hosted launcher nor the extension enables or
 stores this recovery mechanism. No live configuration changed.
+
+#### V8 interrupted provider exchange
+
+The 0.31.0 [pairing record](../qualification/first-party-desktop-binding.json)
+pins [Platform ae5cf3f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ae5cf3f536bb6674756e092a970e1c294bf7a769).
+[Gateway qualification](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52842845104)
+passed 95 desktop account and 43 shared tests, dependency audit, source
+parity and package verification. The [operator procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ae5cf3f536bb6674756e092a970e1c294bf7a769/experiments/desktop-auth/README.md#interrupted-sign-in-and-provider-review)
+distinguishes a failed preparation from an unconfirmed exchange.
+
+The gateway checks verification keys before submitting the code. It
+rechecks the flow after waiting. A replacement, sign-out, expiry or
+closed test window during that wait prevents submission. On a signing
+key change it can recheck the same reply with refreshed public keys.
+Tests used signed synthetic tokens, delayed replies, failed writes,
+concurrent logins and separate processes exiting during the exchange.
+
+The [paired tests](../tests/paired-recovery.mjs) cover first sign-in and
+switching with Remember on and off in both storage layouts. In four
+new cases per layout verification setup failed before the provider
+received a code. The prior desktop stayed hidden during the interruption
+and a deliberate retry worked. Four existing cases now also verify that
+an unanswered submission triggers review after restart and that a later
+successful login cannot erase the warning or revoke an unknown session.
+
+The packaged client stayed byte-identical. Local qualification includes
+283 extension tests, three packaging checks and 194 paired cases in the
+adjacent layout. The separate layout passed the same 194 cases and 24
+additional restore cases, for 218 total. Each run includes 72 upgrades.
+
+**Limits.** The encrypted count is scoped to one window and depends on
+surviving storage. It can include a rejected reply or a request interrupted
+before transmission. No identity, session identifier or credential is added
+to diagnostics or client metadata. A warning cannot establish ownership.
+Live provider reconciliation and the [remaining release checks](ROADMAP.md#phase-1-status)
+stay open. These tests made no hosted requests.
 
 #### Phase 1 regression evidence on December 30, 2026
 
