@@ -109,8 +109,21 @@ def panel(page):
     return region
 def signed_in(page):
     expect(page.get_by_role("button",name="Account · signed in")).to_be_visible(timeout=20000)
-    assert status(page)["status"]=="signed-in"
-    assert status(page)["accountLabel"] in ["user_fixturea@example.test","user_fixtureb@example.test"]
+    current=status(page)
+    assert current["status"]=="signed-in"
+    assert current["accountLabel"] in ["user_fixturea@example.test","user_fixtureb@example.test"]
+    return current
+def switch_to(page,expected_label):
+    # The outgoing and incoming desktops have identical signed-in buttons.
+    # Observe the old workspace being discarded before checking the new one.
+    before=status(page)
+    button=panel(page).get_by_role("button",name="Switch account with Google",exact=True)
+    with page.expect_event("framenavigated",predicate=lambda frame:frame==page.main_frame,timeout=20000):
+        button.click()
+    after=signed_in(page)
+    assert after["actionRevision"]!=before["actionRevision"]
+    assert after["accountLabel"]==expected_label
+    expect(panel(page).get_by_text("Signed in as "+expected_label,exact=True)).to_be_visible()
 def gate(page,heading="Sign in to Superior MI"):
     expect(page.get_by_role("heading",name=heading,exact=True)).to_be_visible(timeout=20000)
 def enter(page,remember=True):
@@ -215,7 +228,7 @@ def qualify_first_party_lifecycle(pw,config):
             prior_revision=status(page)["actionRevision"]
             patch(page,{"subject":"user_FixtureB"})
             p=panel(page);p.get_by_role("checkbox",name="Remember the next account for this test window").uncheck()
-            p.get_by_role("button",name="Switch account").click();signed_in(page)
+            switch_to(page,"user_fixtureb@example.test")
             assert state(page)["calls"].count("interactive")==3
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
             assert len(keys)==2
@@ -225,10 +238,9 @@ def qualify_first_party_lifecycle(pw,config):
             assert status(page)["accountLabel"]=="user_fixtureb@example.test"
             signed_in(page)
             patch(page,{"subject":"user_FixtureA"})
-            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
-            expect(panel(page).get_by_text("Signed in as user_fixturea@example.test",exact=True)).to_be_visible()
+            switch_to(page,"user_fixturea@example.test")
             # A same-account choice should finish in one visit.
-            panel(page).get_by_role("button",name="Switch account").click();signed_in(page)
+            switch_to(page,"user_fixturea@example.test")
             assert status(page)["accountLabel"]=="user_fixturea@example.test"
             assert state(page)["calls"].count("interactive")==5
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
