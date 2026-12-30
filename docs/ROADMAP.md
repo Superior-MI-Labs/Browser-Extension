@@ -36,7 +36,8 @@ The first V7 trial is closed. The operator reported successful mini-desktop sign
 
 1. Verify cancellation, explicit lock and alternate-account decisions in both browsers. Check that a declined or expired choice exposes neither workspace.
 2. Verify account and guest data isolation, cross-view state, remembered and session-only restart, sign-out and upstream cleanup. Record operator observations separately from gateway and provider evidence.
-3. Qualify durable session storage, loss of gateway state, recovery and revocation before production authentication. Finish the Security Core review, accessibility, upgrade and recovery checks on the exact release candidate. Keep the staging identity out of the release.
+3. Resolve the [gateway restart findings](ACCOUNT-QUALIFICATION.md#v7-gateway-restart-findings-on-december-30-2026) before production authentication. A missing session record can block fresh sign-in. An abandoned choice can lose its provider cleanup timer even when the database survives. Qualify durable storage, recovery and revocation for both cases.
+4. Finish the Security Core review, accessibility, upgrade and recovery checks on the exact release candidate. Keep the staging identity out of the release.
 
 ## Release scope and order
 

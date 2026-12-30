@@ -450,6 +450,49 @@ or sending the old grant to a new ledger. Only a new interactive sign-in
 can open the selected desktop. Expiring an old local record does not discharge
 the separate provider cleanup check.
 
+[Regression run 52817851596](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52817851596)
+at [509321e](https://github.com/Superior-MI-Labs/Browser-Extension/commit/509321e9a194c466f8924ebe04a741b6d2526f6d)
+passed 170 Node tests, build checks, isolated Chromium and upgrade checks.
+The 0.26.0 ZIP digest still matches the original build. The browser suite
+uses a simulated provider. The gateway comparisons below ran separately.
+
+#### V7 gateway restart findings on December 30, 2026
+
+These are **offline reproductions** using the packaged 0.26.0 client and
+gateway 8672990 with synthetic provider sessions, simulated browser APIs,
+controlled time and temporary SQLite files. They do not establish the
+cause of any earlier live failure. Never discard the live staging database
+to reproduce them.
+
+1. **Loss of the ledger during a valid grant blocks recovery.** Keep the
+   installation, clock, profile storage, provider and ledger key constant.
+   Start a desktop and restart the broker two seconds later, either reopening
+   its file or opening a new empty file. Test active, manually locked and
+   sign-out paths under both Remember settings. Restart the worker within
+   the same browser session. All six retained-file cases allowed fresh
+   authentication. All six empty-file cases kept both workspaces hidden
+   but could not reach a fresh chooser. Renewal or sign-out could not
+   confirm revocation of the unknown grant. The locked path could not
+   verify its prior grant. A fresh window after the old cutoff allowed
+   interactive recovery with the original settings intact.
+2. **Keeping the file alone does not preserve cleanup.** Compare no restart
+   with reopening the same file after an alternate unlock choice. Test
+   explicit decline, explicit acceptance and leaving the offer unanswered.
+   Advance to the two-minute deadline and explicitly sign out the remaining
+   desktop. Both provider sessions were retired in five cases. With a
+   restart and an unanswered offer only the original was retired. The
+   expired choice could not open a desktop. The process-local timer for
+   its provider session had been lost.
+
+Before release, keep grant ownership and cleanup work durable. Recover
+pending work after restart, recheck ownership before each provider call
+and record the result so a retry cannot end a newer session. Prove recovery
+after a lost record without treating an unknown handle as confirmed
+revocation. Require fresh authentication to reopen a desktop after lost
+authority. Preserve manual locks, separate profiles, existing settings and
+truthful cleanup status. Repeat both comparisons and verify trial-specific
+provider outcomes independently.
+
 Continue with the [remaining browser checks](PERSONAL-DESKTOP-LIVE-TEST.md).
 Live cancellation, alternate unlock, workspace isolation, persistence,
 explicit logout and cleanup still require verification. The ordinary local
