@@ -8,7 +8,7 @@ the actual package code. No network or real provider tokens.
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-import json, hashlib, os, shutil, stat, sys, time
+import json, hashlib, os, re, shutil, stat, sys, time
 from playwright.sync_api import expect, Error as BrowserError
 from account_browser import _restart_worker
 
@@ -123,9 +123,15 @@ def use_fixture(package,*,legacy=False):
     text=worker.read_text();assert text.count("'./account/client.js'")==1
     worker.write_text(text.replace("'./account/client.js'","'./account/fixture-client.js'"))
 
-def launch(pw,config,root,package):
-    ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,
-        args=["--disable-extensions-except="+str(package),"--load-extension="+str(package),"--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"],**config)
+def launch(pw,config,root,package,*,updating=False):
+    args=["--load-extension="+str(package),"--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"]
+    if updating:
+        # A command-line exception to --disable-extensions only covers the
+        # initial load. Let the manager reload this disposable installation.
+        config={**config,"ignore_default_args":["--disable-extensions"]}
+    else:
+        args.insert(0,"--disable-extensions-except="+str(package))
+    ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,args=args,**config)
     ctx.set_offline(True)
     ctx.route("http://**/*",lambda r:r.abort());ctx.route("https://**/*",lambda r:r.abort())
     return ctx
@@ -1220,8 +1226,10 @@ def reload_unpacked(ctx,expected):
     seen=set()
     while time.monotonic()<deadline:
         check=ctx.new_page()
+        step="open inert resource"
         try:
             check.goto(ORIGIN+"/desktop.css",timeout=2000)
+            step="read runtime"
             if check.evaluate("chrome.runtime.id")!=EXT:
                 seen.add("missing extension identity");continue
             active=transport(check)
@@ -1230,7 +1238,9 @@ def reload_unpacked(ctx,expected):
             if check.evaluate("chrome.runtime.getManifest().version")!="0.35.0":
                 seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
+            step="open popup"
             check.goto(ORIGIN+"/popup.html",timeout=2000)
+            step="probe worker"
             if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
                 seen.add("no build confirmation");continue
             manager.close()
@@ -1239,13 +1249,15 @@ def reload_unpacked(ctx,expected):
             print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",flush=True)
             return
         except BrowserError as error:
-            seen.add(type(error).__name__)
+            code=re.search(r"net::ERR_[A-Z_]+",str(error))
+            seen.add(step+" "+(code.group() if code else type(error).__name__))
             continue
         finally:
             if not check.is_closed():
                 check.close()
             if not manager.is_closed():
                 manager.wait_for_timeout(150)
+    print("Test item count after reload",item.count(),"toggle state",item.locator("#enableToggle").evaluate_all("els=>els.map(el=>[el.checked,el.disabled])"))
     raise AssertionError("Worker did not take over after Extensions page reload: "+str(sorted(seen)))
 
 
@@ -1259,7 +1271,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert z.testzip() is None
             z.extractall(package)
         use_fixture(package,legacy=True)
-        ctx=launch(pw,config,root,package)
+        ctx=launch(pw,config,root,package,updating=True)
         try:
             qualify_return_route(ctx)
             old=ctx.new_page()
@@ -1283,7 +1295,7 @@ def qualify_account_upgrade(pw,config,baseline):
         # Open the byte-verified candidate offline, without any fixture code.
         shutil.rmtree(package)
         unpack(package)
-        ctx=launch(pw,config,root,package)
+        ctx=launch(pw,config,root,package,updating=True)
         try:
             reload_unpacked(ctx,None)
             for path in ("popup.html","desktop.html"):
@@ -1305,7 +1317,7 @@ def qualify_account_upgrade(pw,config,baseline):
 
         # Reopen with only the disposable transport swapped in. No V7 renewal.
         use_fixture(package)
-        ctx=launch(pw,config,root,package)
+        ctx=launch(pw,config,root,package,updating=True)
         try:
             reload_unpacked(ctx,"smi.desktop-auth.v8")
             qualify_return_route(ctx)

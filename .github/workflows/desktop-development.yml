@@ -41,15 +41,9 @@ jobs:
           path: .upgrade-baseline
           persist-credentials: false
       - run: python3 .upgrade-baseline/scripts/build.py
-      # Keep independent diagnostics available even when one browser check fails.
-      # The job and both package uploads still require every check to pass.
-      - id: account_upgrade
-        run: python3 tests/first_party_browser.py .account-upgrade-baseline/dist/superior-mi-desktop-first-party-test.zip
-      - id: local_upgrade
-        if: ${{ !cancelled() && (success() || steps.account_upgrade.outcome == 'failure') }}
-        run: python3 tests/upgrade_browser.py .upgrade-baseline/dist
-      - if: ${{ !cancelled() && (success() || steps.account_upgrade.outcome == 'failure' || steps.local_upgrade.outcome == 'failure') }}
-        run: python3 tests/browser.py
+      - run: python3 tests/first_party_browser.py .account-upgrade-baseline/dist/superior-mi-desktop-first-party-test.zip
+      - run: python3 tests/upgrade_browser.py .upgrade-baseline/dist
+      - run: python3 tests/browser.py
       - uses: actions/upload-artifact@v4
         with:
           name: superior-mi-desktop-qualified-${{ github.sha }}
