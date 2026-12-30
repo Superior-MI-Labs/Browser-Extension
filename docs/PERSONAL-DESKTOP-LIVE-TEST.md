@@ -2,7 +2,13 @@
 
 ## Current candidate 0.26.0 · two enrolled Google accounts only
 
-**First window closed on December 30, 2026.** The operator reported that toolbar sign-in and choosing the current account during a switch worked in Chrome and Vivaldi. Carry these results forward. Repeating the entire sign-in regression is unnecessary unless the build or behavior changes.
+**Both windows closed on December 30, 2026. Manual testing is paused.**
+Carry forward the reported toolbar sign-in, unchanged-choice and cancellation
+results for Chrome and Vivaldi. In a focused alternate unlock check, the
+desktop stayed closed and the unanswered provider session was revoked
+after two minutes. See the [second trial](ACCOUNT-QUALIFICATION.md#second-live-trial-on-december-30-2026)
+for the limits of these observations. Run repeatable checks in isolation.
+Do not reopen staging for automated tests.
 
 ### Before the next live window
 
@@ -10,7 +16,13 @@ Keep both existing installations, extension identity, installation keys, Google 
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 
-### Remaining browser checks
+### Browser checklist
+
+Step 1 has operator evidence. The original unlock in step 2 has operator
+and aggregate server evidence. An explicit decline in both browsers, the
+post-expiry interface in step 3 and steps 4–7 still need live evidence.
+For any future live check, verify the displayed original account before
+locking and correlate each choice with the gateway before moving on.
 
 Use Chrome with A and Remember on, Vivaldi with B and Remember off. Start from the toolbar, reopen the popup after Google and note the current account and theme in each profile. Test both directions. Browser-local themes can differ for the same account.
 

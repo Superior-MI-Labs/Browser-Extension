@@ -30,11 +30,11 @@ The goal is for an independent creator to ship a useful application, update it a
 
 ## Phase 1 status
 
-**Next up is account qualification on 0.26.0.** Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open. This count describes checkpoints, not a percentage of work remaining.
+**Next up is automated session recovery and cleanup qualification.** Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open. This count describes checkpoints, not a percentage of work remaining.
 
-The first V7 trial is closed. The operator reported successful mini-desktop sign-in and no lockout on same-account selection in Chrome and Vivaldi. Server counts alone cannot assign either result to a browser. See the [qualification record](ACCOUNT-QUALIFICATION.md) and [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md).
+Both V7 windows are closed. The operator reported successful mini-desktop sign-in, no lockout on same-account selection and correct cancellation in Chrome and Vivaldi. A focused alternate unlock stayed closed and its pending provider session expired with confirmed cleanup. The [qualification record](ACCOUNT-QUALIFICATION.md#second-live-trial-on-december-30-2026) distinguishes these results from the [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md). Manual testing is paused.
 
-1. Verify cancellation, explicit lock and alternate-account decisions in both browsers. Check that a declined or expired choice exposes neither workspace.
+1. Keep the [automated Chromium checks](ACCOUNT-QUALIFICATION.md#automated-two-profile-checks-on-december-30-2026) running on the rebuild branch. They cover both directions of switching, decline, expiry, confirmation and cancellation with a simulated provider. Keep live browser acceptance open where the installed builds or real provider are essential.
 2. Verify account and guest data isolation, cross-view state, remembered and session-only restart, sign-out and upstream cleanup. Record operator observations separately from gateway and provider evidence.
 3. Resolve the [gateway restart findings](ACCOUNT-QUALIFICATION.md#v7-gateway-restart-findings-on-december-30-2026) before production authentication. A missing session record can block fresh sign-in. An abandoned choice can lose its provider cleanup timer even when the database survives. Qualify durable storage, recovery and revocation for both cases.
 4. Finish the Security Core review, accessibility, upgrade and recovery checks on the exact release candidate. Keep the staging identity out of the release.

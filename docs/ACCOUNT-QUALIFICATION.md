@@ -493,10 +493,61 @@ authority. Preserve manual locks, separate profiles, existing settings and
 truthful cleanup status. Repeat both comparisons and verify trial-specific
 provider outcomes independently.
 
-Continue with the [remaining browser checks](PERSONAL-DESKTOP-LIVE-TEST.md).
-Live cancellation, alternate unlock, workspace isolation, persistence,
-explicit logout and cleanup still require verification. The ordinary local
-package, website and production remain independent of this test.
+#### Second live trial on December 30, 2026
+
+**Closed early at 19:03 UTC.** The isolated deployment used the same V7
+gateway and the same 0.26.0 ZIP. Health and the complete public metadata
+binding matched. After the operator stopped manual testing, Render confirmed
+suspension and saved the disabled flag without a new deployment. The original
+19:21:55 UTC cutoff was never extended.
+
+- **Operator observations.** In Chrome and Vivaldi, closing the Google tab
+  during a switch restored the open desktop. Closing it during a manual
+  unlock left the desktop locked. The operator also reported a single visit
+  for the original account and that declining a switch kept both profiles
+  locked.
+- **Limits of the evidence.** By that point the gateway had accepted three
+  original-account unlocks and had recorded no alternate offers. The two
+  remaining provider sessions were for the same subject. This does not
+  establish opposite starting accounts or a completed decline in each
+  browser. Keep those checks open. Browser assignment comes from the
+  operator, never from the gateway logs.
+- **Focused Chrome check.** The operator selected the alternate during
+  unlock and reported the desktop stayed closed. The gateway recorded an
+  offer and ticket at 19:01:30 UTC. No switch was accepted. At 19:03:31 UTC
+  the gateway reported cleanup and WorkOS recorded revocation of that exact
+  pending session. This confirms server cleanup for an unanswered choice
+  while the gateway stayed running. The post-expiry screen was not observed.
+- **Totals.** Eight tickets, four sign-ins, three original-account unlocks
+  and one unaccepted offer. No accepted account switch. Keep the
+  [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md) separate from
+  automated results. The ordinary local package, website and production
+  remain independent of this test.
+- **Provider state at 19:08 UTC.** All eight sessions matched the staging
+  application, provider, enrolled users, creation events and callback times.
+  Six had matching revocations. Two accepted test sessions still showed as
+  issued. The gateway is suspended. Ending those two sessions requires
+  authorization specific to this second window.
+
+#### Automated two-profile checks on December 30, 2026
+
+[Run 52819721155](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52819721155)
+at [8fa3b55](https://github.com/Superior-MI-Labs/Browser-Extension/commit/8fa3b55da8576dd3a3cb0b3990f92f56ca3eddb7)
+passed 170 Node tests, packaging, Chromium and the local desktop upgrade.
+The original 0.26.0 ZIP digest is unchanged. The isolated lifecycle suite
+uses the actual extension worker and views in a temporary extraction with
+a simulated identity transport. No Google session or staging service is
+needed for this run.
+
+Two simultaneous Chromium profiles exercised A to B to A and B to A to B
+with different initial themes and Remember settings. Each profile requested
+an alternate in its popup, accepted in the full view, checked one chooser
+visit and session-only access, changed appearance, returned to its original
+theme and checked the other profile. Sign-out from each surface and guest
+entry passed. A separate short synthetic offer exercised the real worker
+alarm and confirmed that the full view and a newly opened popup stayed
+locked. Only the live trial used WorkOS for the two-minute cleanup check.
+These checks do not substitute for installed Chrome and Vivaldi results.
 
 #### Phase 1 regression evidence on December 30, 2026
 
