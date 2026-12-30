@@ -108,6 +108,11 @@ def qualify_upgrade(baseline_dist):
         finally:
             baseline.close()
 
+        # Snapshot a closed, disposable local-only profile. Never restore
+        # account credentials or point older writers at migrated records.
+        backup = tmp / "pre-upgrade"
+        shutil.copytree(profile, backup, symlinks=True)
+
         # Do not uninstall: stop Chromium, replace unpacked source in place,
         # and launch the exact same path/profile with the candidate version.
         shutil.rmtree(package)
@@ -140,6 +145,26 @@ def qualify_upgrade(baseline_dist):
         finally:
             upgraded.close()
 
+        shutil.rmtree(package)
+        assert extract(baseline_dist, package) == BASELINE_VERSION
+        restored = launch(backup)
+        try:
+            page = open_page(restored)
+            expect(page.get_by_role("region", name="Paused workspace")).to_be_visible()
+            assert page.evaluate("chrome.runtime.id") == extid
+            assert page.evaluate("chrome.runtime.getManifest().version") == BASELINE_VERSION
+            assert snapshot(page) == before, "The pre-upgrade profile was not restored intact"
+            page.get_by_role("button", name="Resume workspace").click()
+            expect(page.get_by_role("main", name="Desktop workspace")).to_be_visible()
+            request(page, "activation", id="lab", enabled=True)
+            request(page, "window", desktopId="main", action={"type": "open", "id": "lab"}, bounds=BOUNDS)
+            expect(page.get_by_role("region", name="Window Lab").get_by_role("textbox", name="Persistent test value")).to_have_value("Upgrade retained value")
+            print("PASS local-only rollback from closed pre-upgrade profile, same extension, paused state and usable saved app data")
+        finally:
+            restored.close()
+
+        shutil.rmtree(package)
+        assert extract(ROOT / "dist", package) == current_version
         isolated = launch(tmp / "profile-b")
         try:
             page = open_page(isolated)

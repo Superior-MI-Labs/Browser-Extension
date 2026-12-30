@@ -5,10 +5,10 @@ A separate storage fixture can also reject selection and continuation changes.
 The UI, router, controller, session, IndexedDB key store and client protocol are
 the actual package code. No network or real provider tokens.
 """
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-import json, hashlib
+import json, hashlib, os, shutil, stat, sys
 from playwright.sync_api import expect
 from account_browser import _restart_worker
 
@@ -86,11 +86,38 @@ export function createFirstPartyClient({api,keys}){
 """
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
+    assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.34.0"
+    for field in ("extensionId","gatewayCommit","gatewayCI"):
+        assert receipt[field]==BINDING[field]
+    if os.getenv("GITHUB_SHA"):
+        assert receipt["sourceCommit"]==os.environ["GITHUB_SHA"]
     assert hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()==receipt["sha256"]
     with ZipFile(ARCHIVE) as z:
+        assert z.testzip() is None and z.namelist()==sorted(set(z.namelist()))
         assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js","account/record-keys.js"}
         assert not any("fixture" in n or "oauth-core" in n or "remembered.js" in n for n in z.namelist())
+        paths=[]
+        for info in z.infolist():
+            name=info.filename
+            path=PurePosixPath(name)
+            assert not path.is_absolute() and ".." not in path.parts and path.as_posix()==name and "\\" not in name
+            assert stat.S_ISREG(info.external_attr>>16)
+            paths.append({"path":name,"sha256":hashlib.sha256(z.read(info)).hexdigest()})
+        assert receipt["sourceFiles"]==len(paths)
+        assert receipt["sourceTreeSha256"]==hashlib.sha256(json.dumps(paths,separators=(",",":")).encode()).hexdigest()
         z.extractall(package)
+
+def use_fixture(package,*,legacy=False):
+    # V7 metadata and grants predate the gateway ledger field.
+    transport=FIXTURE
+    if legacy:
+        assert transport.count("protocol:PROTOCOL,ledgerId:s.ledgerId,")==2
+        transport=transport.replace("protocol:PROTOCOL,ledgerId:s.ledgerId,","protocol:PROTOCOL,")
+    (package/"account/fixture-client.js").write_text(transport)
+    worker=package/"background.js"
+    text=worker.read_text();assert text.count("'./account/client.js'")==1
+    worker.write_text(text.replace("'./account/client.js'","'./account/fixture-client.js'"))
 
 def launch(pw,config,root,package):
     ctx=pw.chromium.launch_persistent_context(str(root/"profile"),headless=True,
@@ -143,9 +170,36 @@ def enter(page,remember=True):
     expect(page.get_by_role("button",name="Continue with verified account")).to_have_count(0)
     assert not any(p.url.startswith(BINDING["redirectUri"]) for p in page.context.pages)
 
+def private_gate(page,heading):
+    gate(page,heading)
+    page.bring_to_front()
+    assert "accountLabel" not in status(page)
+    expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+    assert page.evaluate("""()=>!document.querySelector('.auth-account-identity,[aria-label="Desktop workspace"]') &&
+        !/@|user_fixture[ab]|Forest Quest/i.test(document.body.textContent)""")
+
+def capture_entry(page,name):
+    out=ROOT/"visual-evidence"
+    out.mkdir(exist_ok=True)
+    page.screenshot(path=str(out/("account-"+name+".png")),animations="disabled")
+
+def keyboard_gate(page,heading,labels,image):
+    private_gate(page,heading)
+    page.get_by_role("heading",name=heading,exact=True).focus()
+    for label in labels:
+        control=page.get_by_role("button",name=label,exact=True)
+        expect(control).to_be_enabled()
+        page.keyboard.press("Tab")
+        expect(control).to_be_focused()
+        expect(control).to_be_in_viewport(ratio=1)
+        assert control.evaluate("""e=>e.matches(':focus-visible') &&
+            getComputedStyle(e).outlineStyle!=='none' && parseFloat(getComputedStyle(e).outlineWidth)>=2""")
+    capture_entry(page,image)
+    page.keyboard.press("Enter")
+
 def check_entry_keyboard(page,*,mini):
     """Use the actual account package, including the longer Remember label."""
-    page.bring_to_front()
+    private_gate(page,"Sign in to Superior MI")
     page.set_viewport_size({"width":780,"height":570} if mini else {"width":320,"height":250})
     if not mini:
         page.emulate_media(forced_colors="active",reduced_motion="reduce")
@@ -178,6 +232,7 @@ def check_entry_keyboard(page,*,mini):
             expect(remember).not_to_be_checked()
     page.keyboard.press("Shift+Tab")
     expect(controls[-2]).to_be_focused()
+    capture_entry(page,"mini" if mini else "compact-forced-colors")
     assert status(page)["status"]=="signed-out"
 
 def qualify_first_party_desktop(pw,config):
@@ -244,10 +299,7 @@ def clean_close(ctx,*views):
 def qualify_first_party_lifecycle(pw,config):
     with TemporaryDirectory(prefix="smi-first-party-synthetic-") as tmp:
         root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
-        (package/"account/fixture-client.js").write_text(FIXTURE)
-        worker=package/"background.js"
-        text=worker.read_text();assert text.count("'./account/client.js'")==1
-        worker.write_text(text.replace("'./account/client.js'","'./account/fixture-client.js'"))
+        use_fixture(package)
         ctx=launch(pw,config,root,package);qualify_return_route(ctx)
         try:
             # Simulate toolbar dismissal while the Google tab has focus.
@@ -326,13 +378,16 @@ def qualify_first_party_lifecycle(pw,config):
             assert status(page)["accountLabel"]=="user_fixturea@example.test"
             patch(page,{"hold":False,"subject":"user_FixtureB"})
             panel(page).get_by_role("button",name="Lock desktop").click();gate(page,"Desktop locked")
-            page.get_by_role("button",name="Unlock desktop").click();gate(page,"Switch accounts?")
+            page.set_viewport_size({"width":780,"height":570})
+            keyboard_gate(page,"Desktop locked",["Unlock desktop"],"locked")
+            gate(page,"Switch accounts?")
             locked=status(page)
             assert locked["status"]=="verification-required" and "accountLabel" not in locked
             assert locked["switchOffered"] and locked["canSignOut"]
             expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
-            page.get_by_role("button",name="Keep desktop locked").click();gate(page,"Desktop locked")
-            assert "accountLabel" not in status(page)
+            keyboard_gate(page,"Switch accounts?",["Switch to selected account","Keep desktop locked"],"decline")
+            private_gate(page,"Desktop locked")
+            print("PASS keyboard unlock and alternate decline with visible focus and no account details on either screen")
             page.get_by_role("button",name="Unlock desktop").click();gate(page,"Switch accounts?")
             assert not any(p.url.startswith(BINDING["redirectUri"]) for p in ctx.pages)
             _restart_worker(ctx,page,ORIGIN+"/background.js");page.reload();gate(page,"Switch accounts?")
@@ -1073,3 +1128,110 @@ def qualify_retention(pw,config,root,package):
         finally:
             ctx.close()
     print("PASS real alarm purges expired lock and pending sign-out in both views without a provider request")
+
+
+def profile_identity(page):
+    # Compare the public half only in memory. No key or grant goes to the log.
+    return page.evaluate("""async()=>{
+      const db=await new Promise((resolve,reject)=>{
+        const req=indexedDB.open('smi-first-party-account-v1');
+        req.onsuccess=()=>resolve(req.result);
+        req.onerror=()=>reject(Error('Missing test profile'));
+      });
+      try {
+        const pair=await new Promise((resolve,reject)=>{
+          const req=db.transaction('key').objectStore('key').get('profile');
+          req.onsuccess=()=>resolve(req.result);
+          req.onerror=()=>reject(Error('Missing test key'));
+        });
+        if(!pair || pair.privateKey.extractable!==false) throw Error('Unexpected profile key');
+        const pub=await crypto.subtle.exportKey('raw',pair.publicKey);
+        return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pub)));
+      } finally {db.close()}
+    }""")
+
+
+def qualify_account_upgrade(pw,config,baseline):
+    """Upgrade the same unpacked directory and profile. No provider connection."""
+    assert hashlib.sha256(baseline.read_bytes()).hexdigest()=="0d7af79960ddcc56b0feb4053d24a203ed6620ffbb0d874e8087d88301fe6809"
+    with TemporaryDirectory(prefix="smi-account-upgrade-") as tmp:
+        root=Path(tmp)
+        package=root/"extension"
+        with ZipFile(baseline) as z:
+            assert z.testzip() is None
+            z.extractall(package)
+        use_fixture(package,legacy=True)
+        ctx=launch(pw,config,root,package)
+        try:
+            qualify_return_route(ctx)
+            old=ctx.new_page()
+            old.goto(ORIGIN+"/desktop.html")
+            gate(old)
+            assert old.evaluate("chrome.runtime.getManifest().version")=="0.26.0"
+            old.get_by_role("checkbox",name="Remember this browser").check()
+            old.get_by_role("button",name="Sign in with Google",exact=True).click()
+            assert signed_in(old)["remembered"]
+            old.get_by_role("button",name="Appearance settings").click()
+            theme=old.get_by_role("region",name="Appearance").get_by_role("button",name="Forest Quest",exact=True)
+            theme.click()
+            expect(theme).to_have_attribute("aria-pressed","true")
+            identity=profile_identity(old)
+            assert old.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
+                return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
+            old.evaluate("key=>chrome.storage.local.remove(key)",STATE)
+        finally:
+            ctx.close()
+
+        # Open the byte-verified candidate offline, without any fixture code.
+        shutil.rmtree(package)
+        unpack(package)
+        ctx=launch(pw,config,root,package)
+        try:
+            for path in ("popup.html","desktop.html"):
+                view=ctx.new_page()
+                view.goto(ORIGIN+"/"+path)
+                private_gate(view,"Sign in to Superior MI")
+                current=status(view)
+                assert current["status"]=="signed-out" and not current["remembered"] and not current["canRecheck"]
+                expect(view.get_by_role("checkbox",name="Remember this browser")).not_to_be_checked()
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.34.0"
+                assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
+        finally:
+            ctx.close()
+
+        # Reopen with only the disposable transport swapped in. No V7 renewal.
+        use_fixture(package)
+        ctx=launch(pw,config,root,package)
+        try:
+            qualify_return_route(ctx)
+            page=ctx.new_page()
+            page.goto(ORIGIN+"/desktop.html")
+            private_gate(page,"Sign in to Superior MI")
+            assert state(page) is None
+            patch(page,{"subject":"user_FixtureB"})
+            enter(page,remember=False)
+            assert status(page)["accountLabel"]=="user_fixtureb@example.test"
+            expect(page.get_by_role("region",name="Appearance")).to_have_count(0)
+            page.get_by_role("button",name="Appearance settings").click()
+            appearance=page.get_by_role("region",name="Appearance")
+            expect(appearance.get_by_role("button",name="Superior Harbor",exact=True)).to_have_attribute("aria-pressed","true")
+            patch(page,{"subject":"user_FixtureA"})
+            panel(page).get_by_role("checkbox",name="Remember the next account").uncheck()
+            switch_to(page,"user_fixturea@example.test")
+            assert not status(page)["remembered"] and profile_identity(page)==identity
+            expect(appearance.get_by_role("button",name="Forest Quest",exact=True)).to_have_attribute("aria-pressed","true")
+            calls=state(page)["calls"]
+            assert calls.count("interactive")==2 and "renew" not in calls
+            panel(page).get_by_role("button",name="Sign out",exact=True).click()
+            private_gate(page,"Sign in to Superior MI")
+            print("PASS 0.26.0 -> 0.34.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+        finally:
+            ctx.close()
+
+
+if __name__=="__main__":
+    from playwright.sync_api import sync_playwright
+    executable=os.getenv("SMI_CHROMIUM")
+    config={"executable_path":executable} if executable else {"channel":"chromium"}
+    with sync_playwright() as runner:
+        qualify_account_upgrade(runner,config,Path(sys.argv[1]).resolve())

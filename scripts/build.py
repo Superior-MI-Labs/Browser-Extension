@@ -55,6 +55,10 @@ def package_sources(source):
     require(ROOT_FILES <= files.keys() and set(ICONS.values()) <= files.keys(), "Missing required extension source")
     return files
 
+def source_digest(files):
+    paths = [{"path": name, "sha256": hashlib.sha256(data).hexdigest()} for name, data in sorted(files.items())]
+    return hashlib.sha256(json.dumps(paths, separators=(",", ":")).encode()).hexdigest()
+
 def write_archive(path, files):
     with ZipFile(path, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name, data in sorted(files.items()):
@@ -84,10 +88,8 @@ def build(root=ROOT):
         first_bytes = first.read_bytes()
         require(first_bytes == second.read_bytes(), "Non-reproducible desktop archive")
         digest = hashlib.sha256(first_bytes).hexdigest()
-        paths = [{"path": name, "sha256": hashlib.sha256(data).hexdigest()} for name, data in sorted(files.items())]
-        tree_hash = hashlib.sha256(json.dumps(paths, separators=(",", ":")).encode()).hexdigest()
         receipt = {"version": manifest["version"], "package": PACKAGE, "sha256": digest,
-                   "track": "isolated-desktop-development", "sourceTreeSha256": tree_hash,
+                   "track": "isolated-desktop-development", "sourceTreeSha256": source_digest(files),
                    "sourceFiles": len(files)}
         commit = os.getenv("GITHUB_SHA", "")
         if re.fullmatch("[a-f0-9]{40}", commit):

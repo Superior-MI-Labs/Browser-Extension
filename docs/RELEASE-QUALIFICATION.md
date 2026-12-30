@@ -31,12 +31,22 @@ Milestones 2, 4, 5, 6, 7 and 8 have qualified development checkpoints through 0.
 - Operator follow-up: all seven checks in the user-facing 0.13.0 desktop checklist were marked checked: mini-to-full handoff; stable taskbar order on application switching; move/resize/minimize/maximize; theme customization; virtual desktop creation/switching; restart persistence; and catalog/System utilities exploration. No failures or defect reports accompanied the submission. This is user-reported completion, not independently reproduced per-check results; browser/version, installed artifact receipt, detailed keyboard/screen-reader accessibility and live identity were not independently observed. It closes the requested representative operator usability pass, not integrated V1 acceptance.
 - No package, permissions, core source or provider binding changed by this evidence-only checkpoint. The artifact above remains the qualified local runtime, not a release or an account-integrated build.
 
-Remaining critical path:
+## Current Phase 1 qualification
 
-1. Identity service owner reviews isolated diagnostic contract v2 and establishes dedicated staging credential/resource, available hosting quota and independently mapped disposable test subjects. No production credential or policy reuse, new runtime privileges or additional recurring cost without authorization.
-2. With the exact isolated fixture, exercise real provider sign-in in two independent normal profiles, both reciprocal verified case mismatches and restoration; preserve only redacted outcomes. [Account qualification](ACCOUNT-QUALIFICATION.md) governs this gate.
-3. Integrate the candidate account manager into the worker after live contract qualification. Qualify actual final packaged login binding and explicit sign-in, logout, account switching, expiration/recheck, offline and cancellation/failure paths. Do not ship the diagnostic fixture or enable delegated authority.
-4. Run integrated exact-source CI and targeted interactive usability/accessibility review; review the final release notes, archive receipt, installation, upgrade/rollback and approve the distribution. No release label beforehand.
+The diagnostic trial below is historical. Use the [first-party plan](PERSONAL-DESKTOP-LIVE-TEST.md) for the current account candidate. Keep its receipt and staging ZIP separate from the local development package. Check the workflow commit, gateway commit and run, non-release flag, archive digest, file count and tree digest. A matching hash alone does not authenticate a publisher.
+
+### Upgrade and recovery checks
+
+- Account test 0.26.0 to 0.34.0. Rebuild revision `7545a89f88d0479756d176000348938b81932e2f` separately. Run `python3 tests/first_party_browser.py PATH_TO_026_ZIP`. The test pins the historical archive digest. In a disposable profile it signs in through a simulated provider, saves a theme and closes Chromium. On the same path and profile the exact new package must show signed-out entry on both surfaces and keep the original non-exportable private key. With the simulated provider reattached, check fresh consent, a different account's default theme and restoration of the original theme. No live credentials, account rollback or downgrade are involved.
+- Local desktop 0.12.0 to the current development package. Run `python3 tests/upgrade_browser.py PATH_TO_012_DIST`. After the upgrade, rehearse rollback using the original package and a closed, pre-upgrade copy of the disposable profile. Verify pause, saved records and usable app data. This covers the local-only pair and does not authorize opening newer data with older code.
+- In `tests/browser.py`, check keyboard entry on both surfaces and keyboard unlock and decline with simulated verification. Inspect the four account images in the visual artifact. No identity should appear at the entry, lock or decision screens. Treat a popup document in headless Chromium separately from an actual toolbar interaction.
+
+### Still required for release
+
+1. Choose and qualify hosted storage for the gateway. Exercise restart, loss and recovery with session expiry and outstanding sign-outs. Confirm that recovery cannot restore obsolete authority.
+2. With the exact approved binding, repeat the real provider and two-profile checks on the final build in Chrome and Vivaldi. Use the current operator plan and retain redacted outcomes only.
+3. Repeat integrated CI, restart privacy, upgrade, rollback and interactive accessibility checks on the intended release package. Review installation, notes, release identity, archive receipt and the proposed distribution channel.
+4. Obtain explicit release acceptance before promotion. Keep the legacy main channel frozen.
 
 ## Efficient execution
 

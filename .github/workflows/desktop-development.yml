@@ -26,6 +26,15 @@ jobs:
       - run: python3 -m playwright install --with-deps chromium
       # Disposable privacy-control qualification; not a shipped extension or GPU leak test.
       - run: python3 tests/gpu_privacy_browser.py
+      # Rebuild the exact V7 test package in isolation. Verify its historical
+      # ZIP digest before any profile is created. Never upload this baseline.
+      - uses: actions/checkout@v4
+        with:
+          ref: 7545a89f88d0479756d176000348938b81932e2f
+          path: .account-upgrade-baseline
+          persist-credentials: false
+      - run: GITHUB_SHA=7545a89f88d0479756d176000348938b81932e2f python3 .account-upgrade-baseline/scripts/build-first-party-desktop.py
+      - run: python3 tests/first_party_browser.py .account-upgrade-baseline/dist/superior-mi-desktop-first-party-test.zip
       - run: python3 tests/browser.py
       # Fixed, previously qualified rebuild; not the frozen legacy main.
       - uses: actions/checkout@v4
