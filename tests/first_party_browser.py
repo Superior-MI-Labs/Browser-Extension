@@ -295,6 +295,85 @@ def qualify_first_party_lifecycle(pw,config):
             print("PASS remembered full browser restart, switch, pending remote logout/retry, nonremembered restart")
         finally:ctx.close()
         qualify_locked_restart(pw,config,root,package)
+        qualify_profile_isolation(pw,config,root,package)
+
+def qualify_profile_isolation(pw,config,root,package):
+    """Exercise A/B/A and B/A/B in two distinct, concurrently open profiles."""
+    def check(views,subject,theme,remember):
+        for view in views:
+            current=signed_in(view)
+            assert current["accountLabel"]==subject.lower()+"@example.test"
+            assert current["remembered"]==remember
+            appearance=view.get_by_role("region",name="Appearance")
+            expect(appearance.get_by_role("button",name=theme,exact=True)).to_have_attribute("aria-pressed","true")
+
+    def choose_theme(view,theme):
+        view.get_by_role("button",name="Appearance settings").click()
+        view.get_by_role("region",name="Appearance").get_by_role("button",name=theme,exact=True).click()
+
+    contexts=[]
+    profiles=[]
+    try:
+        for subject,remember,theme in [("user_FixtureA",True,"Forest Quest"),("user_FixtureB",False,"Neon Boardwalk")]:
+            directory=root/subject
+            directory.mkdir()
+            ctx=launch(pw,config,directory,package)
+            contexts.append(ctx)
+            qualify_return_route(ctx)
+            popup=ctx.new_page()
+            popup.goto(ORIGIN+"/popup.html")
+            gate(popup)
+            patch(popup,{"subject":subject})
+            enter(popup,remember=remember)
+            full=ctx.new_page()
+            full.goto(ORIGIN+"/desktop.html")
+            signed_in(full)
+            choose_theme(full,theme)
+            profile=((popup,full),subject,theme,remember)
+            check(*profile)
+            profiles.append(profile)
+
+        for i,(views,original,theme,remember) in enumerate(profiles):
+            popup,full=views
+            other=profiles[1-i]
+            alternate=other[1]
+            panel(popup).get_by_role("button",name="Lock desktop").click()
+            for view in views:gate(view,"Desktop locked")
+            patch(popup,{"subject":alternate})
+            popup.get_by_role("button",name="Unlock desktop").click()
+            for view in views:
+                gate(view,"Switch accounts?")
+                expect(view.get_by_role("region",name="Appearance")).to_have_count(0)
+                assert "accountLabel" not in status(view)
+            full.get_by_role("button",name="Switch to selected account").click()
+            for view in views:
+                assert signed_in(view)["accountLabel"]==alternate.lower()+"@example.test"
+                expect(view.get_by_role("region",name="Appearance")).to_have_count(0)
+            assert state(full)["calls"].count("interactive")==2
+            choose_theme(full,"Azure HUD")
+            check(views,alternate,"Azure HUD",False)
+            check(*other)
+
+            patch(full,{"subject":original})
+            panel(full).get_by_role("checkbox",name="Remember the next account for this test window").set_checked(remember)
+            switch_to(full,original.lower()+"@example.test")
+            check(*profiles[i])
+            check(*other)
+            assert state(full)["calls"].count("interactive")==3
+
+        for i,(views,_,_,_) in enumerate(profiles):
+            panel(views[i]).get_by_role("button",name="Sign out",exact=True).click()
+            for view in views:gate(view)
+            assert all(g["revoked"] for g in state(views[0])["grants"].values())
+            views[i].get_by_role("button",name="Continue locally").click()
+            for view in views:
+                expect(view.get_by_role("button",name="Account · guest")).to_be_visible(timeout=20000)
+                expect(view.get_by_role("region",name="Appearance")).to_have_count(0)
+                assert "accountLabel" not in status(view)
+            if i==0:check(*profiles[1])
+        print("PASS concurrent profile round trips, cross-view alternate confirmation, themes, consent, sign-out and guest isolation")
+    finally:
+        for ctx in reversed(contexts):ctx.close()
 
 def qualify_locked_restart(pw,config,root,package):
     """A real profile restart loses a pending choice. Only the locked original may be retained."""
