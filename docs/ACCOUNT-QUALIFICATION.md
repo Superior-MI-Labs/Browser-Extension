@@ -549,6 +549,61 @@ alarm and confirmed that the full view and a newly opened popup stayed
 locked. Only the live trial used WorkOS for the two-minute cleanup check.
 These checks do not substitute for installed Chrome and Vivaldi results.
 
+#### V8 recovery candidate 0.27.0
+
+**Isolated only, December 30, 2026.** Both prior live windows are closed.
+No V8 deployment, WorkOS mutation, production storage or browser upgrade
+was performed for this work. Keep the previous two open test sessions
+separate from any new qualification.
+
+- [Gateway 8946774](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/89467742398b08a1f0e084b69918cc1ae8e07c2e)
+  passed [run 52821305735](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52821305735).
+  The 35 desktop and 43 shared tests, provenance and package boundary
+  checks passed locally. The broker commits encrypted cleanup jobs in the
+  same SQLite transaction as the corresponding reservation, preview or
+  revocation. On restart it rechecks ownership, retries unresolved calls
+  within the cutoff and ignores work superseded by acceptance or transfer.
+  Discarding every in-memory timer during tests reproduced the V7 failure.
+- The client checks a public ledger generation in pinned metadata and
+  receipts. A changed generation cannot authorize access. It retires local
+  access and leaves a non-authorizing marker with no account, key, handle
+  or Remember flag. A new explicit sign-in after this warning requires a
+  signed recovery intent and fresh authentication. No account selection
+  happens automatically. A failed request, malformed metadata or a missing
+  handle in the same generation cannot by itself clear a pending sign-out.
+- The [paired runner](../tests/paired-recovery.mjs) exercised the packaged
+  client against the reviewed gateway via loopback HTTP, temporary SQLite
+  files and a simulated provider. All 18 scenarios passed. Twelve compared
+  retained and replaced databases for active, locked and signed-out states
+  with both Remember settings. Six compared acceptance, decline and expiry
+  with and without restart. See the [reproduction steps](PERSONAL-DESKTOP-LIVE-TEST.md).
+- [The initial Chromium run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52821841769)
+  stopped because the simulated provider failed to persist its recovery
+  counter. The fixture now records it and refuses an ordinary start when
+  recovery is expected. Only tests changed after the initial build.
+- [Extension 7c6bf51](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7c6bf51bd17df31634a8f79e1ac793d24147a4a8)
+  passed [run 52822329900](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52822329900).
+  All 174 Node and three build tests passed. Isolated Chromium verified
+  fresh sign-in following a lost ledger across browser restart, manual
+  lock and sign-out. Recovery preserved the original theme for its owner,
+  kept the other desktop separate, and required new Remember consent.
+  Concurrent profile, expiry, cancellation and local desktop upgrade tests
+  passed. Provider responses were simulated.
+- The [test artifact](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52822329900/artifacts/18270373922)
+  matched its GitHub digest. Its receipt pins the gateway and source above
+  with release disabled. The inner ZIP matched the independent local build
+  byte for byte. SHA-256 `679bbd4f797ba94aea928bd7609012181a28f96106241fd7a61a692c4c024ef2`.
+  The 0.26.0 and 0.27.0 manifests differ only in version. The ordinary
+  development archive is unchanged.
+
+**Remaining limits.** A hard cutoff, a lost database, or interruption
+between a provider action and its local receipt still requires independent
+reconciliation. A new sign-in does not establish that older provider
+sessions ended. The free host has no durable storage guarantee. Qualify
+backup rollback, failed cleanup, storage retention, fresh authentication
+with the actual provider and both installed browsers before promotion.
+The isolated service must stay suspended between coordinated trials.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

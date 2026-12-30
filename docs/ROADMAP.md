@@ -30,13 +30,13 @@ The goal is for an independent creator to ship a useful application, update it a
 
 ## Phase 1 status
 
-**Next up is automated session recovery and cleanup qualification.** Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open. This count describes checkpoints, not a percentage of work remaining.
+**0.27.0 passed isolated V8 recovery checks.** The next offline work is to verify that restoring an older database cannot reopen a revoked session and that interrupted provider calls are reconciled. Seven earlier local milestones have evidence. Milestones 3 (accounts), 9 (qualification) and 10 (release) remain open.
 
 Both V7 windows are closed. The operator reported successful mini-desktop sign-in, no lockout on same-account selection and correct cancellation in Chrome and Vivaldi. A focused alternate unlock stayed closed and its pending provider session expired with confirmed cleanup. The [qualification record](ACCOUNT-QUALIFICATION.md#second-live-trial-on-december-30-2026) distinguishes these results from the [remaining live checks](PERSONAL-DESKTOP-LIVE-TEST.md). Manual testing is paused.
 
 1. Keep the [automated Chromium checks](ACCOUNT-QUALIFICATION.md#automated-two-profile-checks-on-december-30-2026) running on the rebuild branch. They cover both directions of switching, decline, expiry, confirmation and cancellation with a simulated provider. Keep live browser acceptance open where the installed builds or real provider are essential.
 2. Verify account and guest data isolation, cross-view state, remembered and session-only restart, sign-out and upstream cleanup. Record operator observations separately from gateway and provider evidence.
-3. Resolve the [gateway restart findings](ACCOUNT-QUALIFICATION.md#v7-gateway-restart-findings-on-december-30-2026) before production authentication. A missing session record can block fresh sign-in. An abandoned choice can lose its provider cleanup timer even when the database survives. Qualify durable storage, recovery and revocation for both cases.
+3. The [V8 recovery work](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270) addresses the two [restart findings](ACCOUNT-QUALIFICATION.md#v7-gateway-restart-findings-on-december-30-2026) in isolation. Before production, qualify durable storage, backup restoration without reactivating revoked grants, interrupted provider calls and reconciliation after complete database loss. Keep ordinary outages and an unconfirmed sign-out distinct from confirmed storage replacement.
 4. Finish the Security Core review, accessibility, upgrade and recovery checks on the exact release candidate. Keep the staging identity out of the release.
 
 ## Release scope and order

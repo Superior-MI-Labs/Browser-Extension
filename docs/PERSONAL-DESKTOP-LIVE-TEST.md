@@ -1,6 +1,33 @@
 # Actual desktop account qualification, controlled staging only
 
-## Current candidate 0.26.0 · two enrolled Google accounts only
+## Automated recovery candidate 0.27.0 · V8
+
+**Keep staging suspended. No browser installation is requested.** The new
+candidate is for isolated qualification. The installed 0.26.0 clients
+use V7 and cannot be paired with this gateway. The extension identity,
+installation key and account workspaces stay in place across the upgrade.
+Only the test session keys change. A V7 grant cannot open a V8 desktop.
+
+Run the regular suite in the extension checkout. To exercise real gateway
+HTTP and SQLite locally, use Node 24 and Python 3. Point the last command
+at the separate Platform checkout at the pinned revision. It verifies the
+reviewed source digests, uses only loopback and simulates the provider.
+
+```sh
+npm test
+python3 -m unittest discover -s tests -p test_build_audit.py
+npm run build
+python3 scripts/build-staging-qualification.py
+python3 scripts/build-first-party-desktop.py
+node tests/paired-recovery.mjs /path/to/Superior-MI-Platform
+```
+
+The paired runner is independent of the build and Chromium workflow.
+Review [evidence and limits](ACCOUNT-QUALIFICATION.md#v8-recovery-candidate-0270)
+before considering live qualification. Never simulate data loss on a
+hosted service or a user's installation.
+
+## Prior 0.26.0 observations · two enrolled Google accounts only
 
 **Both windows closed on December 30, 2026. Manual testing is paused.**
 Carry forward the reported toolbar sign-in, unchanged-choice and cancellation
@@ -10,9 +37,9 @@ after two minutes. See the [second trial](ACCOUNT-QUALIFICATION.md#second-live-t
 for the limits of these observations. Run repeatable checks in isolation.
 Do not reopen staging for automated tests.
 
-### Before the next live window
+### Before any future V8 live window
 
-Keep both existing installations, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.26.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for the operator to be ready in both browsers before opening a single 30-minute staging window for the two enrolled profiles. Verify [gateway 8672990](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/8672990cbd2a3ebb9e71363a733deca035f0d6a7), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52699044340), actual deployment, health, V7 metadata and cutoff.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.27.0 ZIP receipt. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Verify [gateway 8946774](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/89467742398b08a1f0e084b69918cc1ae8e07c2e), [gateway checks](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52821305735), actual deployment, health, V8 metadata including a valid ledger generation, and cutoff. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 
