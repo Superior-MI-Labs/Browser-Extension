@@ -2,7 +2,7 @@
 // account-enabled build. Session is the sole source of restoration and revoke
 // intent. Router remains the sole workspace authority. No renderer principal.
 export const ACCOUNT_CHANNEL='smi.personal-account.v1';
-export function createFirstPartyController({session,router,notify=()=>{},enabled=()=>true,hasPermission=async()=>true}){
+export function createFirstPartyController({session,router,notify=()=>{},enabled=()=>true,hasPermission=async()=>true,noDesktopViews=async()=>false}){
  let job=null,generation=0,last='idle',bootChecked=false,bootJob=null;
  // An opaque, worker-local revision binds user intent to the observed account
  // presentation. It is not a credential and conveys no workspace authority.
@@ -64,12 +64,12 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   }
   return result;
  }
- async function start(kind,remember=false,source){
+ async function start(kind,remember=false,source,toolbar=false){
   if(!enabled())return reply(false,'gateway-pending');
   if(job)return reply(false,'busy');
   const e=begin(kind);last='working';
   const interactive=['signIn','unlock','confirmSwitch'].includes(kind);
-  let committed=false;
+  let committed=false,freshToolbar=false;
   if(kind==='signIn')job.resume=session.suspend();
   else if(interactive)session.lock();
   const committing=consent=>{
@@ -87,6 +87,8 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
     if(state.pendingSave){last='storage-interrupted';return reply(false,last)}
     if(state.revocationPending||!!state.switchOffered!==(kind==='confirmSwitch'))return reply(false,'invalid');
     const unlock=kind==='unlock'||!job.resume&&state.status==='verification-required';
+    freshToolbar=toolbar&&kind==='signIn'&&!job.resume&&!views.size&&displayedEpoch===null&&
+     state.status==='signed-out'&&!state.recoveryRequired;
     if(!(await pause(e)).ok||!current(e))throw Object.assign(Error('Workspace unavailable'),{code:'storage-interrupted'});
     const result=kind==='confirmSwitch'?await session.confirmSwitch(committing):
      await session.signIn({remember,source,unlock,onCommit:committing});
@@ -105,6 +107,16 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
    last='verified';
    if(interactive&&remember){
     try{await session.remember()}catch{if(current(e))last='remember-failed'}
+   }
+   // A first toolbar sign-in can finish with no document to close. No
+   // private response can leave workspace() during this commit. Never use
+   // absence to clean up a displayed view, switch, unlock or interrupted stop.
+   if(freshToolbar&&current(e)&&job?.kind==='committing'&&last==='verified'){
+    try{
+     if(await noDesktopViews()===true&&current(e)&&job?.kind==='committing'&&!views.size&&displayedEpoch===null){
+      await session.releaseView();
+     }
+    }catch{/* An uncertain inventory or release leaves the protection in place. */}
    }
    return current(e)?reply(true,last):reply(false,'cancelled');
   }catch(error){
@@ -197,7 +209,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   try{await session.releaseView();return reply(true,'idle')}
   catch{return reply(false,'storage-interrupted')}
  }
- async function run(message,{full=false,source,documentId}={}){
+ async function run(message,{full=false,toolbar=false,source,documentId}={}){
   if(message?.channel===ACCOUNT_CHANNEL&&message.op==='closeView'){
    if(Object.keys(message).some(k=>!['channel','op','workspaceEpoch'].includes(k)))return reply(false,'invalid');
    return closeView(documentId,message.workspaceEpoch);
@@ -229,7 +241,7 @@ export function createFirstPartyController({session,router,notify=()=>{},enabled
   }
   if(!enabled())return reply(false,'gateway-pending');
   switch(message.op){
-   case 'signIn':return start('signIn',message.remember===true,source);
+   case 'signIn':return start('signIn',message.remember===true,source,toolbar);
    case 'confirmSwitch':
    case 'declineSwitch':{
     const e=generation,s=await status();

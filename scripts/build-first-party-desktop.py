@@ -8,7 +8,7 @@ from build import package_sources, validate_manifest, write_archive, require, so
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.39.0"
+VERSION="0.40.0"
 ACCOUNT_FILES=("client.js","profile-key.js","session.js","controller.js","entry-view.js","record-keys.js","popup-view.js")
 
 def reviewed_file(path):

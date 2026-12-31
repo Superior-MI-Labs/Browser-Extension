@@ -27,6 +27,34 @@ function reload(){
  if(navigating)return;navigating=true;cleanEpoch=null;
  unsubscribe();disposeView();disposeShell();mount.replaceChildren();location.reload();
 }
+// Retire a hidden account tab while the owning worker can still accept
+// this document's close. Never leave an interactive view behind the cover.
+// A visible tab gets a new document and the normal, verified boot path.
+function retireHiddenTab(){
+ if(surface!=='full'||!document.hidden||navigating||!cleanEpoch)return;
+ const workspaceEpoch=cleanEpoch;
+ navigating=true;cleanEpoch=null;
+ const notice=el('p',{role:'status',text:'Checking your session…'});
+ mount.replaceChildren(notice);
+ unsubscribe();disposeView();disposeShell();
+ unsubscribe=disposeView=disposeShell=()=>{};
+ // A missing reply is not permission to restore. A boot still has to
+ // pass the worker's interruption, selection and session checks.
+ const closed=request('closeView',{workspaceEpoch}).catch(()=>null);
+ let returning=false;
+ async function resume(){
+  if(document.hidden||returning)return;
+  returning=true;
+  let timer;
+  await Promise.race([closed,new Promise(resolve=>{timer=setTimeout(resolve,3000)})]);
+  clearTimeout(timer);
+  if(document.hidden){returning=false;return}
+  location.reload();
+ }
+ document.addEventListener('visibilitychange',resume);
+ window.addEventListener('pageshow',resume);
+ void resume();
+}
 function stopDisplayed(op,send){
  cleanEpoch=null;
  // Remove the rendered desktop immediately. Never boot a remembered
@@ -88,6 +116,10 @@ else try{
    unsubscribe=()=>{off();store.dispose()};
    if(store.workspaceMode()==='account')cleanEpoch=store.workspaceEpoch();
    disposeView=mountAccountMenu(mount.querySelector('.brandbar'),{surface,store,onTransition:reload,onStop:stopDisplayed});
+   if(cleanEpoch&&surface==='full'){
+    document.addEventListener('visibilitychange',retireHiddenTab);
+    retireHiddenTab();
+   }
   }
  }else store.dispose();
 }catch(error){
@@ -101,6 +133,7 @@ else try{
  }
 }
 window.addEventListener('pagehide',event=>{
+ document.removeEventListener('visibilitychange',retireHiddenTab);
  // Only a normal dismissal can acknowledge a clean exit. Silence, a
  // cached page or a failed message leaves the worker's lock intact.
  if(cleanEpoch&&!event.persisted){

@@ -91,7 +91,7 @@ export function createFirstPartyClient({api,keys}){
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
-    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.39.0"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.40.0"
     for field in ("extensionId","gatewayCommit","gatewayCI"):
         assert receipt[field]==BINDING[field]
     if os.getenv("GITHUB_SHA"):
@@ -269,7 +269,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.39.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.40.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -295,7 +295,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.39.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.40.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def clean_close(ctx,*views):
@@ -308,7 +308,11 @@ def clean_close(ctx,*views):
             page.close(run_before_unload=True)
         if index+1<len(views):
             check_interruption(observer,"locked")
-    # No test command clears the lock. Only the last pagehide can do so.
+    # Observe the result of normal view closure without clearing anything.
+    wait_for_clean_close(observer)
+    return observer
+
+def wait_for_clean_close(observer):
     observer.wait_for_function("""()=>new Promise((resolve,reject)=>{
       const request=indexedDB.open('smi-first-party-account-v1');
       request.onerror=()=>reject(Error('Cannot read test profile'));
@@ -319,7 +323,6 @@ def clean_close(ctx,*views):
         tx.oncomplete=()=>{db.close();resolve(slot.result===undefined)};
       };
     })""",timeout=10000)
-    return observer
 
 def qualify_toolbar_popup(pw,config):
     """Open Chrome's actual action popup. A tab at popup.html has different sender metadata."""
@@ -544,7 +547,66 @@ def qualify_account_layout(pw,config):
             print("PASS 18 signed-in header widths, short forced-color keyboard access, Escape and palette focus")
         finally:ctx.close()
 
+def qualify_hidden_desktop(pw,config):
+    """Model visibility explicitly. Playwright can keep background tabs visible."""
+    for remember in (True,False):
+        with TemporaryDirectory(prefix="smi-tab-return-") as tmp:
+            root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
+            use_fixture(package)
+            ctx=launch(pw,config,root,package)
+            try:
+                qualify_return_route(ctx)
+                page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page);enter(page,remember)
+                observer=ctx.new_page();observer.goto(ORIGIN+"/desktop.css")
+                def hide():
+                    page.evaluate("""()=>{
+                      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+                      document.dispatchEvent(new Event('visibilitychange'));
+                    }""")
+                    expect(page.get_by_role("button",name="Start menu")).to_have_count(0)
+                    expect(page.get_by_role("status")).to_have_text("Checking your session…")
+                def show():
+                    with page.expect_event("framenavigated",predicate=lambda frame:frame==page.main_frame,timeout=8000):
+                        page.evaluate("""()=>{
+                          delete document.hidden;
+                          document.dispatchEvent(new Event('visibilitychange'));
+                        }""")
+                check_interruption(observer,"locked")
+                hide()
+                wait_for_clean_close(observer)
+                _restart_worker(ctx,observer,ORIGIN+"/background.js")
+                show()
+                assert signed_in(page)["remembered"]==remember
+                assert state(observer)["calls"].count("renew")==1
+                assert state(observer)["calls"].count("interactive")==1
+                check_interruption(observer,"locked")
+                # The hidden tab cannot release another view's interruption
+                # marker or restore anything after that view explicitly locks.
+                peer=ctx.new_page();peer.goto(ORIGIN+"/popup.html");signed_in(peer)
+                hide()
+                check_interruption(observer,"locked")
+                panel(peer).get_by_role("button",name="Lock desktop",exact=True).click()
+                private_gate(peer,"Desktop locked")
+                show()
+                private_gate(page,"Desktop locked")
+                assert state(observer)["calls"].count("renew")==1
+                assert state(observer)["calls"].count("interactive")==1
+                # A real sign-out in another view must survive a hidden
+                # tab returning and must not trigger another renewal.
+                page.get_by_role("button",name="Unlock desktop",exact=True).click()
+                signed_in(page);signed_in(peer)
+                hide()
+                panel(peer).get_by_role("button",name="Sign out",exact=True).click()
+                gate(peer)
+                show()
+                private_gate(page,"Sign in to Superior MI")
+                assert state(observer)["calls"].count("renew")==1
+                assert state(observer)["calls"].count("interactive")==2
+            finally:ctx.close()
+    print("PASS hidden account tabs, owner release, worker restart, both preferences, lock and sign-out from another view")
+
 def qualify_first_party_lifecycle(pw,config):
+    qualify_hidden_desktop(pw,config)
     qualify_desktop_keyboard(pw,config)
     qualify_account_layout(pw,config)
     qualify_toolbar_popup(pw,config)
@@ -1475,15 +1537,15 @@ def check_reloaded(ctx,expected,stage="cold start"):
             active=transport(check)
             if active!=expected:
                 seen.add("unexpected transport" if active else "fixture not active");continue
-            if check.evaluate("chrome.runtime.getManifest().version")!="0.39.0":
+            if check.evaluate("chrome.runtime.getManifest().version")!="0.40.0":
                 seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
             step="open popup"
             check.goto(ORIGIN+"/popup.html",timeout=2000)
             step="probe worker"
-            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.39.0":
+            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.40.0":
                 seen.add("no build confirmation");continue
-            print("PASS explicit unpacked reload selected",expected or "packaged 0.39.0",stage,flush=True)
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.40.0",stage,flush=True)
             return
         except BrowserError as error:
             code=re.search(r"net::ERR_[A-Z_]+",str(error))
@@ -1549,7 +1611,7 @@ def qualify_account_upgrade(pw,config,baseline):
                 assert state(view) is None
                 assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
                     return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
-                assert view.evaluate("chrome.runtime.getManifest().version")=="0.39.0"
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.40.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
             ctx.close()
@@ -1585,7 +1647,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert calls.count("interactive")==2 and "renew" not in calls
             panel(page).get_by_role("button",name="Sign out",exact=True).click()
             private_gate(page,"Sign in to Superior MI")
-            print("PASS 0.26.0 -> 0.39.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+            print("PASS 0.26.0 -> 0.40.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
         finally:
             ctx.close()
 

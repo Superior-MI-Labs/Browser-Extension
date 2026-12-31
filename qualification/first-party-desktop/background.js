@@ -47,7 +47,13 @@ const router=createWorkspaceRouter({
  },
  makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,connections,readGrants:()=>chrome.permissions.getAll()})
 });
-const controller=createFirstPartyController({session,router,hasPermission,notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{})}});
+// The browser can dismiss a toolbar popup when opening the account chooser.
+// Only an affirmative, empty browser inventory can confirm no display exists.
+async function noDesktopViews(){
+ const contexts=await chrome.runtime.getContexts({contextTypes:['TAB','POPUP']});
+ return Array.isArray(contexts)&&contexts.length===0;
+}
+const controller=createFirstPartyController({session,router,hasPermission,noDesktopViews,notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{})}});
 chrome.runtime.onConnect.addListener(port=>acceptPopup(port,{
  runtime:chrome.runtime,trustedSender,validWorkspaceRequest,controller,accountChannel:ACCOUNT_CHANNEL
 }));
@@ -59,7 +65,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   reply(ACCOUNT_BUILD);return false;
  }
  const full=sender.url===chrome.runtime.getURL('desktop.html');
- if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full,documentId:sender.documentId,source:full&&sender.tab?{tabId:sender.tab.id,windowId:sender.tab.windowId}:undefined}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
+ const toolbar=!sender.tab&&sender.url===chrome.runtime.getURL('popup.html');
+ if(message?.channel===ACCOUNT_CHANNEL){controller.run(message,{full,toolbar,documentId:sender.documentId,source:full&&sender.tab?{tabId:sender.tab.id,windowId:sender.tab.windowId}:undefined}).then(reply,()=>reply({ok:false,notice:'unavailable'}));return true}
  if(message?.channel!=='smi.framework.v2'||message.type==='workspace.useLocal')return false;
  if(!validWorkspaceRequest(message)){reply({ok:false,message:'Invalid workspace request.'});return false}
  controller.workspace(message,sender.documentId).then(reply,()=>reply({ok:false,message:'Framework operation failed.'}));return true;

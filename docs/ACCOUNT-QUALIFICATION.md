@@ -1079,6 +1079,41 @@ remained byte-identical. The account ZIP SHA-256 is
 Only the worker controller, two view modules and manifest version changed.
 Use the Chromium workflow on this revision for browser evidence.
 
+#### V8 background tabs and toolbar sign-in 0.40.0
+
+Two browsers left running with different Remember choices both showed
+Unlock desktop when checked later. This was an idle observation. Neither
+browser had exited. With simulated accounts, a natural worker shutdown
+while an account tab was hidden reproduced the lock on 0.38.0 in Chrome
+for Testing and Vivaldi. No renewal arrived in that reproduction.
+
+On 0.40.0 a hidden full account tab removes its workspace, subscriptions
+and controls before sending the existing close acknowledgement. Only the
+owning worker can accept a close for that document and epoch. Other views
+retain their protection. Returning creates a fresh document through the
+normal boot path. Saved settings survive. Unsaved form text, keyboard
+focus and open menus can reset. No periodic request keeps a worker alive.
+
+A fresh sign-in from the real toolbar can finish after the browser
+dismisses the popup to open Google. During that commit only, the worker
+can release its newly written marker if no account view has been served,
+no prior session is being resumed and the browser confirms there are no
+extension tabs or popups. Renderer fields cannot select this path. It
+does not apply to switches, unlocks, reconnects or missing acknowledgements
+from a previously displayed desktop. The next boot must protect the view
+before returning private state. A failed inventory or failed release
+retains the protection.
+
+Run the controller tests and the browser suite on the assembled package.
+The browser suite models visibility explicitly because automated tabs
+can remain visible while inactive. Repeat in disposable browser profiles
+with actual tab changes and natural worker suspension. For both Remember
+choices check one renewal and no extra chooser within the browser session.
+Verify a lock or sign-out in a second view while the first is hidden.
+After a full clean exit only a remembered account may renew. An interrupted
+exit, worker loss before close acknowledgement or a failed write may still
+require an unlock. Keep live account acceptance separate.
+
 #### V8 protective lock 0.34.0
 
 The [0.33.0 workflow](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52852970889)

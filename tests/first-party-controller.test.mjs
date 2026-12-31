@@ -7,7 +7,7 @@ import {createWorkspaceRouter,WORKSPACE_SELECTION_KEY,ACCOUNT_STATE_PREFIX} from
 import {createFirstPartySession,DURABLE_KEY,VOLATILE_KEY} from '../qualification/first-party-desktop/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from '../qualification/first-party-desktop/controller.js';
 import {ORIGIN,PROTOCOL,fault} from '../qualification/first-party-desktop/client.js';
-function fixture({lifetime=604800000,trace=false}={}){
+function fixture({lifetime=604800000,trace=false,noDesktopViews}={}){
  const ledgerId=randomBytes(32).toString('base64url'),disk=new Map(),volatile=new Map(),server=new Map(),calls=[],alarms=[],reads=[];
  let elapsed=0,now=1700000000000,removeFault=null,expiryHook=null,subject='user_A',offline=false,pending=false,permission=true,block=null,wrongSubject=false,saveFault=null,refuse=false;
  const cuts=[];
@@ -49,7 +49,7 @@ function fixture({lifetime=604800000,trace=false}={}){
   const session=createFirstPartySession({client,interruptions,offers:repo(volatile,'offer'),durable:repo(disk,DURABLE_KEY),volatile:repo(volatile,VOLATILE_KEY),now:()=>now,elapsedNow:()=>elapsed,hasPermission:async()=>permission,onExpiry:async v=>{alarms.push(v);expiryHook?.()}});
   const router=createWorkspaceRouter({selectionRepository:repo(disk,WORKSPACE_SELECTION_KEY),localRepository:repo(disk,STATE_KEY),accountRepository:k=>repo(disk,k),accountSession:session,makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,readGrants:async()=>({permissions:['storage'],origins:[]})})});
   const notifications=[];
-  const controller=createFirstPartyController({session,router,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
+  const controller=createFirstPartyController({session,router,noDesktopViews,hasPermission:async()=>permission,notify:()=>notifications.push(true)});
   const rawCmd=(op,fields={},full=true)=>controller.run({channel:ACCOUNT_CHANNEL,op,...fields},{full});
   const cmd=async(op,fields={},full=true)=>op==='status'?rawCmd(op,fields,full):
    rawCmd(op,{actionRevision:(await rawCmd('status')).actionRevision,...fields},full);
@@ -1049,6 +1049,52 @@ for(const remember of [false,true])for(const failure of ['lost','write','late','
   assert.deepEqual(f.calls,['interactive','interactive']);
  });
 }
+async function freshToolbarSignIn(f,remember){
+ const {actionRevision}=await f.cmd('status');
+ return f.controller.run({channel:ACCOUNT_CHANNEL,op:'signIn',actionRevision,remember},{toolbar:true});
+}
+for(const remember of [false,true]){
+ test('completed toolbar sign-in with no waiting view can renew after worker idle, Remember '+remember,async()=>{
+  const f=fixture({noDesktopViews:async()=>true});
+  assert.ok((await freshToolbarSignIn(f,remember)).ok);
+  assert.equal(f.stop(),null);
+  const next=f.worker();
+  assert.ok((await next.boot()).ok);
+  assert.equal((await next.cmd('status')).remembered,remember);
+  assert.deepEqual(f.calls,['interactive','renew']);
+  assert.equal(f.stop()?.kind,'locked');
+  // A display has now been issued. Losing it must not reopen it.
+  assert.equal((await f.worker().boot()).code,'workspace-locked');
+  assert.deepEqual(f.calls,['interactive','renew']);
+ });
+}
+for(const reason of ['visible','unknown','clear failed','full view']){
+ test('toolbar completion keeps protection for '+reason,async()=>{
+  const f=fixture({noDesktopViews:async()=>{
+   if(reason==='unknown')throw Error('Inventory unavailable');
+   return reason!=='visible';
+  }});
+  if(reason==='clear failed')f.stopFault('clear');
+  const result=reason==='full view'?await f.cmd('signIn',{remember:true}):await freshToolbarSignIn(f,true);
+  assert.ok(result.ok);
+  f.stopFault(null);
+  assert.equal(f.stop()?.kind,'locked');
+  assert.equal((await f.worker().boot()).code,'workspace-locked');
+  assert.deepEqual(f.calls,['interactive']);
+ });
+}
+test('renderer cannot claim toolbar provenance and a switch cannot release a displayed view',async()=>{
+ const f=fixture({noDesktopViews:async()=>true});
+ assert.equal((await f.cmd('signIn',{remember:true,toolbar:true})).notice,'invalid');
+ assert.ok((await f.cmd('signIn',{remember:true})).ok);
+ assert.ok((await f.boot()).ok);
+ f.choose('user_B');
+ assert.ok((await freshToolbarSignIn(f,true)).ok);
+ assert.equal(f.stop()?.kind,'locked');
+ assert.equal((await f.worker().boot()).code,'workspace-locked');
+ assert.ok(!f.calls.includes('renew'));
+});
+
 test('initial lock must commit before private hydration and after every warm reopen',async()=>{
  const f=fixture();f.stopFault('write');
  assert.equal((await f.cmd('signIn',{remember:true})).ok,false);
