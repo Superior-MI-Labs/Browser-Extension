@@ -50,16 +50,20 @@ grant even when a connection already exists.
    older state. The [local rehearsal](ACCOUNT-QUALIFICATION.md#coordinated-database-recovery)
    showed that retaining a small record separately lets the gateway reject
    that pair. The record cannot recover missing accounts or sign-outs.
-   Follow the [recovery procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#recovering-both-postgresql-databases).
+   Follow the [recovery procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/3b459441d83dc43b770d7e7140edd924308803f5/experiments/desktop-auth/postgres/README.md#recovering-both-postgresql-databases).
    Verify a private durable volume, a single writer and independent restore
    controls on the actual host. Check loss of both database connections,
    stale and mixed backups, loss of the record and resumption from verified
    current copies. If all three can roll back together, the test fails.
    If continuity cannot be verified, keep access closed, reconcile provider
    sessions, retire the old storage and require fresh verification.
-   The interactive staging service had no persistent disk at review.
+   On December 31 the [dedicated QA service](ACCOUNT-QUALIFICATION.md#independent-hosted-recovery)
+   refused the matching stale pair and both mixed restores. The current
+   copies preserved the revocation. Replaying the pending pair after cleanup
+   failed. Verify the separate account host's own volume and fresh receipt
+   before allowing interactive traffic.
    Measure latency, compute, backup retention and
-   cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
+   cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/3b459441d83dc43b770d7e7140edd924308803f5/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
    with synthetic data and traffic off. A password change preserves the
    original key, seed digest, deadline and ledger. Retiring an encryption
    key requires reconciling outstanding provider activity first, then a
@@ -67,7 +71,7 @@ grant even when a connection already exists.
    Verify that revoked access stays retired, unfinished provider work is
    accounted for and only one writer can reopen. Keep failure injection
    in disposable fixtures. Before opening the interactive service, verify
-   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/README.md#closed-interactive-gateway)
+   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/3b459441d83dc43b770d7e7140edd924308803f5/experiments/desktop-auth/README.md#closed-interactive-gateway)
    with both dependency lockfiles and no provider or database connection.
 4. **Qualify the assembled desktop.** Automate Chrome and Vivaldi coverage
    wherever possible. Reserve real provider consent for a separately opened,
