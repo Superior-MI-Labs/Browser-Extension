@@ -97,7 +97,9 @@ and [HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
 used two database projects and a simulated identity provider. Both trials
 are closed. Keep the interactive service suspended. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
 and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway).
-Review the [gateway rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation).
+Review the [local rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation)
+and the [closed hosted trial](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement).
+The rotation runner had no real provider or interactive sign-in route.
 Never reuse a previous trial window, database login, key or installation
 fixture. The new gateway refuses older windows missing the original seed.
 Verify independent key custody, operator recovery and both dependency

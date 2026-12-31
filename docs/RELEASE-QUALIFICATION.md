@@ -43,7 +43,7 @@ The diagnostic trial below is historical. Use the [first-party plan](PERSONAL-DE
 
 ### Still required for release
 
-1. Complete [hosted PostgreSQL qualification](STORAGE-AND-CONNECTIONS.md). Check credential rotation, independent recovery custody and operator reconciliation. Confirm that restoring storage cannot reactivate a retired session. Qualify the closed build before opening an interactive test.
+1. Complete [hosted PostgreSQL qualification](STORAGE-AND-CONNECTIONS.md). The [hosted rotation drill](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement) passed with a simulated provider. Verify independent recovery custody and operator reconciliation. Confirm that restoring storage cannot reactivate a retired session. Qualify the closed build before opening an interactive test.
 2. With the exact approved binding, repeat the real provider and two-profile checks on the final build in Chrome and Vivaldi. Use the current operator plan and retain redacted outcomes only.
 3. Repeat integrated CI, restart privacy, upgrade, rollback and interactive accessibility checks on the intended release package. Review installation, notes, release identity, archive receipt and the proposed distribution channel.
 4. Obtain explicit release acceptance before promotion. Keep the legacy main channel frozen.

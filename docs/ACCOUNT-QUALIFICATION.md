@@ -1368,6 +1368,46 @@ disabled and after expiry. In all three cases health returned 200 and
 all seven account operations returned 503. An incomplete activation
 exited before serving. The hosted interactive service remains suspended.
 
+#### Hosted rotation and retirement
+
+December 30, 2026 Eastern. The isolated Render runner completed three
+deployments of [Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
+Only the health check was public. The two Neon branches held synthetic
+data. Each used its own restricted, expiring login. The first two runs
+exercised the broker across deployments. The third used loopback HTTP.
+
+| Run | Required result observed | Pending sign-outs | Open flows or tickets |
+| --- | --- | ---: | ---: |
+| Prepare | Accepted two profiles. Recorded sign-out for one while provider confirmation was unavailable. | 1 | 0 |
+| Recover | Denied renewal of the retired session. Renewed the other profile, completed the first cleanup once and retired the second. | 0 | 0 |
+| Replace | Opened fresh storage. Retried cleanup after graceful shutdown and denied both retired sessions after abrupt process termination. | 0 | 0 |
+
+For each row, independent queries confirmed two session records and a
+matching, advanced checkpoint. Retired session records remain as evidence
+of revocation. They cannot renew. No direct runner connections remained
+after preparation. The two idle connections predated deployment and were
+identified as pooled preflight connections without open transactions.
+
+Both temporary login passwords changed on their own branches. The
+replacement deployment kept the same ledger, key, initial digest,
+installation fixtures and deadline. Both roles passed the privilege and
+expiry checks again. The [local test](#gateway-credential-rotation)
+separately checked rejection of each old password.
+
+After reconciliation the operator removed runtime access to the first
+schema, provisioned a new schema and key, advanced the independent
+checkpoint and removed the test client keys. The last run used fresh
+profiles. The old schema remained inaccessible to the runner. Both
+schemas had no pending work. The runner was suspended, its configuration
+replaced by a disabled marker without another deployment, both logins
+disabled and both temporary branches deleted. Each project retained its
+original qualification branch.
+
+This was a controlled retirement with a known checkpoint and a simulated
+provider. Loss of both projects, separate administrative custody, real
+provider reconciliation and interactive browser acceptance remain open.
+The interactive service stayed suspended on its previous revision.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

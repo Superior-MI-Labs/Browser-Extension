@@ -41,12 +41,19 @@ grant even when a connection already exists.
    The [hosted HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
    also recovered an outstanding sign-out after a graceful exit and denied
    both retired sessions after an abrupt exit. The interactive service
-   stayed suspended throughout.
-3. **Rehearse operator recovery before inviting users.** Keep the current
+   stayed suspended throughout. The [hosted rotation trial](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement)
+   passed across deployments with two new database passwords, followed
+   by planned retirement and a fresh key.
+3. **Verify independent recovery before inviting users.** Keep the current
    checkpoint outside the database restore boundary. The trial protected
    against a rollback of the ledger alone. The projects share a provider,
    region and administration. A common outage or coordinated rollback
-   remains a risk. Measure latency, compute, backup retention and
+   remains a risk. Rehearse recovery when neither project can establish
+   the latest state. Keep access closed until an independent record and
+   provider review establish what can be recovered. If the latest state
+   cannot be verified, reconcile outstanding provider sessions, retire
+   the old generation and require fresh verification.
+   Measure latency, compute, backup retention and
    cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
    with synthetic data and traffic off. A password change preserves the
    original key, seed digest, deadline and ledger. Retiring an encryption
@@ -57,8 +64,6 @@ grant even when a connection already exists.
    in disposable fixtures. Before opening the interactive service, verify
    its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway)
    with both dependency lockfiles and no provider or database connection.
-   If freshness cannot be established, stop, reconcile outstanding provider
-   sessions, retire the old generation and require fresh verification.
 4. **Qualify the assembled desktop.** Automate Chrome and Vivaldi coverage
    wherever possible. Reserve real provider consent for a separately opened,
    bounded trial with the exact reviewed build. Verify both views, guest and

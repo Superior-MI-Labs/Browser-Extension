@@ -35,7 +35,7 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Hosted HTTP recovery passed with synthetic identities. Confirm hosted rotation and operator recovery, then verify the exact client with the real provider. |
+| 3. Accounts | Implemented in the isolated candidate | Hosted rotation and recovery passed with synthetic profiles. Verify independent custody, the closed build and the exact client with the real provider. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
@@ -55,11 +55,12 @@ confirmed that an old backup cannot undo sign-out while the checkpoint
 is current. The [hosted HTTP test](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
 verified automatic cleanup and session isolation across two gateway
 process restarts. Both trials used synthetic identities.
-The [rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation)
-passed on disposable PostgreSQL. The original storage marker is now
-checked on every reopen. Keep the interactive service suspended while
-qualifying hosted rotation and recovery. Verify the closed service build
-before opening any separate provider trial.
+The [hosted credential rotation](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement)
+preserved a pending sign-out and the unaffected profile across deployments.
+The runner then retired the original storage and passed the HTTP restart
+test under a fresh key. Keep the interactive service suspended while
+verifying independent custody and the recovery procedure. Check the
+closed build before opening a separately authorized provider trial.
 The test package is unchanged. No installation is requested.
 
 **Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher used temporary storage in that revision. The current candidate requires PostgreSQL when enabled.
