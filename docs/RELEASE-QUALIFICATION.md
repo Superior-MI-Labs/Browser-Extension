@@ -35,9 +35,20 @@ Milestones 2, 4, 5, 6, 7 and 8 have qualified development checkpoints through 0.
 
 The diagnostic trial below is historical. Use the [first-party plan](PERSONAL-DESKTOP-LIVE-TEST.md) for the current account candidate. Keep its receipt and staging ZIP separate from the local development package. Check the workflow commit, gateway commit and run, non-release flag, archive digest, file count and tree digest. A matching hash alone does not authenticate a publisher.
 
+### Account Center and desktop controls
+
+Use `tests/browser.py` to run the packaged desktop and the simulated
+account scenarios. The signed-in layout check covers 18 widths between
+320 and 1024 pixels. On a 320 × 250 viewport with forced colors, tab from
+the account control through Remember, Switch, Lock and Sign out. Escape
+must return focus to the trigger and collapse its expanded state. Opening
+Start or the command palette must dismiss Account Center. Review the
+compact and forced-color screenshots as well as the mini and full desktop.
+Use a real keyboard and assistive technology for final interactive review.
+
 ### Upgrade and recovery checks
 
-- Account test 0.26.0 to 0.35.0. Rebuild revision `7545a89f88d0479756d176000348938b81932e2f` separately. Run `python3 tests/first_party_browser.py PATH_TO_026_ZIP`. The test pins the historical archive digest. In a disposable profile it signs in through a simulated provider, saves a theme and closes Chromium. On the same path and profile, explicitly reload the unpacked extension before opening either view. The exact new package must show signed-out entry on both surfaces and keep the original non-exportable private key. With the simulated provider reattached, check fresh consent, a different account's default theme and restoration of the original theme. No live credentials, account rollback or downgrade are involved.
+- Account test 0.26.0 to the current development build. Rebuild revision `7545a89f88d0479756d176000348938b81932e2f` separately. Run `python3 tests/first_party_browser.py PATH_TO_026_ZIP`. The test pins the historical archive digest. In a disposable profile it signs in through a simulated provider, saves a theme and closes Chromium. On the same path and profile, explicitly reload the unpacked extension before opening either view. The exact new package must show signed-out entry on both surfaces and keep the original non-exportable private key. With the simulated provider reattached, check fresh consent, a different account's default theme and restoration of the original theme. No live credentials, account rollback or downgrade are involved.
 - Local desktop 0.12.0 to the current development package. Run `python3 tests/upgrade_browser.py PATH_TO_012_DIST`. After the upgrade, rehearse rollback using the original package and a closed, pre-upgrade copy of the disposable profile. Verify pause, saved records and usable app data. This covers the local-only pair and does not authorize opening newer data with older code.
 - In `tests/browser.py`, check keyboard entry on both surfaces and keyboard unlock and decline with simulated verification. Inspect the four account images in the visual artifact. No identity should appear at the entry, lock or decision screens. Treat a popup document in headless Chromium separately from an actual toolbar interaction.
 

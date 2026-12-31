@@ -101,6 +101,9 @@ export function mountDesktop(mount,registry,store,surface,{managedEntry=false}={
   search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const b=list.querySelector('button');if(b)b.click();}});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){setMenu(false,true);e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setMenu(true,false,true);}});
   root.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!e.target.closest('[aria-label="Command palette"]'))setMenu(false);});
+  root.addEventListener('focusin',e=>{
+    if(!menu.hidden&&!menu.contains(e.target)&&!start.contains(e.target)&&!paletteButton.contains(e.target))setMenu(false);
+  });
   function render(state,persistent=store.isPersistent()){
     const {workspace:s,theme,desktops,settings}=state;
     const priorFocus=document.activeElement,focusedWindow=layer.contains(priorFocus)?priorFocus.closest('[data-window]')?.dataset.window:null;

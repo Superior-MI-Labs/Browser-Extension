@@ -152,9 +152,33 @@ export async function stopDisplayedAccount(op,actionRevision,workspaceEpoch,send
 
 export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
  const remember=rememberControl(true);
- const panel=el('section',{class:'launcher auth-account-menu','aria-label':'Account Center',hidden:true});
- const trigger=button('Account controls',()=>{panel.hidden=!panel.hidden;trigger.setAttribute('aria-expanded',String(!panel.hidden));},{className:'chrome-action',text:'Account'});
+ const panel=el('section',{id:'account-center',class:'launcher auth-account-menu','aria-label':'Account Center',hidden:true});
+ const trigger=button('Account controls',()=>setOpen(panel.hidden),{className:'chrome-action auth-account-toggle',text:''});
+ const stateLabel=el('span',{class:'auth-account-state'});
+ trigger.append(el('span',{},'Account',stateLabel));
+ trigger.setAttribute('aria-controls',panel.id);
  trigger.setAttribute('aria-expanded','false');
+ function setOpen(open,restore=false){
+  if(open&&panel.hidden)panel.scrollTop=0;
+  panel.hidden=!open;
+  trigger.setAttribute('aria-expanded',String(open));
+  if(restore)trigger.focus({preventScroll:true});
+ }
+ const root=header.parentElement,events=new AbortController(),options={signal:events.signal};
+ const outside=e=>{
+  if(!panel.hidden&&!panel.contains(e.target)&&!trigger.contains(e.target))setOpen(false);
+ };
+ root.addEventListener('pointerdown',outside,options);
+ root.addEventListener('focusin',outside,options);
+ header.addEventListener('keydown',e=>{
+  if(panel.hidden)return;
+  if(e.key==='Escape'){
+   e.preventDefault();e.stopPropagation();setOpen(false,true);
+  }else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+   // Give the palette a visible return target before its handler runs.
+   setOpen(false,true);
+  }
+ },options);
  const identity=el('p',{class:'auth-account-identity'}),status=el('p',{class:'entry-status',role:'status','aria-live':'polite'});
  let watch,acting=false,actionRevision=null,actionNotice=null;
  const control=(label,op)=>button(label,async()=>{
@@ -192,8 +216,11 @@ export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
   }
   const signed=r.status==='signed-in';
   save.hidden=!r.pendingSave;
-  const title=signed?'Account · signed in':r.pendingSave?saveHeading(r):r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
-  trigger.setAttribute('aria-label',title);trigger.querySelector('span').textContent=title;
+  const detail=r.pendingSave?saveHeading(r):r.canRetryRevocation?'sign-out pending':signed?'signed in':'guest';
+  const title=r.pendingSave?detail:'Account · '+detail;
+  trigger.setAttribute('aria-label',title);trigger.title=title;
+  trigger.toggleAttribute('data-warning',!!r.pendingSave||!!r.canRetryRevocation);
+  stateLabel.textContent=' · '+detail;
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
   remembered.textContent=signed?(r.remembered?'Remembered after a clean close for up to 7 days. Sign in again after 24 hours idle.':'Until this browser closes or the session expires'):'';
   remember.row.hidden=r.canSignIn===false;
@@ -201,7 +228,7 @@ export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
   switchAccount.hidden=lock.hidden=out.hidden=!signed;
   signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!r.canRetryRevocation;
   status.textContent=r.pendingSave?notice(r):actionNotice||notice(r);
-  if(r.pendingSave||['same-account','remember-failed'].includes(r.notice))panel.hidden=false;
+  if(r.pendingSave||['same-account','remember-failed'].includes(r.notice))setOpen(true);
  });
- void watch.refresh();return watch.dispose;
+ void watch.refresh();return ()=>{events.abort();watch.dispose();};
 }

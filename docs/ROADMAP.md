@@ -35,7 +35,7 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Hosted rotation and local recovery of both databases passed with simulated profiles. Verify independent hosted storage, the closed build and the exact client with the real provider. |
+| 3. Accounts | Two-profile live development pass on 0.37.0 | Confirm remembered and session-only restart, isolation, expiry and provider refusal on the intended release pair. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
@@ -46,21 +46,28 @@ records the host trial, release checks and later user-selected file
 pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
-**Current development pairing.** The 0.35.0 test receipt pins
-[Platform 3b45944](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/3b459441d83dc43b770d7e7140edd924308803f5).
-[Platform CI 52927010721](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52927010721)
-passed 113 authentication, 30 PostgreSQL and runtime, 10 gateway
-recovery and 47 identity and gateway checks. All 1,091 paired client
-executions passed locally with the seven earlier archives. The test
-ZIP and local desktop package are unchanged.
+**Current development pairing.** The 0.38.0 account test package retains the
+[reviewed gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e12768e83373328a73a3c8d9436ae5ab5d85df04)
+and [Platform CI run](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52988389823)
+used with [0.37.0](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53000886819).
+The operator reported successful sign-in, switching, restarting and intentional
+sign-out in Chrome and Vivaldi on 0.37.0. All provider sessions from that pass
+were revoked. The pass was shorter than 30 minutes. Keep it separate from
+automated time simulation and from acceptance on later builds.
+
+The 0.14.4 local package and 0.38.0 account package share a workspace
+storage description and launcher focus behavior. Account Center is specific
+to the development overlay. Check both packages in their respective tracks.
 
 The [hosted recovery exercise](ACCOUNT-QUALIFICATION.md#independent-hosted-recovery)
 used two isolated database projects and a separately retained disk.
 The gateway refused the pre-sign-out pair and both mixed pairs. With the
 matching latest images, the signed-out profile stayed denied, the other
 renewed and cleanup completed. All identities were synthetic.
-Check the exact closed deployment before every interactive trial.
-Real provider testing requires a separate window. No installation is requested.
+The two-account development service verified its independent receipt on
+replacement before opening access. Ordinary restarts verify the existing
+generation. Never re-enroll it. Disposable qualification windows continue
+to have a separate 30-minute limit.
 
 **Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher used temporary storage in that revision. The current candidate requires PostgreSQL when enabled.
 

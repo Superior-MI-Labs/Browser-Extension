@@ -1,6 +1,6 @@
 # Actual desktop account qualification, controlled staging only
 
-## Ongoing development on 0.37.0
+## Ongoing development from 0.37.0
 
 The paired Platform build supports a separate development mode for two
 enrolled accounts. Use this build only with that mode. Its receipt pins
@@ -28,6 +28,26 @@ Access must be revalidated online. Idle sessions expire at 24 hours and
 all sessions expire within seven days. Credential renewal is a separate
 operator task. Never extend a disposable test window to enable this mode.
 Run the paired recovery suite before changing either component.
+
+### December 31 development evidence
+
+On 0.37.0 the operator used Chrome and Vivaldi, switched accounts, restarted
+both browsers and explicitly signed out. The gateway recorded two sign-ins,
+two cross-account switches, two unlocks and one same-account selection
+across both browsers. All seven provider sessions were revoked, both
+database markers agreed and no active flow, ticket or cleanup job remained.
+The aggregate events cannot establish the selected theme or which browser
+renewed silently. The trial ended before the old 30-minute boundary.
+
+The 0.38.0 candidate adds keyboard dismissal, focus restoration and
+narrow-header checks. Run the exact artifact checks and keep the real
+browser results separate from offline scenarios. For a short acceptance
+pass, enable Remember for the next account in one profile and leave it
+off in the other. Close the views normally and reopen after more than
+30 minutes. Verify the remembered workspace and theme after an online
+check, the other profile's signed-out screen and the separate local guest
+workspace. Reverse the roles when qualifying the other browser. Record
+unexpected prompts, interruptions and deliberate sign-outs separately.
 
 ## Switch and restart checks on 0.36.0
 

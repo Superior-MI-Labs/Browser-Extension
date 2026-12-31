@@ -62,6 +62,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert ctx.service_workers, "background worker not active"
         assert p.evaluate("document.body.scrollWidth===780 && document.body.scrollHeight===570")
         out=ROOT/"visual-evidence";out.mkdir(exist_ok=True)
+        # Capture both installed windows after their layout and first paint.
+        expect(p.get_by_role("region",name="Apps").get_by_role("button",name="Install Window Lab")).to_be_visible()
+        expect(p.get_by_text("Layouts and app data stay in this browser.",exact=True)).to_be_visible()
+        p.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
         p.screenshot(path=str(out/"mini-desktop.png"),animations="disabled")
         shortcuts=p.get_by_role("navigation",name="Desktop shortcuts")
         expect(shortcuts.get_by_role("button",name="Open Window Lab")).to_have_count(0)

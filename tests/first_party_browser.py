@@ -91,7 +91,7 @@ export function createFirstPartyClient({api,keys}){
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
-    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.37.0"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.38.0"
     for field in ("extensionId","gatewayCommit","gatewayCI"):
         assert receipt[field]==BINDING[field]
     if os.getenv("GITHUB_SHA"):
@@ -269,7 +269,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.37.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.38.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -295,7 +295,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.37.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.38.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def clean_close(ctx,*views):
@@ -420,7 +420,65 @@ def qualify_toolbar_popup(pw,config):
             ctx.close()
 
 
+def qualify_account_layout(pw,config):
+    """The signed-in toolbar must fit with the account overlay installed."""
+    with TemporaryDirectory(prefix="smi-account-layout-") as tmp:
+        root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
+        use_fixture(package)
+        ctx=launch(pw,config,root,package)
+        try:
+            qualify_return_route(ctx)
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page);enter(page)
+            account=page.get_by_role("button",name="Account · signed in")
+            center=page.get_by_role("region",name="Account Center")
+            expect(account).to_have_attribute("aria-controls","account-center")
+            expect(page.get_by_text("Layouts and app data stay in this browser.",exact=True)).to_be_visible()
+            account.focus();page.keyboard.press("Enter")
+            expect(account).to_have_attribute("aria-expanded","true")
+            expect(center).to_be_visible()
+            for width in (320,360,375,380,381,420,440,520,521,540,541,600,620,621,720,721,780,1024):
+                page.set_viewport_size({"width":width,"height":250 if width==320 else 570})
+                assert page.evaluate("""()=>{
+                    const bar=document.querySelector('.brandbar'),panel=document.querySelector('.auth-account-menu');
+                    const controls=[...bar.querySelectorAll(':scope > button,:scope > select,:scope > a')];
+                    return bar.scrollWidth<=bar.clientWidth+1 && panel.scrollWidth<=panel.clientWidth+1 &&
+                      controls.every((el,i)=>{
+                        const box=el.getBoundingClientRect();
+                        return box.width>0 && box.left>=0 && box.right<=innerWidth &&
+                          (!i||box.left>=controls[i-1].getBoundingClientRect().right) &&
+                          el.scrollWidth<=el.clientWidth+1;
+                      });
+                }"""),width
+            page.set_viewport_size({"width":320,"height":250})
+            page.emulate_media(forced_colors="active",reduced_motion="reduce")
+            for target in [center.get_by_role("checkbox")]+[center.get_by_role("button",name=label,exact=True)
+                    for label in ("Switch account with Google","Lock desktop","Sign out")]:
+                page.keyboard.press("Tab")
+                expect(target).to_be_focused()
+                expect(target).to_be_in_viewport()
+            capture_entry(page,"narrow-controls")
+            page.keyboard.press("Escape")
+            expect(center).to_be_hidden();expect(account).to_be_focused()
+            expect(account).to_have_attribute("aria-expanded","false")
+            page.emulate_media(forced_colors="none",reduced_motion="no-preference")
+            page.set_viewport_size({"width":440,"height":410})
+            page.keyboard.press("Enter");expect(center).to_be_visible()
+            capture_entry(page,"compact-desktop")
+            page.keyboard.press("Tab");page.keyboard.press("Control+k")
+            expect(center).to_be_hidden()
+            expect(page.get_by_role("searchbox",name="Search commands")).to_be_focused()
+            page.keyboard.press("Escape");expect(account).to_be_focused()
+            account.click();expect(center).to_be_visible()
+            page.get_by_role("button",name="Start menu").click()
+            expect(center).to_be_hidden()
+            expect(page.get_by_role("searchbox",name="Search applications")).to_be_focused()
+            page.keyboard.press("Escape")
+            assert signed_in(page)["remembered"] and state(page)["calls"].count("interactive")==1
+            print("PASS 18 signed-in header widths, short forced-color keyboard access, Escape and palette focus")
+        finally:ctx.close()
+
 def qualify_first_party_lifecycle(pw,config):
+    qualify_account_layout(pw,config)
     qualify_toolbar_popup(pw,config)
     with TemporaryDirectory(prefix="smi-first-party-synthetic-") as tmp:
         root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
@@ -1349,15 +1407,15 @@ def check_reloaded(ctx,expected,stage="cold start"):
             active=transport(check)
             if active!=expected:
                 seen.add("unexpected transport" if active else "fixture not active");continue
-            if check.evaluate("chrome.runtime.getManifest().version")!="0.37.0":
+            if check.evaluate("chrome.runtime.getManifest().version")!="0.38.0":
                 seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
             step="open popup"
             check.goto(ORIGIN+"/popup.html",timeout=2000)
             step="probe worker"
-            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.37.0":
+            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.38.0":
                 seen.add("no build confirmation");continue
-            print("PASS explicit unpacked reload selected",expected or "packaged 0.37.0",stage,flush=True)
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.38.0",stage,flush=True)
             return
         except BrowserError as error:
             code=re.search(r"net::ERR_[A-Z_]+",str(error))
@@ -1423,7 +1481,7 @@ def qualify_account_upgrade(pw,config,baseline):
                 assert state(view) is None
                 assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
                     return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
-                assert view.evaluate("chrome.runtime.getManifest().version")=="0.37.0"
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.38.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
             ctx.close()
@@ -1459,7 +1517,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert calls.count("interactive")==2 and "renew" not in calls
             panel(page).get_by_role("button",name="Sign out",exact=True).click()
             private_gate(page,"Sign in to Superior MI")
-            print("PASS 0.26.0 -> 0.37.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+            print("PASS 0.26.0 -> 0.38.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
         finally:
             ctx.close()
 

@@ -8,9 +8,30 @@
 .auth-entry .account-remember{margin:0;font-size:12px}
 .auth-entry .account-remember input{width:16px;height:16px}
 .auth-entry .entry-status:not(:empty){padding:9px;border:1px solid var(--edge);overflow-wrap:anywhere}
-.auth-account-menu{position:absolute;top:30px;bottom:auto;right:4px;left:auto;z-index:9999;width:min(290px,95%);padding:12px}
+.auth-account-menu{position:absolute;top:32px;bottom:auto;right:4px;left:auto;z-index:9999;width:min(328px,calc(100% - 10px));padding:12px;scroll-padding:12px;overscroll-behavior:contain}
 .auth-account-identity{margin:0 0 8px;overflow-wrap:anywhere}
 .auth-account-menu .entry-status{margin:8px 0 0;overflow-wrap:anywhere}
 .auth-actions button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 @media(max-width:420px){.auth-entry .entry-body{padding:14px}}
 @media(forced-colors:active){.auth-actions .entry-primary{background:ButtonFace;color:ButtonText}}
+.brandbar .chrome-action{flex:none}
+.auth-account-toggle[data-warning]{border-color:var(--gold)}
+@media(max-width:720px){
+ .brandbar .surface-label,.brandbar .brand small{display:none}
+ .brandbar{gap:5px}
+ .brandbar .desktop-picker{width:108px;max-width:108px}
+}
+@media(max-width:620px){
+ .brandbar .brand>span:not(.sprite){display:none}
+ .brandbar .brand>span.sprite{display:inline-block}
+}
+@media(max-width:540px){
+ .auth-account-state{display:none}
+ .auth-account-toggle[data-warning]::after{content:'!';color:var(--gold)}
+ .brandbar .chrome-action{padding:0 4px;font-size:11px}
+}
+@media(max-width:380px){
+ .brandbar{gap:3px;padding-inline:4px}
+ .brandbar .chrome-action{font-size:10px;padding:0 3px}
+ .brandbar .desktop-picker{width:102px;font-size:10px}
+}

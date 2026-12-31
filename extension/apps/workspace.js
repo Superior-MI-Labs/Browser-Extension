@@ -9,7 +9,7 @@ export const workspace = {
       button('Tile windows',()=>ctx.arrange('tile'),{glyph:'layout',text:'Tile'}),
       button('Cascade windows',()=>ctx.arrange('cascade'),{text:'Cascade'}),
       button('Show desktop',()=>ctx.arrange('show'),{text:'Show desktop'}));
-    body.append(toolbar,el('div',{class:'workspace-info'},el('span',{class:'status-light','aria-hidden':'true'}),el('span',{text:'Local desktop · no connected services'})));
+    body.append(toolbar,el('div',{class:'workspace-info'},el('span',{class:'status-light','aria-hidden':'true'}),el('span',{text:'Layouts and app data stay in this browser.'})));
     body.append(button('Reset workspace layout',()=>ctx.arrange('reset'),{className:'quiet',text:'Reset window layout'}));
     const desktopName=el('input',{class:'field',maxlength:32,placeholder:'Desktop name','aria-label':'Desktop name'});
     const desktopStatus=el('p',{class:'fine',role:'status'}),desktopRows=el('div',{class:'catalog-list','aria-label':'Virtual desktops'});
