@@ -126,8 +126,8 @@ def use_fixture(package,*,legacy=False):
 def launch(pw,config,root,package,*,updating=False):
     args=["--load-extension="+str(package),"--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"]
     if updating:
-        # A command-line exception to --disable-extensions only covers the
-        # initial load. Let the manager reload this disposable installation.
+        # Let the manager reload this disposable installation without a
+        # command-line exception to the browser's extension policy.
         config={**config,"ignore_default_args":["--disable-extensions"]}
     else:
         args.insert(0,"--disable-extensions-except="+str(package))
@@ -1185,7 +1185,7 @@ def transport(probe):
     }""")
 
 
-def reload_unpacked(ctx,expected):
+def reload_unpacked(ctx):
     probe=ctx.new_page()
     probe.goto(ORIGIN+"/desktop.css")
     assert probe.evaluate("chrome.runtime.id")==EXT
@@ -1222,7 +1222,16 @@ def reload_unpacked(ctx,expected):
     expect(reload_button).to_be_visible()
     with probe.expect_event("close",timeout=10000):
         reload_button.click()
-    deadline=time.monotonic()+12
+    # This profile contains no real credentials. After reload, stop the
+    # test browser before opening either upgraded desktop.
+    manager.wait_for_timeout(1000)
+    print("After Reload",item.evaluate("""e=>({state:e.data?.state,location:e.data?.location,
+        reasons:Object.entries(e.data?.disableReasons||{}).filter(([,v])=>v===true).map(([k])=>k),
+        warnings:e.data?.installWarnings?.length,errors:e.data?.manifestErrors?.length})"""),flush=True)
+
+
+def check_reloaded(ctx,expected):
+    deadline=time.monotonic()+8
     seen=set()
     while time.monotonic()<deadline:
         check=ctx.new_page()
@@ -1243,9 +1252,6 @@ def reload_unpacked(ctx,expected):
             step="probe worker"
             if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
                 seen.add("no build confirmation");continue
-            manager.close()
-            if expected is None:
-                ctx.set_offline(True)
             print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",flush=True)
             return
         except BrowserError as error:
@@ -1255,10 +1261,7 @@ def reload_unpacked(ctx,expected):
         finally:
             if not check.is_closed():
                 check.close()
-            if not manager.is_closed():
-                manager.wait_for_timeout(150)
-    print("Test item count after reload",item.count(),"toggle state",item.locator("#enableToggle").evaluate_all("els=>els.map(el=>[el.checked,el.disabled])"))
-    raise AssertionError("Worker did not take over after Extensions page reload: "+str(sorted(seen)))
+    raise AssertionError("No matching worker at cold start after manager reload: "+str(sorted(seen)))
 
 
 def qualify_account_upgrade(pw,config,baseline):
@@ -1297,7 +1300,12 @@ def qualify_account_upgrade(pw,config,baseline):
         unpack(package)
         ctx=launch(pw,config,root,package,updating=True)
         try:
-            reload_unpacked(ctx,None)
+            reload_unpacked(ctx)
+        finally:
+            ctx.close()
+        ctx=launch(pw,config,root,package,updating=True)
+        try:
+            check_reloaded(ctx,None)
             for path in ("popup.html","desktop.html"):
                 view=ctx.new_page()
                 view.goto(ORIGIN+"/"+path)
@@ -1319,7 +1327,12 @@ def qualify_account_upgrade(pw,config,baseline):
         use_fixture(package)
         ctx=launch(pw,config,root,package,updating=True)
         try:
-            reload_unpacked(ctx,"smi.desktop-auth.v8")
+            reload_unpacked(ctx)
+        finally:
+            ctx.close()
+        ctx=launch(pw,config,root,package,updating=True)
+        try:
+            check_reloaded(ctx,"smi.desktop-auth.v8")
             qualify_return_route(ctx)
             page=ctx.new_page()
             page.goto(ORIGIN+"/desktop.html")
