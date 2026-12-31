@@ -6,7 +6,7 @@ export const VOLATILE_KEY='smi.desktop-auth.browser-session.v8';
 // The manifest can already report a new version while Chromium still runs
 // cached worker code. Both modules must independently load the same stamp.
 // This only establishes compatibility. It grants no account or desktop access.
-export const ACCOUNT_BUILD='0.35.0';
+export const ACCOUNT_BUILD='0.37.0';
 export const BUILD_CHANNEL='smi.desktop.build.v1';
 export async function compatibleBuild(runtime){
  let timer;

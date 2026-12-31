@@ -9,6 +9,7 @@ import {ACCOUNT_BUILD,BUILD_CHANNEL} from './account/record-keys.js';
 import {profileKeys,interruptions} from './account/profile-key.js';
 import {createFirstPartySession,pruneExpiredV7,DURABLE_KEY,VOLATILE_KEY} from './account/session.js';
 import {createFirstPartyController,ACCOUNT_CHANNEL} from './account/controller.js';
+import {acceptPopup} from './account/popup-view.js';
 const restricted=chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const sessionRestricted=chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 const read=async key=>{await restricted;return (await chrome.storage.local.get(key))[key]};
@@ -47,6 +48,9 @@ const router=createWorkspaceRouter({
  makeAuthority:({repository,access,mode})=>createAuthority({registry,repository,access,mode,connections,readGrants:()=>chrome.permissions.getAll()})
 });
 const controller=createFirstPartyController({session,router,hasPermission,notify:()=>{void chrome.runtime.sendMessage({channel:'smi.personal-account.changed'}).catch(()=>{})}});
+chrome.runtime.onConnect.addListener(port=>acceptPopup(port,{
+ runtime:chrome.runtime,trustedSender,validWorkspaceRequest,controller,accountChannel:ACCOUNT_CHANNEL
+}));
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!trustedSender(sender,chrome.runtime.id,path=>chrome.runtime.getURL(path)))return false;
  if(chrome.runtime.getManifest().version!==ACCOUNT_BUILD)return false;

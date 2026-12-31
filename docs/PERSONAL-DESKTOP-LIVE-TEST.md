@@ -1,11 +1,100 @@
 # Actual desktop account qualification, controlled staging only
 
-## Automated recovery candidate 0.35.0 · V8
+## Ongoing development on 0.37.0
 
-**Keep staging suspended. No browser installation is requested.** The new
-candidate is for isolated qualification. The installed 0.26.0 clients
-use V7 and cannot be paired with this gateway. The extension identity,
-installation key and account workspaces stay in place across the upgrade.
+The paired Platform build supports a separate development mode for two
+enrolled accounts. Use this build only with that mode. Its receipt pins
+the reviewed gateway revision and CI run. This remains a development ZIP.
+The older 30-minute procedure below is for disposable qualification only.
+
+Require a verified recovery record on the persistent disk, matching ledger
+and checkpoint, and a successful closed startup check before first use.
+Never reconstruct a missing record from the databases on restart. On later
+restarts, verify the current state automatically. Use the same extension ID
+and account origin, without granting extra browser permissions.
+
+1. In each browser, select Remember and sign in with the enrolled account.
+   Verify the chosen account and its own theme. Switch accounts and verify
+   that the choice for the next account was honored.
+2. Close every Desktop view normally. Exit the browser, then reopen the
+   same profile and use the toolbar first. After more than 30 minutes away,
+   expect the remembered account after a successful online check. With
+   Remember off, expect the sign-in screen. An interrupted view can lock.
+3. Sign out separately in each browser. Verify the provider sessions are
+   revoked and no cleanup job remains. Record each browser result without
+   storing email addresses, tokens or identifiers.
+
+Access must be revalidated online. Idle sessions expire at 24 hours and
+all sessions expire within seven days. Credential renewal is a separate
+operator task. Never extend a disposable test window to enable this mode.
+Run the paired recovery suite before changing either component.
+
+## Switch and restart checks on 0.36.0
+
+Run `python3 tests/switched_restart.py` after the first-party build, or
+use the regular browser suite. Set `SMI_VIVALDI` to a Vivaldi executable
+to repeat the worker scenarios there. Each run uses temporary profiles
+and an offline provider. No test code enters the staging ZIP.
+
+- In Chrome, use the real toolbar as the first view after a switch and
+  restart. Confirm the selected account, its theme, and a single renewal.
+  Switch back with Remember off and verify the sign-in gate on restart.
+  Use the action popup to decline, accept or sign out of a full-page offer.
+- In both engines, make nine process restarts. Verify separate themes,
+  per-switch consent, manual lock, interruption, incomplete offers, sign-out
+  and a pending revocation across restart. Inspect the actual worker storage.
+  Worker checks do not establish a live provider or the Vivaldi toolbar.
+- The paired recovery suite also refuses fallback after a denied renewal,
+  closes both sessions on sign-out with a pending choice and checks stale
+  confirmation. With the pinned 0.35.0 ZIP it exercises a signed-out account
+  module rollback and return. This is not an installation downgrade test.
+
+For one coordinated live pass, save unrelated work first. Use opposite
+starting accounts in the two profiles. Do the alternate unlock checks
+below together. Choose Remember for the **next** account in both final
+direct switches. Close the popup and all full desktop views normally,
+then exit each browser using its menu. Open the toolbar first on return.
+Allow one server validation without another Google visit. An explicit lock,
+sign-out or uncertain exit must still block automatic restoration. Reserve
+time to sign out before cutoff. Test opt-out and destructive interruptions
+in disposable profiles. Record which steps had live evidence separately.
+
+## Toolbar recovery candidate 0.36.0 · V8
+
+**Keep sign-in closed until a new, coordinated two-profile test.**
+The previous V8 test accepted sign-in and unlock, but the small toolbar
+popup kept alternating between session checking and account selection.
+The full desktop could stay signed in. A tab opened at `popup.html`
+did not reproduce the problem.
+
+In the failing toolbar view, Chromium omitted the message sender's
+`documentId`. The worker could not attach that workspace. The entry screen
+then mistook a failed boot for a change of workspace and reloaded.
+On 0.36.0 the worker gives each verified toolbar connection a distinct
+view ID. Full pages keep their browser document IDs. A lost connection
+hides the workspace and offers **Try again**. Only explicit dismissal with
+the displayed workspace epoch can acknowledge a clean close.
+
+After building the candidate, use the project's isolated Chromium setup
+and the [0.26.0 baseline](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7545a89f88d0479756d176000348938b81932e2f).
+The test opens the real action popup with a simulated provider, checks
+one boot per open, dismisses the popup before the full view, interrupts
+a connection, retries and verifies that a lock reaches both views.
+Automated results do not establish live Google sign-in.
+
+```sh
+python3 tests/first_party_browser.py /path/to/0.26.0/dist/superior-mi-desktop-first-party-test.zip
+```
+
+For the manual regression, start with the small toolbar popup in Chrome.
+Use A with Remember on. After Google returns, reopen the popup, leave it
+open for 10 seconds, then close and reopen it twice. Compare the account
+and theme with the full desktop. Repeat in Vivaldi with B and Remember off.
+Stop on repeated checking, an unexpected lock, a different account or
+an unavailable view. Record the browser, step and message without account
+details. Reserve time for explicit sign-out and provider reconciliation.
+
+Keep the original profile, installation key and account workspaces.
 The upgrade from V7 changes the test session keys. A V8 lock-only record requires 0.28.0 or later. Compact retry records require 0.29.0 or later. The profile stop entry requires 0.31.0. Never downgrade a profile with pending cleanup or an interrupted action. A V7 grant cannot open a V8 desktop.
 
 Run the regular suite in the extension checkout. To exercise real gateway
@@ -22,14 +111,16 @@ python3 scripts/build-first-party-desktop.py
 node tests/paired-recovery.mjs /path/to/Superior-MI-Platform
 ```
 
-Each pinned **inner ZIP** adds 24 upgrade checks. Use separate checkouts
+Each pinned **inner ZIP** adds 24 upgrade checks. Versions 0.34.0 and
+0.35.0 each add four more for interrupted closes. Use separate checkouts
 of [0.28.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/f513f5d0c42d619431371cfc326e0599af447d26),
 [0.29.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/4270a051ce1e04d115e36d61dd21c8d58734b583)
 [0.30.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7726ecb1436570f69e13e2a6e40256174c1fc077),
 [0.31.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/7317753096a7668b83c7ea2278d73f9808ac7d2c),
 [0.32.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/78346cd30f56d4902a65ae8e1d7d7f0abdfbe872),
 [0.33.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/b869aa4a6b62054c0b7010b607f4298651328361),
-and [0.34.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/8af7fd90475accceb42a5aef390f44f142aa0e6b)
+[0.34.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/8af7fd90475accceb42a5aef390f44f142aa0e6b),
+and [0.35.0](https://github.com/Superior-MI-Labs/Browser-Extension/commit/3c2378b670c9cfefe3c9044e0769f4597b188581)
 with the same build commands above. The runner verifies the SHA-256
 before extraction. It loads the previous account modules on the same
 isolated profile, then switches to the current ones. Half of the cases
@@ -44,7 +135,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.35.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 To repeat the same matrix with the checkpoint outside the restored
@@ -64,7 +156,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
   /path/to/0.31.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.32.0/dist/superior-mi-desktop-first-party-test.zip \
   /path/to/0.33.0/dist/superior-mi-desktop-first-party-test.zip \
-  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip
+  /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip \
+  /path/to/0.35.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
 ### PostgreSQL recovery
@@ -72,8 +165,8 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
 user. Check out [Platform 3b45944](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/3b459441d83dc43b770d7e7140edd924308803f5).
 Build the candidate above. From the extension checkout, run the following
-with the actual Platform path. To include the seven upgrade builds, append
-the same seven ZIP paths as in the preceding command.
+with the actual Platform path. To include all eight upgrade builds, append
+the same eight ZIP paths as in the preceding command.
 
 ```sh
 platform=/path/to/Superior-MI-Platform
@@ -198,7 +291,7 @@ Do not reopen staging for automated tests.
 
 ### Before any future V8 live window
 
-Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.35.0 ZIP receipt. For the approved unpacked installation, check that Developer mode is on, replace the files in the original directory and explicitly reload this extension on the Extensions page before opening either view. If the browser blocks it, stop and record the reason. If the update warning persists, stop and keep the installation intact. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
+Keep both profiles, extension identity, installation keys, Google sessions and workspace data. Never clear browser data. Check the [account evidence](ACCOUNT-QUALIFICATION.md) and exact 0.36.0 ZIP receipt. For an approved unpacked update, check that Developer mode is on, replace the files in the original directory and explicitly reload this extension on the Extensions page before opening either view. If the browser blocks it, stop and record the reason. If the update warning persists, stop and keep the installation intact. Reconcile any outstanding provider cleanup separately. Wait for a coordinated live test with the operator ready in both browsers. Limit any approved window to 30 minutes and the two enrolled profiles. Read `gatewayCommit` and `gatewayCI` from the [binding at the tested extension revision](../qualification/first-party-desktop-binding.json). Require an identical pair in the build receipt. Confirm that the workflow passed on that commit, that the deployment is the same commit, and that health, V8 metadata, ledger generation and cutoff are correct. Stop on any discrepancy. The prior V7 manual results are historical evidence only.
 
 Stop at the first unexpected result and proceed to cleanup. Record browser, alias, step, time and sanitized outcome. Keep credentials, callback URLs, email addresses and provider identifiers out of reports. An unavailable Google choice is a separate observation from a gateway rejection.
 

@@ -8,8 +8,8 @@ from build import package_sources, validate_manifest, write_archive, require, so
 
 ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE="superior-mi-desktop-first-party-test.zip"
-VERSION="0.35.0"
-ACCOUNT_FILES=("client.js","profile-key.js","session.js","controller.js","entry-view.js","record-keys.js")
+VERSION="0.37.0"
+ACCOUNT_FILES=("client.js","profile-key.js","session.js","controller.js","entry-view.js","record-keys.js","popup-view.js")
 
 def reviewed_file(path):
     require(not path.is_symlink() and path.is_file(),f"Expected a regular file: {path.name}")

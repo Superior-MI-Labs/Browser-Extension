@@ -6,9 +6,23 @@ import {mountRecovery} from './engine/recovery-view.js';
 import {desktopAvailable} from './engine/session.js';
 import {DURABLE_KEY,VOLATILE_KEY,compatibleBuild} from './account/record-keys.js';
 import {mountEntry,mountAccountMenu,request} from './account/entry-view.js';
+import {connectPopup} from './account/popup-view.js';
 const mount=document.getElementById('mount');
 const surface=document.documentElement.dataset.mode;
 let cleanEpoch=null,navigating=false,disposeView=()=>{},disposeShell=()=>{},unsubscribe=()=>{};
+let popup=null;
+function viewUnavailable(){
+ if(navigating)return;
+ navigating=true;cleanEpoch=null;
+ mount.replaceChildren();
+ for(const cleanup of [unsubscribe,disposeView,disposeShell])try{cleanup()}catch{}
+ const title=el('h1',{text:'Desktop unavailable',tabindex:'-1'});
+ const retry=button('Try again',()=>location.reload(),{className:'btn entry-primary',text:'Try again'});
+ const full=surface==='popup'?el('a',{href:'desktop.html',target:'_blank',rel:'noopener',text:'Open full desktop'}):null;
+ mount.replaceChildren(el('section',{class:'entry-screen auth-entry'},el('div',{class:'entry-card'},
+  el('div',{class:'entry-body'},title,el('p',{role:'status',text:'This view lost its connection. Your workspace is hidden.'}),retry,full))));
+ title.focus({preventScroll:true});
+}
 function reload(){
  if(navigating)return;navigating=true;cleanEpoch=null;
  unsubscribe();disposeView();disposeShell();mount.replaceChildren();location.reload();
@@ -57,32 +71,41 @@ mountEntry(mount,{surface,starting:true});
 // No workspace boot, automatic renewal or account command before the check.
 if(!await compatibleBuild(chrome.runtime))showUpdate();
 else try{
- const store=await createStore(chrome,registry,localStorage,{onInvalidated:reload,accountInvalidationKeys:{local:[DURABLE_KEY],session:[VOLATILE_KEY]}});
+ if(surface==='popup'&&!(await chrome.tabs.getCurrent()))popup=connectPopup(chrome,viewUnavailable);
+ const store=await createStore(popup?.api??chrome,registry,localStorage,{onInvalidated:reload,accountInvalidationKeys:{local:[DURABLE_KEY],session:[VOLATILE_KEY]}});
+ unsubscribe=()=>store.dispose();
  const r=await request('status').catch(()=>null);
  if(!navigating){
   const ready=desktopAvailable(store.get().session);
   if(!ready||r?.busy||store.workspaceMode()==='account'&&r?.status!=='signed-in'){
    const epoch=store.workspaceEpoch();
-   store.dispose();
+   store.dispose();popup?.discard();
    disposeView=mountEntry(mount,{surface,epoch,desktopReady:ready,onReady:reload});
   }else{
    mount.replaceChildren();
    disposeShell=mountDesktop(mount,registry,store,surface,{managedEntry:true});
-   unsubscribe=store.subscribe(state=>{if(!desktopAvailable(state.session))reload();});
+   const off=store.subscribe(state=>{if(!desktopAvailable(state.session))reload();});
+   unsubscribe=()=>{off();store.dispose()};
    if(store.workspaceMode()==='account')cleanEpoch=store.workspaceEpoch();
    disposeView=mountAccountMenu(mount.querySelector('.brandbar'),{surface,store,onTransition:reload,onStop:stopDisplayed});
   }
  }else store.dispose();
 }catch(error){
  if(!navigating){
+  popup?.discard();
+  cleanEpoch=null;
+  unsubscribe();disposeShell();
   const repairable=error.workspace?.mode==='local'&&['storage-damaged','storage-unsupported'].includes(error.code);
-  disposeView=mountEntry(mount,{surface,epoch:error.workspace?.epoch??null,bootError:error.code,onReady:reload,
+  disposeView=mountEntry(mount,{surface,epoch:error.workspace?.epoch??null,bootError:error.code??'view-unavailable',onUnavailable:viewUnavailable,onReady:reload,
    onRepair:repairable?()=>{disposeView();void mountRecovery(mount,chrome);}:null});
  }
 }
 window.addEventListener('pagehide',event=>{
  // Only a normal dismissal can acknowledge a clean exit. Silence, a
  // cached page or a failed message leaves the worker's lock intact.
- if(cleanEpoch&&!event.persisted)void request('closeView',{workspaceEpoch:cleanEpoch}).catch(()=>{});
+ if(cleanEpoch&&!event.persisted){
+  if(popup)popup.close(cleanEpoch);
+  else void request('closeView',{workspaceEpoch:cleanEpoch}).catch(()=>{});
+ }
  unsubscribe();disposeView();disposeShell();
 },{once:true});

@@ -32,7 +32,7 @@ const saveHeading=r=>r.pendingSave==='lock'?(r.backupSaved?'Desktop locked':'Loc
  (r.backupSaved?'Sign-out pending':'Sign-out not saved');
 function rememberControl(next=false){
  const input=el('input',{type:'checkbox'});
- return {input,row:el('label',{class:'account-remember'},input,el('span',{text:next?'Remember the next account after a clean close (up to 30 minutes)':'Remember this browser after a clean close (up to 30 minutes)'}))};
+ return {input,row:el('label',{class:'account-remember'},input,el('span',{text:next?'Remember the next account after a clean close (up to 7 days)':'Remember this browser after a clean close (up to 7 days)'}))};
 }
 function watchStatus(render){
  let generation=0,disposed=false;
@@ -47,10 +47,10 @@ function watchStatus(render){
  window.addEventListener('pagehide',dispose,{once:true});
  return {refresh,dispose};
 }
-export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady=false,onReady,onRepair,starting=false}){
+export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady=false,onReady,onRepair,onUnavailable,starting=false}){
  const full=surface==='full';
  const heading=el('h1',{text:'Sign in to Superior MI',tabindex:'-1'});
- const intro=el('p',{text:'Choose a Google account for this test, or continue locally on this browser.'});
+ const intro=el('p',{text:'Choose a Google account, or continue locally on this browser.'});
  const status=el('p',{role:'status','aria-live':'polite',class:'entry-status'});
  const remember=rememberControl();
  let acting=false,watch,actionRevision=null,actionNotice=null;
@@ -92,6 +92,11 @@ export function mountEntry(mount,{surface,epoch=null,bootError=null,desktopReady
    reconnect.hidden=false;reconnect.disabled=false;repair.hidden=!onRepair;repair.disabled=!onRepair;return;
   }
   reconnect.hidden=true;
+  // A worker can hold a valid account even when this view's boot failed.
+  // An absent epoch cannot establish that the workspace actually changed.
+  if(!r.busy&&!acting&&r.status==='signed-in'&&bootError&&epoch===null&&onUnavailable){
+   onUnavailable();return;
+  }
   // Entry pages wait for the final, hydrated epoch—not an intermediate
   // selection marker or the provider's verification notification.
   if(!r.busy&&!acting&&(r.status==='signed-in'&&(desktopReady||r.workspaceEpoch!==epoch)||
@@ -190,9 +195,9 @@ export function mountAccountMenu(header,{surface,store,onTransition,onStop}){
   const title=signed?'Account · signed in':r.pendingSave?saveHeading(r):r.canRetryRevocation?'Account · sign-out pending':'Account · guest';
   trigger.setAttribute('aria-label',title);trigger.querySelector('span').textContent=title;
   identity.textContent=signed?'Signed in as '+r.accountLabel:'Local guest';
-  remembered.textContent=signed?(r.remembered?'Remembered after a clean close. An interruption requires another unlock.':'Only until this browser closes or the test ends'):'';
+  remembered.textContent=signed?(r.remembered?'Remembered after a clean close for up to 7 days. Sign in again after 24 hours idle.':'Until this browser closes or the session expires'):'';
   remember.row.hidden=r.canSignIn===false;
-  remember.row.querySelector('span').textContent=signed?'Remember the next account after a clean close (up to 30 minutes)':'Remember this browser after a clean close (up to 30 minutes)';
+  remember.row.querySelector('span').textContent=signed?'Remember the next account after a clean close (up to 7 days)':'Remember this browser after a clean close (up to 7 days)';
   switchAccount.hidden=lock.hidden=out.hidden=!signed;
   signIn.hidden=signed;signIn.disabled=r.canSignIn===false;leave.hidden=signed;retry.hidden=!r.canRetryRevocation;
   status.textContent=r.pendingSave?notice(r):actionNotice||notice(r);

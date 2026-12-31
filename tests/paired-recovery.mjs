@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained | --postgres] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained | --postgres] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip] [0.35.0.zip] [0.36.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -29,7 +29,7 @@ const files={
  ...postgres?{'postgres/ledger':'bdb5928ad2e7ef59a80c1cce5308675ab0daf1522a15ee04fd543d191e00b461','postgres/test-cluster':'f6eeca53500505e46301909332ace5f87fa7e1fe5a69aa2e35078d69b99cfef7'}:{},
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'1312b56cf5316d07cca953a92bb3a045dc644125970a0d352daf4b76c4fb6bdd',
- broker:'99054b037c2f71f6b263873d44ca81a182450628175b4eee9bf87cc1933d2f64',
+ broker:'7f8299fa4a7224b27ecb0bfa44d9cbb88ddf8f31ae3a50cccb2e8dd7ffdcccee',
  ledger:'4414819ea2326a0346f2873ae236a245dca1195a8213ebc19ae5d2561d3ce25f',
  http:'1828659953b610779a68641c620156b7a4c28922efda667e5be74806fa9d2a08'
 };
@@ -49,12 +49,12 @@ if(postgres){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'3b459441d83dc43b770d7e7140edd924308803f5');
-assert.equal(receipt.gatewayCI,52927010721);
+assert.equal(receipt.gatewayCommit,'e12768e83373328a73a3c8d9436ae5ab5d85df04');
+assert.equal(receipt.gatewayCI,52988389823);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.35.0');
+assert.equal(receipt.version,'0.37.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -87,6 +87,8 @@ const pins=new Map([
  ['a75518d181c7e94f7f499920d364a730a0eb360eb8abb0e84cf2b853e59873d4','0.32.0'],
  ['9dba7a1caa293538cad0deb25b62bd8d3f65ae2d15e9b93367fdff41430edab9','0.33.0'],
  ['43c03e7ad489f56671d52919a93be47bfe7aa4dc21bd5cfd7f28fd16960a8f3a','0.34.0'],
+ ['27f0ab5e1510925ba1cd40cc51170f0584df9ec6e18a8e751127d7a50e6b5d82','0.35.0'],
+ ['50ff2e28738ae019ef92fdba6fd621f3d0175d0d3fdc82224a693a305f5c49a0','0.36.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of archives){
@@ -112,10 +114,11 @@ function port(){
   value=undefined;
  },block:v=>{blocked=v}};
 }
-async function fixture(t,build=currentBuild){
+async function fixture(t,build=currentBuild,development=false){
+ const seedDigest=contract.random();
  const dir=mkdtempSync(join(root,'case-'));
  let secret=randomBytes(32),stopRecord;
- let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
+ let time=Date.now(),now=()=>time,expiresAt=time+(development?60*86400000:1800000),subject='user_A';
  const local=join(dir,'local'),separate=join(dir,'separate');
  mkdirSync(local);mkdirSync(separate);
  let ledger,pgCluster,server,db=join(local,'original.db'),checkpointPath=join(separate,'original.db'),scheduled=[],visits=0;
@@ -159,7 +162,7 @@ async function fixture(t,build=currentBuild){
   }else if(!retained)ledger=createLedger({path:db,secret,now});
   else if(first||loss)ledger=provisionRetainedLedger(opts);
   else ledger=openRetainedLedger(opts,evidence);
-  const broker=await createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
+  const broker=await createBroker({development,ledger:development?{run:ledger.run.bind(ledger),seedDigest}:ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
    report:event=>diagnostics.push(event),schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
   server=createDesktopAuthHttp({broker,now,expectedHost:'localhost'});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -236,6 +239,11 @@ async function fixture(t,build=currentBuild){
    assert.ok(closed.ok);assert.equal(stop,null);
   },
   upgrade:browser=>{build=currentBuild;return boot(browser)},
+  async signedOutRollback(target){
+   assert.equal((await status()).status,'signed-out');
+   assert.ok(target===previousBuilds.get('0.35.0')||target===currentBuild);
+   build=target;return boot(true);
+  },
   async retryFields(){return Object.keys(await durable.load()).sort()},
   async references(){
    return [(await durable.load())?.handle,(await volatile.load())?.handle,await offers.load()].some(Boolean);
@@ -302,6 +310,125 @@ async function fixture(t,build=currentBuild){
    time+=ms;
    for(const job of scheduled.splice(0))if(time>=job.due)await job.fn();else scheduled.push(job);
   }};
+}
+
+test('development: switched account survives one hour away and expires after a day idle',async t=>{
+ const f=await fixture(t,currentBuild,true);
+ assert.ok((await f.run('signIn',{remember:true})).ok);
+ await f.advance(3000);f.choose('user_B');
+ assert.ok((await f.run('signIn',{remember:true})).ok);
+ await f.cleanClose();await f.advance(3600000);await f.restart();
+ const state=await f.boot(true);
+ assert.equal(state.accountLabel,'user_b@example.test');
+ assert.ok(state.remembered);
+ assert.equal(f.visits(),2);
+ assert.deepEqual(f.revoked,['session_1']);
+ await f.cleanClose();await f.advance(86400001);await f.restart();
+ assert.equal((await f.boot(true)).status,'signed-out');
+ assert.equal(f.visits(),2);
+ assert.deepEqual(f.revoked,['session_1','session_2']);
+});
+
+// Phase 1. Both direction changes and a full browser exit happen on the
+// same profile. A refused renewal must never fall back to the first account.
+for(const denied of [false,true])for(const remember of [false,true]){
+ test('switch restart: prior Remember '+remember+', next renewal denied '+denied,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  await f.advance(3000);f.choose('user_B');
+  assert.ok((await f.run('signIn',{remember:true})).ok);
+  assert.equal(await f.theme(),'harbor');
+  assert.equal(await f.theme('azure'),'azure');
+  assert.deepEqual(f.revoked,['session_1']);
+  await f.cleanClose();await f.advance(3000);await f.restart();
+  const refresh=f.provider.refresh,seen=[];
+  f.provider.refresh=async token=>{
+   seen.push(token);
+   if(denied)throw contract.fault('denied');
+   return refresh(token);
+  };
+  const b=await f.boot(true);
+  assert.deepEqual(seen,['synthetic-refresh-2']);
+  assert.equal(f.visits(),2);
+  if(denied){
+   assert.equal(b.status,'signed-out');
+   assert.ok(!b.accountLabel&&!b.remembered&&!b.canRecheck);
+   assert.equal(await f.theme(),undefined);
+   assert.deepEqual(f.revoked,['session_1','session_2']);
+   assert.equal((await f.boot(true)).status,'signed-out');
+   assert.equal(seen.length,1);
+  }else{
+   assert.equal(b.accountLabel,'user_b@example.test');
+   assert.equal(await f.theme(),'azure');
+   assert.ok(b.remembered);
+  }
+  f.provider.refresh=refresh;
+  await f.advance(3000);f.choose('user_A');
+  assert.ok((await f.run('signIn',{remember:false})).ok);
+  assert.equal(await f.theme(),'forest');
+  assert.equal((await f.status()).remembered,false);
+  await f.cleanClose();await f.restart();
+  const n=f.operations.length;
+  const end=await f.boot(true);
+  assert.equal(end.status,'signed-out');
+  assert.ok(!end.accountLabel&&!end.remembered);
+  assert.equal(f.operations.length,n);
+  assert.equal(f.visits(),3);
+ });
+}
+
+for(const restart of [false,true])for(const remember of [false,true]){
+ test('switch restart: sign out with a pending offer, worker restart '+restart+', Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.ok((await f.run('lock')).ok);
+  await f.advance(3000);f.choose('user_B');
+  assert.equal((await f.run('recheck')).notice,'switch-offered');
+  const stale=(await f.status()).actionRevision;
+  if(restart){await f.restart();assert.ok((await f.boot()).switchOffered)}
+  assert.ok((await f.run('signOut')).ok);
+  assert.deepEqual(f.revoked.slice().sort(),['session_1','session_2']);
+  assert.equal((await f.send('confirmSwitch',{actionRevision:stale})).ok,false);
+  assert.equal((await f.status()).switchOffered,false);
+  assert.equal(await f.references(),false);
+  const operations=f.operations.length;
+  const cold=await f.boot(true);
+  assert.equal(cold.status,'signed-out');
+  assert.ok(!cold.accountLabel&&!cold.canRecheck);
+  assert.equal(await f.theme(),undefined);
+  assert.equal(f.operations.length,operations);assert.equal(f.visits(),2);
+ });
+}
+
+// Only a fully reconciled, explicitly signed-out profile is a rollback
+// candidate. Exercise the prior V8 account modules offline, then return.
+if(previousBuilds.has('0.35.0'))for(const remember of [false,true]){
+ test('switch restart: signed-out module rollback and return, Remember '+remember,async t=>{
+  const f=await fixture(t);
+  assert.ok((await f.run('signIn',{remember})).ok);
+  assert.equal(await f.theme('forest'),'forest');
+  await f.advance(3000);f.choose('user_B');
+  assert.ok((await f.run('signIn',{remember:!remember})).ok);
+  assert.equal(await f.theme('azure'),'azure');
+  assert.ok((await f.run('signOut')).ok);
+  assert.deepEqual(f.revoked,['session_1','session_2']);
+  assert.equal(await f.references(),false);
+  const n=f.operations.length;
+  for(const build of [previousBuilds.get('0.35.0'),currentBuild]){
+   const s=await f.signedOutRollback(build);
+   assert.equal(s.status,'signed-out');assert.ok(!s.accountLabel&&!s.canRecheck);
+   assert.equal(await f.theme(),undefined);
+   assert.equal(f.operations.length,n);
+  }
+  for(const [who,theme] of [['user_A','forest'],['user_B','azure']]){
+   await f.advance(3000);f.choose(who);
+   assert.ok((await f.run('signIn')).ok);
+   assert.equal(await f.theme(),theme);
+  }
+  assert.ok((await f.run('signOut')).ok);
+  assert.equal(f.revoked.length,4);
+ });
 }
 
 for(const loss of [false,true])for(const remember of [false,true])for(const mode of ['active','locked','signout']){
@@ -515,7 +642,8 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
 
 // A real extension update clears session storage. Keeping it in half of
 // these simulations also covers a worker-only replacement with surviving data.
-for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired',...(version==='0.34.0'?['interrupted']:[])]){
+const protectsOpenViews=version=>['0.34.0','0.35.0','0.36.0'].includes(version);
+for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired',...(protectsOpenViews(version)?['interrupted']:[])]){
  test(version+' to '+receipt.version+', Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
   const f=await fixture(t,previousBuild);
   assert.ok((await f.run('signIn',{remember})).ok);
@@ -523,7 +651,7 @@ for(const [version,previousBuild] of previousBuilds)for(const remember of [false
   await f.advance(3000);
   // Starting with 0.34.0 a clean last close is required. Replace the
   // worker without that acknowledgment in a separate set of cases.
-  if(version==='0.34.0'&&mode==='active')await f.cleanClose();
+  if(protectsOpenViews(version)&&mode==='active')await f.cleanClose();
   if(mode==='interrupted')assert.equal(f.stop()?.kind,'locked');
   const revoke=f.provider.revoke;
   if(mode==='locked'||mode==='offer')assert.ok((await f.run('lock')).ok);

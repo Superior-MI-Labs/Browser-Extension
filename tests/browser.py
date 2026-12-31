@@ -7,13 +7,15 @@ from playwright.sync_api import sync_playwright, expect
 from account_browser import qualify_account_session, _restart_worker
 from staging_fixture_browser import qualify_staging_fixture
 from first_party_browser import qualify_first_party_desktop, qualify_first_party_lifecycle
+from switched_restart import qualify_switched_restart
 ROOT=Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp=Path(tmp)
     package=tmp/"extension";package.mkdir()
     with ZipFile(ROOT/"dist/superior-mi-desktop-development.zip") as z:z.extractall(package)
-    # Chromium derives the unpacked extension ID from the absolute ASCII path.
-    extid=''.join(chr(ord('a')+int(c,16)) for c in hashlib.sha256(str(package).encode()).hexdigest()[:32])
+    # Chromium hashes native FilePath bytes. Windows stores UTF-16 code units.
+    path_bytes=str(package).encode("utf-16-le") if os.name=="nt" else os.fsencode(package)
+    extid=''.join(chr(ord('a')+int(c,16)) for c in hashlib.sha256(path_bytes).hexdigest()[:32])
     origin=f"chrome-extension://{extid}"
     executable=os.getenv("SMI_CHROMIUM")
     config={"executable_path":executable} if executable else {"channel":"chromium"}
@@ -526,3 +528,4 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     qualify_staging_fixture(pw, config)
     qualify_first_party_desktop(pw, config)
     qualify_first_party_lifecycle(pw, config)
+    qualify_switched_restart(pw, config)

@@ -91,7 +91,7 @@ export function createFirstPartyClient({api,keys}){
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
-    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.35.0"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.37.0"
     for field in ("extensionId","gatewayCommit","gatewayCI"):
         assert receipt[field]==BINDING[field]
     if os.getenv("GITHUB_SHA"):
@@ -99,7 +99,7 @@ def unpack(package):
     assert hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()==receipt["sha256"]
     with ZipFile(ARCHIVE) as z:
         assert z.testzip() is None and z.namelist()==sorted(set(z.namelist()))
-        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js","account/record-keys.js"}
+        assert {n for n in z.namelist() if n.startswith("account/")}=={"account/client.js","account/profile-key.js","account/session.js","account/controller.js","account/entry-view.js","account/record-keys.js","account/popup-view.js"}
         assert not any("fixture" in n or "oauth-core" in n or "remembered.js" in n for n in z.namelist())
         paths=[]
         for info in z.infolist():
@@ -172,7 +172,7 @@ def switch_to(page,expected_label):
 def gate(page,heading="Sign in to Superior MI"):
     expect(page.get_by_role("heading",name=heading,exact=True)).to_be_visible(timeout=20000)
 def enter(page,remember=True):
-    check=page.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")
+    check=page.get_by_role("checkbox",name="Remember this browser after a clean close (up to 7 days)")
     if remember:check.check()
     else:check.uncheck()
     page.get_by_role("button",name="Sign in with Google",exact=True).click()
@@ -215,7 +215,7 @@ def check_entry_keyboard(page,*,mini):
         page.emulate_media(forced_colors="active",reduced_motion="reduce")
         assert page.evaluate("matchMedia('(forced-colors:active)').matches && matchMedia('(prefers-reduced-motion:reduce)').matches")
     entry=page.get_by_role("region",name="Sign in to Superior MI")
-    remember=entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)",exact=True)
+    remember=entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 7 days)",exact=True)
     expect(remember).to_be_enabled()
     expect(remember).not_to_be_checked()
     assert entry.evaluate("""e=>{
@@ -269,13 +269,13 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.35.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.37.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
             assert "identity" not in manifest["permissions"] and "tabs" not in manifest["permissions"]
             expect(entry.get_by_role("button",name="Sign out")).to_have_count(0)
-            expect(entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")).not_to_be_checked()
+            expect(entry.get_by_role("checkbox",name="Remember this browser after a clean close (up to 7 days)")).not_to_be_checked()
             expect(entry.get_by_role("textbox",name="Account email")).to_have_count(0)
             entry.get_by_role("button",name="Sign in").click()
             gate(page)
@@ -295,7 +295,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.35.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.37.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def clean_close(ctx,*views):
@@ -321,7 +321,107 @@ def clean_close(ctx,*views):
     })""",timeout=10000)
     return observer
 
+def qualify_toolbar_popup(pw,config):
+    """Open Chrome's actual action popup. A tab at popup.html has different sender metadata."""
+    with TemporaryDirectory(prefix="smi-real-popup-") as tmp:
+        root=Path(tmp)
+        package=root/"extension"
+        package.mkdir()
+        unpack(package)
+        use_fixture(package)
+        ctx=launch(pw,config,root,package)
+        try:
+            app=ctx.new_page()
+            app.goto(ORIGIN+"/desktop.html")
+            gate(app)
+            enter(app)
+            worker=next(w for w in ctx.service_workers if w.url==ORIGIN+"/background.js")
+            worker.evaluate("""()=>{
+              globalThis.starts=0;
+              chrome.runtime.onConnect.addListener(port=>{
+                if(port.sender?.url===chrome.runtime.getURL("popup.html"))globalThis.toolbarPort=port;
+              });
+              chrome.runtime.onMessage.addListener((m,s)=>{
+                if(s.url===chrome.runtime.getURL("popup.html")&&m.channel==="smi.desktop.build.v1")starts++;
+                return false;
+              });
+            }""")
+            def opened():
+                worker.evaluate("async()=>{await chrome.action.openPopup()}")
+                app.wait_for_function("""()=>{
+                  const views=chrome.extension.getViews({type:'popup'});
+                  if(views.length!==1)return false;
+                  const doc=views[0].document;
+                  if(!doc.querySelector('[aria-label="Account · signed in"]')||!doc.querySelector('[aria-label="Start menu"]'))return false;
+                  window.checkedPopup=doc;
+                  return true;
+                }""",timeout=5500)
+            def stable():
+                # Repeated reloads can pass a one-frame visibility check.
+                app.evaluate("""async()=>{
+                  const until=performance.now()+1250;
+                  do {
+                    const view=chrome.extension.getViews({type:'popup'})[0];
+                    if(!view||view.document!==window.checkedPopup||
+                       !view.document.querySelector('[aria-label="Account · signed in"]')||
+                       view.document.querySelector('.auth-entry'))throw Error('Popup changed while signed in');
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                  }while(performance.now()<until);
+                }""")
+            opened()
+            stable()
+            assert worker.evaluate("starts")==1
+            check_interruption(app,"locked")
+            app.evaluate("()=>window.checkedPopup.defaultView.close()")
+            app.wait_for_function("()=>chrome.extension.getViews({type:'popup'}).length===0")
+            signed_in(app)
+            check_interruption(app,"locked")
+            # The popup cannot release the full view. Conversely its clean close
+            # must not leave a ghost view after the last tab closes normally.
+            observer=clean_close(ctx,app)
+            app=ctx.new_page()
+            app.goto(ORIGIN+"/desktop.html")
+            signed_in(app)
+            observer.close()
+            app.bring_to_front()
+            opened()
+            stable()
+            assert worker.evaluate("starts")==2
+            worker.evaluate("()=>toolbarPort.disconnect()")
+            app.wait_for_function("""()=>{
+                const doc=chrome.extension.getViews({type:'popup'})[0]?.document;
+                return doc===window.checkedPopup&&doc?.querySelector('h1')?.textContent==='Desktop unavailable'&&
+                  !doc.querySelector('.brandbar')&&!doc.querySelector('.auth-account-menu');
+            }""",timeout=6000)
+            signed_in(app)
+            check_interruption(app,"locked")
+            assert worker.evaluate("starts")==2
+            app.evaluate("""()=>window.checkedPopup.querySelector('[aria-label="Try again"]').click()""")
+            app.wait_for_function("""()=>{
+                const doc=chrome.extension.getViews({type:'popup'})[0]?.document;
+                if(!doc||!doc.querySelector('[aria-label="Account · signed in"]'))return false;
+                window.checkedPopup=doc;
+                return true;
+            }""",timeout=6000)
+            stable()
+            assert worker.evaluate("starts")==3
+            app.evaluate("""()=>{
+                const doc=window.checkedPopup;
+                doc.querySelector('[aria-label="Account · signed in"]').click();
+                doc.querySelector('[aria-label="Lock desktop"]').click();
+            }""")
+            gate(app,"Desktop locked")
+            app.wait_for_function("""()=>{
+                const doc=chrome.extension.getViews({type:'popup'})[0]?.document;
+                return doc?.querySelector('h1')?.textContent==='Desktop locked'&&!doc.querySelector('.brandbar');
+            }""",timeout=6000)
+            print("PASS native toolbar popup, one boot per open, disconnect privacy, deliberate retry and shared lock")
+        finally:
+            ctx.close()
+
+
 def qualify_first_party_lifecycle(pw,config):
+    qualify_toolbar_popup(pw,config)
     with TemporaryDirectory(prefix="smi-first-party-synthetic-") as tmp:
         root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
         use_fixture(package)
@@ -331,7 +431,7 @@ def qualify_first_party_lifecycle(pw,config):
             # No full desktop exists at dispatch or before the callback.
             popup=ctx.new_page();popup.goto(ORIGIN+"/popup.html")
             gate(popup);patch(popup,{"hold":True})
-            popup.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)").check()
+            popup.get_by_role("checkbox",name="Remember this browser after a clean close (up to 7 days)").check()
             with ctx.expect_page(timeout=15000) as opened:
                 popup.get_by_role("button",name="Sign in with Google",exact=True).click()
             chooser=opened.value
@@ -378,7 +478,7 @@ def qualify_first_party_lifecycle(pw,config):
             assert state(page)["calls"].count("renew")==2
             prior_revision=status(page)["actionRevision"]
             patch(page,{"subject":"user_FixtureB"})
-            p=panel(page);p.get_by_role("checkbox",name="Remember the next account after a clean close (up to 30 minutes)").uncheck()
+            p=panel(page);p.get_by_role("checkbox",name="Remember the next account after a clean close (up to 7 days)").uncheck()
             switch_to(page,"user_fixtureb@example.test")
             assert state(page)["calls"].count("interactive")==3
             keys=page.evaluate("async()=>Object.keys(await chrome.storage.local.get(null)).filter(k=>k.startsWith('smi.framework.personal.v1.'))")
@@ -879,7 +979,7 @@ def qualify_ledger_loss(pw,config,root,package):
         assert current["canSignIn"] and not current["canRecheck"] and not current["remembered"]
         assert "accountLabel" not in current and "ledgerId" not in current
         expect(view.get_by_role("button",name="Start menu")).to_have_count(0)
-        expect(view.get_by_role("checkbox",name="Remember this browser after a clean close (up to 30 minutes)")).not_to_be_checked()
+        expect(view.get_by_role("checkbox",name="Remember this browser after a clean close (up to 7 days)")).not_to_be_checked()
     try:
         qualify_return_route(ctx)
         page=ctx.new_page()
@@ -988,7 +1088,7 @@ def qualify_profile_isolation(pw,config,root,package):
             check(*other)
 
             patch(full,{"subject":original})
-            panel(full).get_by_role("checkbox",name="Remember the next account after a clean close (up to 30 minutes)").set_checked(remember)
+            panel(full).get_by_role("checkbox",name="Remember the next account after a clean close (up to 7 days)").set_checked(remember)
             switch_to(full,original.lower()+"@example.test")
             check(*profiles[i])
             check(*other)
@@ -1249,15 +1349,15 @@ def check_reloaded(ctx,expected,stage="cold start"):
             active=transport(check)
             if active!=expected:
                 seen.add("unexpected transport" if active else "fixture not active");continue
-            if check.evaluate("chrome.runtime.getManifest().version")!="0.35.0":
+            if check.evaluate("chrome.runtime.getManifest().version")!="0.37.0":
                 seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
             step="open popup"
             check.goto(ORIGIN+"/popup.html",timeout=2000)
             step="probe worker"
-            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
+            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.37.0":
                 seen.add("no build confirmation");continue
-            print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",stage,flush=True)
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.37.0",stage,flush=True)
             return
         except BrowserError as error:
             code=re.search(r"net::ERR_[A-Z_]+",str(error))
@@ -1323,7 +1423,7 @@ def qualify_account_upgrade(pw,config,baseline):
                 assert state(view) is None
                 assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
                     return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
-                assert view.evaluate("chrome.runtime.getManifest().version")=="0.35.0"
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.37.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
             ctx.close()
@@ -1359,7 +1459,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert calls.count("interactive")==2 and "renew" not in calls
             panel(page).get_by_role("button",name="Sign out",exact=True).click()
             private_gate(page,"Sign in to Superior MI")
-            print("PASS 0.26.0 -> 0.35.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+            print("PASS 0.26.0 -> 0.37.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
         finally:
             ctx.close()
 
