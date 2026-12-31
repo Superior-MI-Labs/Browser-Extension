@@ -1205,6 +1205,29 @@ The account protocol, extension identity, permissions and provider binding
 are unchanged. The isolated account ZIP is separate from the local-only
 desktop. Hosted recovery and final provider acceptance remain open.
 
+#### 0.35.0 cold-start evidence
+
+[Run 52866839587](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52866839587)
+at [c8fe494](https://github.com/Superior-MI-Labs/Browser-Extension/commit/c8fe4947b70bf54515734e4b8c809b4e5d4771b2)
+passed 326 extension tests, seven packaging checks, Chromium, and
+local rollback. Both downloaded archives and receipts matched the
+independent builds. The account ZIP contains 55 files. The local-only
+0.14.3 ZIP is unchanged. The mini, compact high-contrast, lock and
+alternate-account decision images were reviewed. These gates showed
+visible keyboard focus and no account label. Screen reader and final
+interactive browser acceptance are separate.
+
+The same disposable profile retained its private key and original
+workspace across the upgrade from 0.26.0. The exact new ZIP opened
+signed out. The simulated provider then verified separate themes and
+fresh consent. This run proved recovery after a full relaunch, but the
+Extensions page had reported `unsupportedDeveloperExtension` immediately
+after Reload. The command-line launcher reloaded the package on startup.
+The qualification now checks Developer mode directly in the disposable
+profile and requires the replacement worker to respond both immediately
+after Reload and on the following cold start. A visible Reload button
+alone is insufficient. Never change the operator's browser from CI.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

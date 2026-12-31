@@ -1185,7 +1185,7 @@ def transport(probe):
     }""")
 
 
-def reload_unpacked(ctx):
+def reload_unpacked(ctx,expected):
     probe=ctx.new_page()
     probe.goto(ORIGIN+"/desktop.css")
     assert probe.evaluate("chrome.runtime.id")==EXT
@@ -1214,23 +1214,28 @@ def reload_unpacked(ctx):
     manager.goto("chrome://extensions/")
     item=manager.locator("extensions-item#"+EXT)
     expect(item).to_have_count(1)
+    # A command-line install can display Reload even when Developer mode
+    # is off. Verify the toggle itself before switching to an unpacked load.
+    developer=manager.locator("extensions-toolbar #devMode")
+    expect(developer).to_be_visible()
+    if not developer.evaluate("el=>el.checked"):
+        developer.click(timeout=5000)
+    expect(developer).to_have_js_property("checked",True)
     reload_button=item.locator("#dev-reload-button")
-    if not reload_button.is_visible():
-        developer=manager.locator("extensions-toolbar #devMode")
-        if developer.get_attribute("aria-checked")!="true":
-            developer.click(timeout=5000)
     expect(reload_button).to_be_visible()
     with probe.expect_event("close",timeout=10000):
         reload_button.click()
-    # This profile contains no real credentials. After reload, stop the
-    # test browser before opening either upgraded desktop.
-    manager.wait_for_timeout(1000)
-    print("After Reload",item.evaluate("""e=>({state:e.data?.state,location:e.data?.location,
-        reasons:Object.entries(e.data?.disableReasons||{}).filter(([,v])=>v===true).map(([k])=>k),
-        warnings:e.data?.installWarnings?.length,errors:e.data?.manifestErrors?.length})"""),flush=True)
+    try:
+        expect(item.locator("#enableToggle")).to_have_js_property("checked",True,timeout=8000)
+        check_reloaded(ctx,expected,"immediate")
+    finally:
+        print("After Reload",item.evaluate("""e=>({state:e.data?.state,location:e.data?.location,
+            reasons:Object.entries(e.data?.disableReasons||{}).filter(([,v])=>v===true).map(([k])=>k),
+            warnings:e.data?.installWarnings?.length,errors:e.data?.manifestErrors?.length})"""),flush=True)
+        manager.close()
 
 
-def check_reloaded(ctx,expected):
+def check_reloaded(ctx,expected,stage="cold start"):
     deadline=time.monotonic()+8
     seen=set()
     while time.monotonic()<deadline:
@@ -1252,7 +1257,7 @@ def check_reloaded(ctx,expected):
             step="probe worker"
             if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.35.0":
                 seen.add("no build confirmation");continue
-            print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",flush=True)
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.35.0",stage,flush=True)
             return
         except BrowserError as error:
             code=re.search(r"net::ERR_[A-Z_]+",str(error))
@@ -1261,7 +1266,7 @@ def check_reloaded(ctx,expected):
         finally:
             if not check.is_closed():
                 check.close()
-    raise AssertionError("No matching worker at cold start after manager reload: "+str(sorted(seen)))
+    raise AssertionError("No matching worker after manager reload ("+stage+"): "+str(sorted(seen)))
 
 
 def qualify_account_upgrade(pw,config,baseline):
@@ -1300,7 +1305,7 @@ def qualify_account_upgrade(pw,config,baseline):
         unpack(package)
         ctx=launch(pw,config,root,package,updating=True)
         try:
-            reload_unpacked(ctx)
+            reload_unpacked(ctx,None)
         finally:
             ctx.close()
         ctx=launch(pw,config,root,package,updating=True)
@@ -1327,7 +1332,7 @@ def qualify_account_upgrade(pw,config,baseline):
         use_fixture(package)
         ctx=launch(pw,config,root,package,updating=True)
         try:
-            reload_unpacked(ctx)
+            reload_unpacked(ctx,"smi.desktop-auth.v8")
         finally:
             ctx.close()
         ctx=launch(pw,config,root,package,updating=True)
