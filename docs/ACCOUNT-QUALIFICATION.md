@@ -1298,7 +1298,7 @@ gateway revision at that time used temporary storage.
 
 #### Hosted HTTP restart trial
 
-December 30, 2026 Eastern. The 0.35.0 test receipt now pins
+December 30, 2026 Eastern. The 0.35.0 test receipt then pinned
 [Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
 [Platform CI 52882270265](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52882270265)
 passed 111 authentication, 22 PostgreSQL, 5 HTTP recovery and 43 identity
@@ -1334,6 +1334,39 @@ interactive service stayed suspended on its earlier revision. Review the
 [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway)
 and [remaining gates](STORAGE-AND-CONNECTIONS.md) before a real provider
 trial. No new installation or live browser login was tested here.
+
+#### Gateway credential rotation
+
+December 30, 2026 Eastern. The 0.35.0 receipt pins
+[Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
+[Platform CI 52884576711](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52884576711)
+passed 112 authentication, 22 PostgreSQL, 7 gateway recovery and 43
+identity and gateway checks. The original storage marker changes on the
+first write. Previously, a different initial digest could pass the
+storage check on reopen. A regression test reproduced provider creation
+with the wrong digest. The encrypted window now retains the original
+digest and a mismatch stops startup before provider creation. Earlier
+experimental PostgreSQL windows without the digest stay closed.
+A separate local test tried to reopen an older synthetic window with
+the new storage adapter. It was refused without advancing the checkpoint or
+contacting the provider. All 1,091 [paired executions](#0350-postgresql-pairing)
+passed with the reviewed broker digest, including the seven earlier V8
+archives. Both extension packages were byte-identical to the prior builds.
+
+The [rotation test](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
+uses two synthetic profiles and real disposable database roles. It drains
+both connections, changes both passwords and confirms each old password
+fails independently. With the new passwords the same ledger still denies
+the signed-out profile, renews the other and completes pending cleanup
+once. An advanced independent checkpoint blocks the old generation.
+The previous key cannot open the replacement. A separate local rehearsal
+confirmed that both old grants fail after retirement and fresh verification
+works. That additional rehearsal is outside the CI counts.
+
+The actual staging launcher ran locally without activation, with sign-in
+disabled and after expiry. In all three cases health returned 200 and
+all seven account operations returned 503. An incomplete activation
+exited before serving. The hosted interactive service remains suspended.
 
 #### Phase 1 regression evidence on December 30, 2026
 

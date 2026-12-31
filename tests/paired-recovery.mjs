@@ -29,7 +29,7 @@ const files={
  ...postgres?{'postgres/ledger':'bdb5928ad2e7ef59a80c1cce5308675ab0daf1522a15ee04fd543d191e00b461','postgres/test-cluster':'f6eeca53500505e46301909332ace5f87fa7e1fe5a69aa2e35078d69b99cfef7'}:{},
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'1312b56cf5316d07cca953a92bb3a045dc644125970a0d352daf4b76c4fb6bdd',
- broker:'b2b17f855f90e44a32c9168ac16e0b92b1d2031d5ead1973906c659b89538236',
+ broker:'99054b037c2f71f6b263873d44ca81a182450628175b4eee9bf87cc1933d2f64',
  ledger:'4414819ea2326a0346f2873ae236a245dca1195a8213ebc19ae5d2561d3ce25f',
  http:'1828659953b610779a68641c620156b7a4c28922efda667e5be74806fa9d2a08'
 };
@@ -49,8 +49,8 @@ if(postgres){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'eade613cf78293af59227b1f1450234bb48263e8');
-assert.equal(receipt.gatewayCI,52882270265);
+assert.equal(receipt.gatewayCommit,'ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce');
+assert.equal(receipt.gatewayCI,52884576711);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);

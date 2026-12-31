@@ -35,7 +35,7 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Hosted HTTP recovery passed with synthetic identities. Rehearse operator recovery and rotation, then verify the exact client with the real provider. |
+| 3. Accounts | Implemented in the isolated candidate | Hosted HTTP recovery passed with synthetic identities. Confirm hosted rotation and operator recovery, then verify the exact client with the real provider. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
@@ -47,16 +47,18 @@ pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
 **Current development pairing.** The 0.35.0 test receipt pins
-[Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
-[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52882270265)
-passed 111 authentication, 22 PostgreSQL, 5 HTTP recovery and 43 identity
+[Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
+[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52884576711)
+passed 112 authentication, 22 PostgreSQL, 7 gateway recovery and 43 identity
 and gateway checks. The [hosted storage trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
 confirmed that an old backup cannot undo sign-out while the checkpoint
 is current. The [hosted HTTP test](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
 verified automatic cleanup and session isolation across two gateway
 process restarts. Both trials used synthetic identities.
-Keep the interactive service suspended. Next, rehearse credential rotation
-and operator recovery with traffic off. Verify the closed service build
+The [rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation)
+passed on disposable PostgreSQL. The original storage marker is now
+checked on every reopen. Keep the interactive service suspended while
+qualifying hosted rotation and recovery. Verify the closed service build
 before opening any separate provider trial.
 The test package is unchanged. No installation is requested.
 

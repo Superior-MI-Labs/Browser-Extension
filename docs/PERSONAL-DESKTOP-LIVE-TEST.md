@@ -70,7 +70,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ### PostgreSQL recovery
 
 Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
-user. Check out [Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
+user. Check out [Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
 Build the candidate above. From the extension checkout, run the following
 with the actual Platform path. To include the seven upgrade builds, append
 the same seven ZIP paths as in the preceding command.
@@ -96,7 +96,10 @@ This command uses a local checkpoint. The [hosted storage trial](ACCOUNT-QUALIFI
 and [HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
 used two database projects and a simulated identity provider. Both trials
 are closed. Keep the interactive service suspended. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
-and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway).
+and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway).
+Review the [gateway rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation).
+Never reuse a previous trial window, database login, key or installation
+fixture. The new gateway refuses older windows missing the original seed.
 Verify independent key custody, operator recovery and both dependency
 installations before a separately authorized provider window.
 

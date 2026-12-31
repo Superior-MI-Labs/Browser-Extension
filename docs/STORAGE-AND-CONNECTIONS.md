@@ -47,12 +47,15 @@ grant even when a connection already exists.
    against a rollback of the ledger alone. The projects share a provider,
    region and administration. A common outage or coordinated rollback
    remains a risk. Measure latency, compute, backup retention and
-   cold starts. Rehearse replacing database credentials and retiring the
-   old encryption key with synthetic data, fresh storage and traffic off.
+   cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
+   with synthetic data and traffic off. A password change preserves the
+   original key, seed digest, deadline and ledger. Retiring an encryption
+   key requires reconciling outstanding provider activity first, then a
+   fresh generation and a new sign-in. Keep the old generation closed.
    Verify that revoked access stays retired, unfinished provider work is
    accounted for and only one writer can reopen. Keep failure injection
    in disposable fixtures. Before opening the interactive service, verify
-   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway)
+   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway)
    with both dependency lockfiles and no provider or database connection.
    If freshness cannot be established, stop, reconcile outstanding provider
    sessions, retire the old generation and require fresh verification.
