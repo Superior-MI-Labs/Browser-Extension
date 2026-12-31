@@ -105,6 +105,32 @@ const w=(type,id,rect)=>({type:'window',desktopId:'main',action:{type,id,rect},b
 const install=(id='lab',value=true,erase=false)=>({type:'installation',id,install:value,erase});
 const boot={type:'boot',legacy:null};
 async function start(f){const r=await f.run(boot);return r.ok&&r.state.session.entryRequired?f.run({type:'session.enter',mode:'local'}):r;}
+test('theme files require a current Appearance window and a successful, confirmed write',async()=>{
+  const f=fixture();await start(f);
+  const command=(op,fields={})=>f.run({type:'theme.file.'+op,desktopId:'main',...fields});
+  assert.equal((await command('export')).ok,false);
+  await f.run(w('open','appearance'));
+  const before=structuredClone(f.get());
+  const {file}=await command('export');
+  assert.equal(JSON.parse(file).format,'superior-mi-theme');
+  assert.equal((await command('review',{file,desktopId:'other'})).ok,false);
+  const {preview}=await command('review',{file});
+  const fields={file,expectedRevision:preview.revision,name:'My copy'};
+  assert.equal((await command('add',fields)).ok,false);
+  fields.confirm=true;
+  assert.equal((await command('add',{...fields,file:'{}'})).ok,false);
+  f.block(true);
+  assert.equal((await command('add',fields)).ok,false);
+  f.block(false);
+  assert.deepEqual(f.get(),before);
+  const saved=await command('add',fields);
+  assert.equal(saved.ok,true);
+  assert.deepEqual(saved.state.theme,preview.current);
+  assert.equal(saved.state.settings.savedThemes.length,1);
+  assert.equal((await command('add',{...fields,name:'Late'})).ok,false);
+  await f.run(w('close','appearance'));
+  assert.equal((await command('review',{file})).ok,false);
+});
 test('worker boot is exclusive and migrates old snapshots exactly once',async()=>{
   const old={schema:1,workspace:step(initialWorkspace(registry),'open','lab'),theme:decodeTheme({preset:'forest'})};
   const f=fixture();

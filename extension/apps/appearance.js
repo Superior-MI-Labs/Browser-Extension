@@ -1,4 +1,5 @@
 import {el,button} from '../engine/dom.js';
+import {mountThemeTransfer} from './theme-transfer.js';
 import {presets,colors,contrastReport,improveInk} from '../engine/theme.js';
 const labels={back:'Desktop',surface:'Windows',title:'Title bars',accent:'Accent',ink:'Text',edge:'Borders',gold:'Highlight'};
 const wallOptions=[['harbor','Pixel Harbor'],['grid','Digital grid'],['contours','Superior depth contours'],['stars','Starfield'],['scanlines','Retro scanlines'],['solid','Solid color']];
@@ -17,7 +18,7 @@ function swatch(theme){
 }
 export const appearance={
   id:'appearance',title:'Appearance',icon:'settings',description:'Desktop display, themes, custom colors and saved themes',min:[265,230],
-  version:'1.1.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
+  version:'1.2.0',category:'System',system:true,defaultInstalled:true,legacyInstalled:true,requires:[],
   capabilities:['appearance','settings'],
   mount(body,ctx){
     const tabs=el('div',{class:'catalog-tabs appearance-tabs'}),panels=new Map(),tabButtons=new Map();
@@ -115,7 +116,8 @@ export const appearance={
       if(focused)[...rows.querySelectorAll('button')].find(b=>b.dataset.themeAction===focused)?.focus({preventScroll:true});
       if(confirm&&force)rows.querySelector('[data-theme-action^="Confirm"]')?.focus({preventScroll:true});
     }
-    libraryPanel.append(el('h2',{text:'My themes'}),el('p',{text:'Save up to twelve custom themes. Applying or deleting a saved theme does not change your other desktop preferences.'}),name,
+    const disposeTransfer=mountThemeTransfer(libraryPanel,ctx.settings);
+    libraryPanel.append(el('h2',{text:'My themes'}),el('p',{text:'Save up to twelve custom themes on this desktop.'}),name,
       el('div',{class:'toolbar'},button('Save current theme',()=>saved('save',name.value),{className:'btn primary',text:'Save theme'})),rows);
     const displayFields=el('div',{class:'theme-settings display-settings'});
     for(const [key,label,options] of displayControls){
@@ -142,6 +144,6 @@ export const appearance={
       renderLibrary();
     }
     chooseTab('theme');sync();const off=ctx.onChange(sync);
-    return ()=>{disposed=true;off();};
+    return ()=>{disposed=true;disposeTransfer();off();};
   }
 };

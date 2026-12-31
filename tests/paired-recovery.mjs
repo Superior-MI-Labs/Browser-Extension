@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained | --postgres] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip] [0.35.0.zip] [0.36.0.zip] [0.37.0.zip] [0.38.0.zip] [0.39.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained | --postgres] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip] [0.35.0.zip] [0.36.0.zip] [0.37.0.zip] [0.38.0.zip] [0.39.0.zip] [0.40.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -54,7 +54,7 @@ assert.equal(receipt.gatewayCI,52988389823);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
-assert.equal(receipt.version,'0.40.0');
+assert.equal(receipt.version,'0.41.0');
 assert.equal(receipt.release,false);
 const zip=join(dist,'superior-mi-desktop-first-party-test.zip');
 assert.equal(sha256(readFileSync(zip)),receipt.sha256);
@@ -92,6 +92,7 @@ const pins=new Map([
  ['01d752c9b82a0d1d293ea4fbe771165a94185131089298c096bf04fff7e4e1d4','0.37.0'],
  ['e4a6c926fba7bb6000617b8bf8b6ca27c2c26b25409c098778c25ba68b5672c0','0.38.0'],
  ['0a0bff5c68671341cc6448372494956ad05fb1863de4a864d612324881ec2989','0.39.0'],
+ ['6792eda43f1109b9412e81a1a275f8e069ff9fb67c84720f23bad2a89c096d72','0.40.0'],
 ]);
 const previousBuilds=new Map();
 for(const path of archives){
@@ -645,7 +646,7 @@ for(const remember of [false,true])for(const action of ['lock','signIn','signOut
 
 // A real extension update clears session storage. Keeping it in half of
 // these simulations also covers a worker-only replacement with surviving data.
-const protectsOpenViews=version=>['0.34.0','0.35.0','0.36.0','0.37.0','0.38.0','0.39.0'].includes(version);
+const protectsOpenViews=version=>['0.34.0','0.35.0','0.36.0','0.37.0','0.38.0','0.39.0','0.40.0'].includes(version);
 for(const [version,previousBuild] of previousBuilds)for(const remember of [false,true])for(const browser of [false,true])for(const mode of ['active','locked','pending','offer','signed-out','expired',...(protectsOpenViews(version)?['interrupted']:[])]){
  test(version+' to '+receipt.version+', Remember '+remember+', session storage cleared '+browser+', '+mode,async t=>{
   const f=await fixture(t,previousBuild);

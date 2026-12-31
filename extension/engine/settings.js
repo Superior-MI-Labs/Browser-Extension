@@ -37,7 +37,7 @@ export function changeSavedTheme(state,action){
   const savedThemes=decodeSavedThemes(state.settings.savedThemes),index=savedThemes.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());
   if(action.type==='theme.save'){
     if(index<0&&savedThemes.length>=MAX_SAVED_THEMES)return error('Twelve saved themes maximum.');
-    if(index>=0&&action.replace!==true)return error('That theme already exists. Choose Replace to overwrite it.');
+    if(index>=0&&action.replace!==true)return error(action.copyOnly?'That name is taken. Choose another name.':'That theme already exists. Choose Replace to overwrite it.');
     const item={name,theme:decodeTheme(state.theme)};
     if(index<0)savedThemes.push(item);else savedThemes[index]=item;
     return {ok:true,state:{...state,settings:{...state.settings,savedThemes}}};

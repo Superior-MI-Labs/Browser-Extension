@@ -1,5 +1,6 @@
 import {decodeWorkspace,initialWorkspace,transition,samePlacement} from './windows.js';
 import {decodeTheme,patchTheme} from './theme.js';
+import {exportTheme,reviewTheme,addThemeCopy} from './theme-file.js';
 import {decodeSettings,updateDisplay,changeSavedTheme} from './settings.js';
 import {decodeInstalled,decodeDisabled,installedRegistry,changeInstallation,changeActivation} from './applications.js';
 import {decodeAppData,encodeAppData} from './app-data.js';
@@ -79,6 +80,12 @@ export function createAuthority({registry,repository,readGrants,services=createS
         const inspection=await inspectStorage(raw,repository);
         return respond({ok:true,inspection:{...inspection,revision:state.revision}});
       }
+      if(message.type.startsWith('theme.file.')){
+        if(message.desktopId!==state.desktops.active.id||!state.workspace.windows.some(w=>w.id==='appearance'))
+          return respond(error('Reopen Appearance on the current desktop.'));
+        if(message.type==='theme.file.export')return respond({ok:true,file:exportTheme(state.theme)});
+        if(message.type==='theme.file.review')return respond(reviewTheme(state,message.file));
+      }
       if(message.type==='backup.export'){
         const backup=createBackup(state);
         return respond(backup.length<=MAX_BACKUP_CHARS?{ok:true,backup}:error('Desktop configuration exceeds backup size limit.'));
@@ -110,6 +117,10 @@ export function createAuthority({registry,repository,readGrants,services=createS
           next={...state,theme:patchTheme(state.theme,message.patch)};break;
         case 'settings.display':{
           const result=updateDisplay(state,message.patch);if(!result.ok)return respond(result);next=result.state;break;
+        }
+        case 'theme.file.add':{
+          const result=addThemeCopy(state,message);if(!result.ok)return respond(result);
+          next=result.state;break;
         }
         case 'theme.save':case 'theme.apply':case 'theme.delete':{
           const result=changeSavedTheme(state,message);if(!result.ok)return respond(result);next=result.state;break;

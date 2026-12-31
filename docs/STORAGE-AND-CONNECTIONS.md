@@ -1,12 +1,57 @@
 # Desktop storage and connections
 
-December 30, 2026 · [Desktop Engine roadmap](ROADMAP.md#phase-1-status)
+Updated December 31, 2026 · [Desktop Engine roadmap](ROADMAP.md#phase-1-status)
 
 The immediate job is to keep a remembered desktop private across a restart
 and keep a signed-out desktop signed out after a restore. People should be
 able to use a local desktop without connecting a cloud drive. When a person
 chooses to move a file, show where it will go, who can access it and whether
 another copy will remain.
+
+## One theme file
+
+Local 0.15.0 and account development 0.41.0 implement the local part of the
+first file pilot. Open **Appearance → My themes** in the full desktop.
+**Export theme** downloads the active appearance as `superior-mi-theme.json`.
+The browser controls where it lands. Anyone with that file can read it.
+Only the current colors and style travel. Saved names, account identifiers,
+settings outside the theme, app data and session records stay out.
+
+**Import theme** opens the file picker. Compare the previews and expand the
+differences for exact values. Cancel to discard the preview. **Add to My
+themes** saves a named copy in the current account or guest library. Choose
+**Apply** separately. The library is shared by virtual desktops within that
+workspace. Pick a different name on collision. At twelve entries, remove an
+old entry separately if you want another one. If the workspace changed,
+review the differences again before saving. Signing out removes the preview.
+Deleting a saved theme or disconnecting an account leaves downloaded files
+where you put them.
+
+The [codec](../extension/engine/theme-file.js) accepts one JSON object with
+`format` equal to `superior-mi-theme`, numeric `version` 1 and a single `theme`
+object. Its complete keys are `preset`, `back`, `surface`, `title`, `accent`,
+`ink`, `edge`, `gold`, `wall`, `frame`, `opacity` and `text`. Use a packaged
+preset, seven six-digit hex colors, built-in wallpaper and frame values,
+opacity 75–100 and text 90–125. The limit is 4096 bytes. Version 1 uses
+ASCII tokens, unescaped strings and canonical JSON numbers. Key order and
+indentation may vary. Reject extra or repeated keys, invalid values, links
+and arbitrary CSS. Preset names and filters come from the installed catalog.
+The worker validates again on confirmation, checks the desktop revision,
+and writes through the existing workspace store. This keeps configuration
+restore and account recovery separate from a theme transfer.
+
+The [offline selection model](../tests/fixtures/selected-file.mjs) exercises
+one possible future provider contract. The trusted side binds a confirmed
+selection to a verified session, workspace, app, provider account, resource,
+action, revision and deadline. Review one exact revision or create one new
+copy. A changed selection requires a fresh decision. Stop queued operations
+on disconnect, discard late reads, track upstream revocation separately and
+check the destination after an uncertain create. The [tests](../tests/selected-file.test.mjs)
+use one in-memory grant and a simulated provider. Neither ships. Real
+adapters still need server-side consent, a durable grant and revocation
+store covering all outstanding work, provider checks, reconciliation after
+lost replies and their own multi-account tests. No provider access, automatic
+sync, data backup or production changes are enabled by this work.
 
 ## What belongs where
 
@@ -94,8 +139,8 @@ workload. Recheck the [Neon limits](https://neon.com/pricing) and
 
 ## After Phase 1 · connect services without giving apps the keys
 
-These items extend the existing phases and remain proposals. They do not
-add browser permissions or start other repositories.
+The local theme transfer above is available in development. Remote operations
+remain proposals. This work adds no browser permissions or other repositories.
 
 - **Phase 2, Framework.** Specify a resource reference, provider account,
   revision, allowed actions, user-visible destination, expiry and a way to
@@ -105,8 +150,8 @@ add browser permissions or start other repositories.
   tests. Require apps to declare each operation. Display permission changes
   before updates take effect. A manifest explains a request. The resource
   owner makes the authorization decision.
-- **Phase 4, first file pilot.** Start with a local export and import of an
-  appearance preset. Then allow a user to save one copy in Google Drive and
+- **Phase 4, first file pilot.** Build on local theme export and import.
+  Next, allow a user to save one copy in Google Drive and
   pick a file to import. Prefer the narrow
   [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
   Validate the schema and size, preview differences and allow cancellation.

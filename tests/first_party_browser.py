@@ -91,7 +91,7 @@ export function createFirstPartyClient({api,keys}){
 def unpack(package):
     receipt=json.loads((ROOT/"dist/first-party-test-receipt.json").read_text())
     assert receipt["release"] is False and receipt["track"]=="first-party-desktop-staging"
-    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.40.0"
+    assert receipt["archive"]==ARCHIVE.name and receipt["version"]=="0.41.0"
     for field in ("extensionId","gatewayCommit","gatewayCI"):
         assert receipt[field]==BINDING[field]
     if os.getenv("GITHUB_SHA"):
@@ -269,7 +269,7 @@ def qualify_first_party_desktop(pw,config):
             entry=page.get_by_role("region",name="Sign in to Superior MI")
             expect(entry).to_be_visible()
             manifest=page.evaluate("()=>chrome.runtime.getManifest()")
-            assert manifest["version"]=="0.40.0" and set(manifest["permissions"])=={"storage","alarms"}
+            assert manifest["version"]=="0.41.0" and set(manifest["permissions"])=={"storage","alarms"}
             assert manifest["host_permissions"]==[BINDING["origin"]+"/*"]
             assert "externally_connectable" not in manifest and "content_scripts" not in manifest
             assert page.evaluate("()=>chrome.runtime.id")==EXT
@@ -295,7 +295,7 @@ def qualify_first_party_desktop(pw,config):
             popup.get_by_role("button",name="Continue locally").click()
             expect(popup.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
             expect(page.get_by_role("button",name="Start menu")).to_be_visible(timeout=20000)
-            print("PASS exact 0.40.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
+            print("PASS exact 0.41.0 assembled desktop, fixed extension ID/callback, one HTTPS grant, offline denial and local fallback")
         finally:ctx.close()
 
 def clean_close(ctx,*views):
@@ -605,7 +605,85 @@ def qualify_hidden_desktop(pw,config):
             finally:ctx.close()
     print("PASS hidden account tabs, owner release, worker restart, both preferences, lock and sign-out from another view")
 
+def qualify_theme_files(pw,config):
+    """A guest exports the exact package. A separate profile imports a new copy."""
+    with TemporaryDirectory(prefix="smi-theme-files-") as tmp:
+        root=Path(tmp);package=root/"extension";package.mkdir();unpack(package)
+        def button(title):return page.get_by_role("button",name=title,exact=True)
+        def appearance():
+            button("Appearance settings").click()
+            button("Maximize Appearance").click()
+            expect(button("Restore size of Appearance")).to_be_visible()
+        path=root/"my-colors.json"
+        ctx=launch(pw,config,root/"source",package)
+        try:
+            page=ctx.new_page();page.goto(ORIGIN+"/desktop.html");gate(page)
+            button("Continue locally").click();appearance()
+            button("Forest Quest").click()
+            expect(button("Forest Quest")).to_have_attribute("aria-pressed","true")
+            button("My themes").click()
+            with page.expect_download(timeout=8000) as download:
+                button("Export current theme").click()
+            assert download.value.suggested_filename=="superior-mi-theme.json"
+            download.value.save_as(path)
+            data=json.loads(path.read_bytes())
+            assert data["theme"]["preset"]=="forest" and len(data["theme"])==12
+            assert set(data)=={"format","version","theme"} and path.stat().st_size<4096
+        finally:ctx.close()
+        use_fixture(package)
+        ctx=launch(pw,config,root/"recipient",package);qualify_return_route(ctx)
+        try:
+            page=ctx.new_page();page.set_viewport_size({"width":800,"height":650})
+            page.goto(ORIGIN+"/desktop.html");gate(page);enter(page)
+            appearance();button("My themes").click()
+            picker=page.locator('.theme-transfer input[type=file]')
+            report=page.locator('.theme-transfer [role=status]')
+            preview=page.get_by_role("region",name="Theme import preview")
+            field=page.get_by_role("textbox",name="Imported theme name")
+            add=button("Add to My themes")
+            applied=button("Apply theme Pine")
+            for buf,issue in [(b"x"*4097,"4 KB"),(b'{"workspace":"private"}',"valid Superior MI"),(b"\xff","Could not read")]:
+                picker.set_input_files({"name":"test.json","mimeType":"application/json","buffer":buf})
+                expect(report).to_contain_text(issue);expect(preview).to_be_hidden()
+            def choose():
+                with page.expect_file_chooser(timeout=5000) as fc:
+                    button("Import theme file").click()
+                fc.value.set_files(path)
+                expect(field).to_have_value("Forest Quest");expect(field).to_be_focused()
+                expect(preview).to_be_visible()
+            choose()
+            capture_entry(page,"theme-copy")
+            button("Cancel import").click();expect(preview).to_be_hidden()
+            expect(button("Import theme file")).to_be_focused()
+            expect(page.get_by_text("No saved themes yet.",exact=True)).to_be_visible()
+            choose();field.fill("Pine")
+            button("Themes").click();button("Neon Boardwalk").click()
+            expect(button("Neon Boardwalk")).to_have_attribute("aria-pressed","true")
+            button("My themes").click();add.click()
+            expect(report).to_contain_text("desktop changed");expect(applied).to_have_count(0)
+            button("Review theme again").click()
+            expect(preview).to_contain_text("Neon Boardwalk");expect(field).to_have_value("Pine")
+            add.click();expect(applied).to_be_visible();expect(preview).to_be_hidden()
+            button("Themes").click()
+            expect(button("Neon Boardwalk")).to_have_attribute("aria-pressed","true")
+            button("My themes").click()
+            choose();field.fill("pine");add.click()
+            expect(report).to_contain_text("another name");expect(applied).to_have_count(1)
+            button("Cancel import").click();applied.click()
+            expect(page.get_by_text("Theme applied.",exact=True)).to_be_visible()
+            button("Themes").click()
+            expect(button("Forest Quest")).to_have_attribute("aria-pressed","true")
+            button("My themes").click();choose()
+            panel(page).get_by_role("button",name="Sign out",exact=True).click()
+            gate(page);expect(preview).to_have_count(0)
+            button("Continue locally").click();button("Appearance settings").click();button("My themes").click()
+            expect(page.get_by_text("No saved themes yet.",exact=True)).to_be_visible()
+            expect(applied).to_have_count(0)
+        finally:ctx.close()
+    print("Theme file download, separate profile, confirmation, stale preview, cancellation and guest isolation passed.",flush=True)
+
 def qualify_first_party_lifecycle(pw,config):
+    qualify_theme_files(pw,config)
     qualify_hidden_desktop(pw,config)
     qualify_desktop_keyboard(pw,config)
     qualify_account_layout(pw,config)
@@ -1537,15 +1615,15 @@ def check_reloaded(ctx,expected,stage="cold start"):
             active=transport(check)
             if active!=expected:
                 seen.add("unexpected transport" if active else "fixture not active");continue
-            if check.evaluate("chrome.runtime.getManifest().version")!="0.40.0":
+            if check.evaluate("chrome.runtime.getManifest().version")!="0.41.0":
                 seen.add("manifest mismatch");continue
             # A temporarily disconnected port does not prove readiness.
             step="open popup"
             check.goto(ORIGIN+"/popup.html",timeout=2000)
             step="probe worker"
-            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.40.0":
+            if check.evaluate("""async()=>{try{return await chrome.runtime.sendMessage({channel:'smi.desktop.build.v1'})}catch{return null}}""")!="0.41.0":
                 seen.add("no build confirmation");continue
-            print("PASS explicit unpacked reload selected",expected or "packaged 0.40.0",stage,flush=True)
+            print("PASS explicit unpacked reload selected",expected or "packaged 0.41.0",stage,flush=True)
             return
         except BrowserError as error:
             code=re.search(r"net::ERR_[A-Z_]+",str(error))
@@ -1611,7 +1689,7 @@ def qualify_account_upgrade(pw,config,baseline):
                 assert state(view) is None
                 assert view.evaluate("""async()=>{const k='smi.desktop-auth.continuation.v7';
                     return (await chrome.storage.local.get(k))[k]?.kind==='active'}""")
-                assert view.evaluate("chrome.runtime.getManifest().version")=="0.40.0"
+                assert view.evaluate("chrome.runtime.getManifest().version")=="0.41.0"
                 assert view.evaluate("chrome.runtime.id")==EXT and profile_identity(view)==identity
         finally:
             ctx.close()
@@ -1647,7 +1725,7 @@ def qualify_account_upgrade(pw,config,baseline):
             assert calls.count("interactive")==2 and "renew" not in calls
             panel(page).get_by_role("button",name="Sign out",exact=True).click()
             private_gate(page,"Sign in to Superior MI")
-            print("PASS 0.26.0 -> 0.40.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
+            print("PASS 0.26.0 -> 0.41.0 same-profile Chromium upgrade, inert V7 login, same key, fresh consent and independent themes with simulated provider")
         finally:
             ctx.close()
 

@@ -34,6 +34,9 @@ export function createAppContext({app,registry,store,desktopId,bounds,open}){
   if(caps.has('arrange'))ctx.arrange=type=>['tile','cascade','show','reset'].includes(type)?command(()=>store.dispatch({type},bounds(),desktopId)):Promise.resolve(invalid());
   if(caps.has('appearance'))Object.assign(ctx,{setTheme:patch=>command(()=>store.theme(patch)),getTheme:()=>live()?structuredClone(store.get().theme):null});
   if(caps.has('settings'))ctx.settings=Object.freeze({get:()=>live()?store.settings():null,
+    exportFile:()=>command(()=>store.exportThemeFile(desktopId),'file'),
+    reviewFile:file=>command(()=>store.reviewThemeFile(desktopId,file),'preview'),
+    addFile:(file,name,revision)=>command(()=>store.addThemeFile(desktopId,file,name,revision)),
     display:patch=>command(()=>store.display(patch)),
     theme:(type,name,replace)=>['save','apply','delete'].includes(type)?command(()=>store.savedTheme(type,name,replace)):Promise.resolve(invalid())});
   if(caps.has('manage-apps'))Object.assign(ctx,{

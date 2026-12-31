@@ -46,7 +46,7 @@ records the host trial, release checks and later user-selected file
 pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
-**Current development pairing.** The 0.40.0 account test package retains the
+**Current development pairing.** The 0.41.0 account test package retains the
 [reviewed gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e12768e83373328a73a3c8d9436ae5ab5d85df04)
 and [Platform CI run](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52988389823)
 used with [0.37.0](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53000886819).
@@ -54,6 +54,12 @@ The operator reported successful sign-in, switching, restarting and intentional
 sign-out in Chrome and Vivaldi on 0.37.0. All provider sessions from that pass
 were revoked. The pass was shorter than 30 minutes. Keep it separate from
 automated time simulation and from acceptance on later builds.
+
+The 0.15.0 local package and 0.41.0 account package add a
+[portable theme file](STORAGE-AND-CONNECTIONS.md#one-theme-file) in Appearance.
+It uses the existing saved theme library. This first local step is independent
+of provider enrollment, cloud storage, backup and sync. The selected-file
+provider model is confined to tests. The account and release checks stay open.
 
 The 0.14.5 local package and 0.39.0 account package build on the
 [0.38.0 header and Account Center checks](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53001726303).
@@ -66,7 +72,7 @@ build, even when a newer development package is available.
 The [0.39.0 keyboard changes](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53005029858)
 remain in 0.40.0. The account build now closes the displayed workspace when
 a full tab becomes hidden and starts a fresh view when it returns. The
-storage-only package remains 0.14.5. See [idle behavior](ACCOUNT-QUALIFICATION.md#v8-background-tabs-and-toolbar-sign-in-0400)
+storage-only package at that point was 0.14.5. See [idle behavior](ACCOUNT-QUALIFICATION.md#v8-background-tabs-and-toolbar-sign-in-0400)
 for scope, failure handling and verification.
 
 The [hosted recovery exercise](ACCOUNT-QUALIFICATION.md#independent-hosted-recovery)
