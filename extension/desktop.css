@@ -261,6 +261,20 @@ select.field{padding:5px 6px;width:auto;max-width:100%;font-size:11px}
    or short windows and let enlarged text wrap instead of clipping labels. */
 .desktop-icons{max-height:calc(100% - 24px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .desktop-icons .shortcut,#desktop-app[data-desktop-icons="compact"] .shortcut{width:100%;flex-shrink:0}
+/* A window can cover shortcuts that remain in the keyboard tab order.
+   Reveal the list only while navigating it, without changing window state. */
+.desktop-icons:has(.shortcut:focus-visible){
+  z-index:3;min-width:90px;background:var(--surface);outline:1px solid var(--ink);
+  border-radius:var(--radius);scroll-padding-block:3px
+}
+.desktop-icons:has(.shortcut:focus-visible) .shortcut{color:var(--ink);text-shadow:none}
+.desktop-icons:has(.shortcut:focus-visible) .shortcut:focus-visible{
+  background:var(--accent);color:var(--accent-ink);outline-color:currentColor
+}
+@media(forced-colors:active){
+  .desktop-icons:has(.shortcut:focus-visible){background:Canvas;outline-color:CanvasText}
+  .desktop-icons:has(.shortcut:focus-visible) .shortcut:focus-visible{outline-color:Highlight}
+}
 .winbody .btn,.winbody .toolbar button{max-width:100%;white-space:normal;overflow-wrap:anywhere;min-width:0}
 .winbody .field,.winbody select{min-width:0;max-width:100%}
 .winbody select.field{font-size:calc(11px * var(--text-zoom))}

@@ -27,7 +27,7 @@ export function mountDesktop(mount,registry,store,surface,{managedEntry=false}={
   const menu=el('section',{class:'launcher',id:'launcher',hidden:true,'aria-label':'Start menu'},el('header',{},icon('harbor'),el('span',{text:'Superior MI'})));
   const search=el('input',{type:'search',class:'field app-search',placeholder:'Find an application…','aria-label':'Search applications'});
   const list=el('div',{class:'launcher-list'});
-  menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>{dispatch({type:'tile'});setMenu(false);}),button('Cascade',()=>{dispatch({type:'cascade'});setMenu(false);}),button('Reset layout',()=>{dispatch({type:'reset'});setMenu(false);}))));
+  menu.append(el('div',{class:'inner'},search,list,el('div',{class:'actions'},button('Tile windows',()=>runCommand('tile')),button('Cascade',()=>runCommand('cascade')),button('Reset layout',()=>runCommand('reset')))));
   const sessionView=managedEntry?null:createSessionView(store,surface);
   root.append(header,area,footer,menu,...(sessionView?[sessionView.entry,sessionView.curtain]:[]));mount.append(root);
   const desktopPicker=el('select',{class:'desktop-picker','aria-label':'Virtual desktop',title:'Switch virtual desktop'});
@@ -68,7 +68,9 @@ export function mountDesktop(mount,registry,store,surface,{managedEntry=false}={
   }
   async function runCommand(action){
     const desktopId=store.get().desktops.active.id,prior=document.activeElement;
-    setMenu(false);
+    // Restore the anchor before layout changes, so render can move focus
+    // to a task button if the command hides the window that owned it.
+    setMenu(false,['tile','cascade','show','reset'].includes(action));
     if(action==='pause')return store.pause();
     if(action==='exit')return store.exitLocal();
     const result=await store.dispatch({type:action},bounds(),desktopId);

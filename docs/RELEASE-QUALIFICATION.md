@@ -6,6 +6,22 @@ This is the forward acceptance checklist, not a release declaration. The sole de
 
 Record the exact commit, version, workflow run and SHA-256 receipt of the tested archive. A passing historical checkpoint is not evidence for a new artifact. Build and qualify with the existing isolated Chromium workflow, Node tests and reproducible archive. Only the desktop ZIP and receipt are distribution candidates; test fixtures are never installed as the desktop. The build now writes and verifies two archives from the same source snapshot, compares bytes within the same toolchain, and includes a source tree digest plus CI source commit in the receipt. Packaging tests reject unexpected manifest fields, weakened CSP, unapproved permissions, symlinks and out-of-scope package paths. This is a boundary check, not a substitute for source review.
 
+## Desktop keyboard regression check
+
+Run the browser suite against the freshly assembled archives. The offline
+guest check in `qualify_desktop_keyboard` opens a maximized Appearance window.
+Tab and Shift+Tab must reveal the focused shortcut even under reduced motion
+and forced colors. Check the visible target at several points within the
+button because a covered button can still receive keyboard events. Leaving
+the shortcut list must restore the original stacking order. Enter on a
+shortcut focuses the app window.
+
+From a window, use Ctrl+K and Show desktop. Focus must land on a task
+button. From a persistent control, run Show desktop, Tile, Cascade and
+Reset. Each must return focus to the original control. Start menu layout
+actions must return focus to Start. Include compact and expanded manual
+checks with the intended browser and assistive technology before release.
+
 ## Required before accepting V1
 
 | Area | Acceptance evidence |

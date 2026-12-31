@@ -46,7 +46,7 @@ records the host trial, release checks and later user-selected file
 pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
-**Current development pairing.** The 0.38.0 account test package retains the
+**Current development pairing.** The 0.39.0 account test package retains the
 [reviewed gateway](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e12768e83373328a73a3c8d9436ae5ab5d85df04)
 and [Platform CI run](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52988389823)
 used with [0.37.0](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53000886819).
@@ -55,9 +55,13 @@ sign-out in Chrome and Vivaldi on 0.37.0. All provider sessions from that pass
 were revoked. The pass was shorter than 30 minutes. Keep it separate from
 automated time simulation and from acceptance on later builds.
 
-The 0.14.4 local package and 0.38.0 account package share a workspace
-storage description and launcher focus behavior. Account Center is specific
-to the development overlay. Check both packages in their respective tracks.
+The 0.14.5 local package and 0.39.0 account package build on the
+[0.38.0 header and Account Center checks](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/53001726303).
+Keyboard focus now reveals desktop shortcuts above covering windows. Layout
+commands return to the invoking control or its task button when hidden.
+Account Center is specific to the development overlay. Check both packages
+in their respective tracks. A restart observation belongs to the installed
+build, even when a newer development package is available.
 
 The [hosted recovery exercise](ACCOUNT-QUALIFICATION.md#independent-hosted-recovery)
 used two isolated database projects and a separately retained disk.
