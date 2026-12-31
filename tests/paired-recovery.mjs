@@ -49,8 +49,8 @@ if(postgres){
 }
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'e587f9f680734a76247a3c4dec55d625aafcdce1');
-assert.equal(receipt.gatewayCI,52890965080);
+assert.equal(receipt.gatewayCommit,'3b459441d83dc43b770d7e7140edd924308803f5');
+assert.equal(receipt.gatewayCI,52927010721);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);

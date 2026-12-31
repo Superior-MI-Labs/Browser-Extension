@@ -47,26 +47,20 @@ pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
 **Current development pairing.** The 0.35.0 test receipt pins
-[Platform e587f9f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e587f9f680734a76247a3c4dec55d625aafcdce1).
-[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52890965080)
-passed 112 authentication, 28 PostgreSQL, 8 gateway recovery and 43 identity
-and gateway checks. The [hosted storage trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
-confirmed that an old backup cannot undo sign-out while the checkpoint
-is current. The [hosted HTTP test](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
-verified automatic cleanup and session isolation across two gateway
-process restarts. Both trials used synthetic identities.
-The [hosted credential rotation](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement)
-preserved a pending sign-out and the unaffected profile across deployments.
-The runner then retired the original storage and passed the HTTP restart
-test under a fresh key.
+[Platform 3b45944](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/3b459441d83dc43b770d7e7140edd924308803f5).
+[Platform CI 52927010721](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52927010721)
+passed 113 authentication, 30 PostgreSQL and runtime, 10 gateway
+recovery and 47 identity and gateway checks. All 1,091 paired client
+executions passed locally with the seven earlier archives. The test
+ZIP and local desktop package are unchanged.
 
-The new [coordinated restore test](ACCOUNT-QUALIFICATION.md#coordinated-database-recovery)
-caught two matching backups that predated a sign-out. The candidate now
-rejects the pair using a separately held record. This passed locally and
-in CI. Keep interactive staging suspended until the host can retain that
-record independently and the recovery procedure has passed there. Check
-the closed build before a separately authorized provider trial.
-The test package is unchanged. No installation is requested.
+The [hosted recovery exercise](ACCOUNT-QUALIFICATION.md#independent-hosted-recovery)
+used two isolated database projects and a separately retained disk.
+The gateway refused the pre-sign-out pair and both mixed pairs. With the
+matching latest images, the signed-out profile stayed denied, the other
+renewed and cleanup completed. All identities were synthetic.
+Check the exact closed deployment before every interactive trial.
+Real provider testing requires a separate window. No installation is requested.
 
 **Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher used temporary storage in that revision. The current candidate requires PostgreSQL when enabled.
 

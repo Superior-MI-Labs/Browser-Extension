@@ -1408,9 +1408,52 @@ provider. Hosted loss of both projects, separate administrative custody, real
 provider reconciliation and interactive browser acceptance remain open.
 The interactive service stayed suspended on its previous revision.
 
+#### Independent hosted recovery
+
+December 31, 2026. The 0.35.0 test receipt now pins
+[Platform 3b45944](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/3b459441d83dc43b770d7e7140edd924308803f5).
+[Platform CI 52927010721](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52927010721)
+passed 200 checks without skips, including database-enforced idle
+timeouts on both connections and a cold restart between login, sign-out
+and recovery. The distributed identity package is unchanged.
+
+The [paired suite](#0350-postgresql-pairing) ran against the same ten
+reviewed source and dependency files at that revision. All seven older
+archives matched their pinned hashes. With the release checks enabled,
+353 adjacent SQLite, 377 retained SQLite and 361 PostgreSQL 17 executions
+passed. The 0.35.0 ZIP still hashes to
+`27f0ab5e1510925ba1cd40cc51170f0584df9ec6e18a8e751127d7a50e6b5d82`.
+These tests use simulated identities and never contact the provider.
+
+A separate hosted QA service retained the marker record across
+deployments on its own persistent volume. The two test databases were
+restored from WAL positions taken before and after one sign-out.
+We checked the restricted logins, marker digests, encrypted rows and
+pending work on the restored branches before testing them.
+
+| Ledger | Checkpoint | Observed result |
+| --- | --- | --- |
+| Before sign-out | Before sign-out | Refused. Both images stayed unchanged. |
+| Before sign-out | After sign-out | Refused. Both images stayed unchanged. |
+| After sign-out | Before sign-out | Refused. Both images stayed unchanged. |
+| After sign-out | After sign-out | First renewal denied, second renewed, one cleanup completed and both sessions retired. |
+
+Once cleanup completed, the previously valid pending pair was refused without changing its records.
+The disk is independent of the two database restores. Rolling back all
+three together remains outside this guarantee. Missing or inconsistent
+evidence requires the operator to keep access closed.
+
+Using the extracted ZIP's client against the actual gateway on loopback
+with login disabled, health returned 200 and all seven operations
+returned 503. The client stopped at metadata before requesting a key
+or opening a tab. Repeat the closed check on the intended host before
+any real account window.
+No real provider session, installed-browser sign-in or release acceptance
+is claimed. Keep live testing separately authorized and time limited.
+
 #### Coordinated database recovery
 
-December 30, 2026 Eastern. The 0.35.0 test receipt now pins
+December 30, 2026 Eastern. The 0.35.0 test receipt then pinned
 [Platform e587f9f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e587f9f680734a76247a3c4dec55d625aafcdce1).
 [Platform CI 52890965080](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52890965080)
 passed 112 authentication, 28 PostgreSQL, 8 gateway recovery and 43
@@ -1459,8 +1502,8 @@ stopped before listening. These checks are outside the CI count.
 
 This revision has not run on interactive staging. Both databases and the
 independent record could still agree on stale data if restored together.
-The service remains suspended pending independent durable storage, a hosted
-rehearsal, the closed build and real provider qualification.
+The later [hosted exercise](#independent-hosted-recovery) records progress
+on these steps. Real provider qualification is still open.
 
 #### Phase 1 regression evidence on December 30, 2026
 
