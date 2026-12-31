@@ -70,7 +70,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ### PostgreSQL recovery
 
 Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
-user. Check out [Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
+user. Check out [Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
 Build the candidate above. From the extension checkout, run the following
 with the actual Platform path. To include the seven upgrade builds, append
 the same seven ZIP paths as in the preceding command.
@@ -92,11 +92,13 @@ after sign-out, switch, pending revocation and lost replies, with both
 Remember choices. The simultaneous rollback of both SQLite files and the
 offline stop record are specific to the retained SQLite matrix.
 
-This command uses a local checkpoint. The separate
-[hosted trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
-used two projects and a synthetic broker. Verify independent custody and
-safe recovery for the interactive gateway before accepting real accounts. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
-and the [Platform experiment limits](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/590ece82a9cbf3627177229f7a07f9af05494450/experiments/desktop-auth/README.md#postgresql-recovery-experiment).
+This command uses a local checkpoint. The [hosted storage trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
+and [HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
+used two database projects and a simulated identity provider. Both trials
+are closed. Keep the interactive service suspended. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
+and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway).
+Verify independent key custody, operator recovery and both dependency
+installations before a separately authorized provider window.
 
 ### Shared recovery coverage
 

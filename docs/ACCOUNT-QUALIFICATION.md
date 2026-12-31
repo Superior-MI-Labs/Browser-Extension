@@ -1260,7 +1260,7 @@ The initial pairing preceded the hosted trial below.
 
 #### Hosted PostgreSQL trial
 
-December 30, 2026. The 0.35.0 receipt now pins
+December 30, 2026. The 0.35.0 receipt then pinned
 [Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
 [Platform CI 52878929423](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52878929423)
 passed 109 authentication, 22 PostgreSQL and 43 gateway and identity
@@ -1293,12 +1293,47 @@ pairing with the same counts and no failures or skips.
   trial branches were removed. Only the two primary synthetic staging
   databases remain. Keep them separate from all real accounts.
 
-This is evidence for a single writer and a simulated provider. The
-interactive gateway still uses temporary storage and remains suspended.
-No real browser profile was changed. The [next gate](STORAGE-AND-CONNECTIONS.md)
-requires the full gateway HTTP path, host restart with unresolved sign-out,
-role and key rotation, independent custody and real provider acceptance.
-Do not install the trial package or enable sign-in on this evidence.
+That trial used one writer and a simulated provider. The interactive
+gateway revision at that time used temporary storage.
+
+#### Hosted HTTP restart trial
+
+December 30, 2026 Eastern. The 0.35.0 test receipt now pins
+[Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
+[Platform CI 52882270265](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52882270265)
+passed 111 authentication, 22 PostgreSQL, 5 HTTP recovery and 43 identity
+and gateway checks. Local tests rejected an unexpected initial marker,
+wrong key, missing schema, excess privileges and insufficient credential
+lifetime before creating the provider. Losing either database connection
+closed access. All 1,091 [paired executions](#0350-postgresql-pairing)
+passed again without skips. Neither extension ZIP changed.
+
+The isolated Render runner used this revision, restricted temporary logins
+and one disposable branch in each Neon project. Only its health check
+was public. The [process test](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/postgres/README.md#http-process-drill)
+used loopback HTTP and a simulated provider across three gateway processes.
+
+1. The first process admitted two test profiles. It recorded a sign-out
+   while upstream confirmation was unavailable and stopped gracefully.
+2. The second reopened the same ledger, denied the first profile and
+   renewed the second. It retried cleanup automatically. The test verified
+   confirmation for the first and signed the second out before abruptly
+   terminating this process.
+3. The third reopened the ledger and denied both renewals. Independent
+   queries found matching advanced markers, two retained session records
+   and zero pending cleanup, flows or tickets.
+
+After the run the service was suspended, its settings replaced with a
+disabled marker and the deployment rechecked. Both trial logins were
+disabled and both temporary branches removed. Each project retained its
+original qualification branch.
+
+This exercised process replacement on one host. A complete host outage,
+operator recovery and key rotation remain separate checks. The existing
+interactive service stayed suspended on its earlier revision. Review the
+[closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway)
+and [remaining gates](STORAGE-AND-CONNECTIONS.md) before a real provider
+trial. No new installation or live browser login was tested here.
 
 #### Phase 1 regression evidence on December 30, 2026
 

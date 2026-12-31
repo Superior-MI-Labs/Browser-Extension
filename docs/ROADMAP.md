@@ -35,7 +35,7 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Hosted synthetic storage checks passed. Connect the gateway with sign-in disabled, verify restart recovery and verify the exact client with the real provider. |
+| 3. Accounts | Implemented in the isolated candidate | Hosted HTTP recovery passed with synthetic identities. Rehearse operator recovery and rotation, then verify the exact client with the real provider. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
@@ -47,18 +47,20 @@ pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
 **Current development pairing.** The 0.35.0 test receipt pins
-[Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
-[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52878929423)
-passed 109 authentication, 22 PostgreSQL and 43 identity and gateway checks.
-The [hosted trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
-verified separate recovery storage, stale restore rejection, restricted
-roles and direct broker reconnects with a simulated provider. Keep the
-interactive service suspended. The next gate is to connect the actual
-staging gateway to isolated storage with sign-in disabled by default. Then
-exercise a host restart through the full HTTP path.
+[Platform eade613](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/eade613cf78293af59227b1f1450234bb48263e8).
+[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52882270265)
+passed 111 authentication, 22 PostgreSQL, 5 HTTP recovery and 43 identity
+and gateway checks. The [hosted storage trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
+confirmed that an old backup cannot undo sign-out while the checkpoint
+is current. The [hosted HTTP test](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
+verified automatic cleanup and session isolation across two gateway
+process restarts. Both trials used synthetic identities.
+Keep the interactive service suspended. Next, rehearse credential rotation
+and operator recovery with traffic off. Verify the closed service build
+before opening any separate provider trial.
 The test package is unchanged. No installation is requested.
 
-**Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher still uses temporary storage. Durable hosted recovery and live provider acceptance remain open.
+**Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher used temporary storage in that revision. The current candidate requires PostgreSQL when enabled.
 
 **0.35.0 upgrade check.** The [cold-start run](ACCOUNT-QUALIFICATION.md#0350-cold-start-evidence) passed in a disposable profile. The [qualification checklist](RELEASE-QUALIFICATION.md#upgrade-and-recovery-checks) separates the 0.26.0 to 0.35.0 account transition from local-only rollback. Verify the running worker before opening either surface. Require a new login when crossing the account protocol boundary. Keep the original workspace available only to the same verified subject. Automated checks use disposable profiles and a simulated provider.
 

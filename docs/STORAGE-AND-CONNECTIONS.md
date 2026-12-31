@@ -38,15 +38,22 @@ grant even when a connection already exists.
    and runtime roles, timeouts, a single writer and independent key custody.
    Verify effective role privileges on each restore. Keep the original Hub,
    website, production users and unrelated staging databases separate.
-3. **Qualify interactive recovery before inviting users.** Keep the current
+   The [hosted HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
+   also recovered an outstanding sign-out after a graceful exit and denied
+   both retired sessions after an abrupt exit. The interactive service
+   stayed suspended throughout.
+3. **Rehearse operator recovery before inviting users.** Keep the current
    checkpoint outside the database restore boundary. The trial protected
    against a rollback of the ledger alone. The projects share a provider,
    region and administration. A common outage or coordinated rollback
    remains a risk. Measure latency, compute, backup retention and
-   cold starts. Do failure injection only in disposable fixtures. On the
-   host, use clean restarts and an isolated restore into a fresh target
-   with synthetic data and traffic off. Verify that a revoked grant stays
-   revoked, cleanup resumes and no second writer can take over silently.
+   cold starts. Rehearse replacing database credentials and retiring the
+   old encryption key with synthetic data, fresh storage and traffic off.
+   Verify that revoked access stays retired, unfinished provider work is
+   accounted for and only one writer can reopen. Keep failure injection
+   in disposable fixtures. Before opening the interactive service, verify
+   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/eade613cf78293af59227b1f1450234bb48263e8/experiments/desktop-auth/README.md#closed-interactive-gateway)
+   with both dependency lockfiles and no provider or database connection.
    If freshness cannot be established, stop, reconcile outstanding provider
    sessions, retire the old generation and require fresh verification.
 4. **Qualify the assembled desktop.** Automate Chrome and Vivaldi coverage
