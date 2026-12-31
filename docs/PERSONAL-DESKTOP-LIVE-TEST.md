@@ -70,7 +70,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ### PostgreSQL recovery
 
 Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
-user. Check out [Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
+user. Check out [Platform e587f9f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e587f9f680734a76247a3c4dec55d625aafcdce1).
 Build the candidate above. From the extension checkout, run the following
 with the actual Platform path. To include the seven upgrade builds, append
 the same seven ZIP paths as in the preceding command.
@@ -96,14 +96,27 @@ This command uses a local checkpoint. The [hosted storage trial](ACCOUNT-QUALIFI
 and [HTTP restart trial](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
 used two database projects and a simulated identity provider. Both trials
 are closed. Keep the interactive service suspended. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
-and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway).
+and [closed gateway build instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/README.md#closed-interactive-gateway).
 Review the [local rotation checks](ACCOUNT-QUALIFICATION.md#gateway-credential-rotation)
 and the [closed hosted trial](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement).
 The rotation runner had no real provider or interactive sign-in route.
 Never reuse a previous trial window, database login, key or installation
 fixture. The new gateway refuses older windows missing the original seed.
-Verify independent key custody, operator recovery and both dependency
-installations before a separately authorized provider window.
+
+The extension matrix does not exercise the independent recovery file.
+For the [coordinated restore check](ACCOUNT-QUALIFICATION.md#coordinated-database-recovery),
+run the following from the same shell.
+
+```sh
+bash "$pg/disposable.sh" node --test "$pg"/*.test.mjs
+bash "$pg/disposable.sh" node --test "$pg/http-restart.check.mjs"
+```
+
+An enabled interactive gateway requires `SMI_FIRST_PARTY_RECOVERY_FILE`.
+Follow the [provisioning instructions](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#recovering-both-postgresql-databases) for a fresh storage
+generation. Never create the file from restored data. Verify independent
+key and file custody, operator recovery and both dependency installations
+on the host before a separately authorized provider window.
 
 ### Shared recovery coverage
 

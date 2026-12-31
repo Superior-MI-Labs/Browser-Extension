@@ -35,21 +35,21 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Hosted rotation and recovery passed with synthetic profiles. Verify independent custody, the closed build and the exact client with the real provider. |
+| 3. Accounts | Implemented in the isolated candidate | Hosted rotation and local recovery of both databases passed with simulated profiles. Verify independent hosted storage, the closed build and the exact client with the real provider. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
 **Storage decision.** Keep the desktop local by default. Qualify PostgreSQL
-for Platform account continuity first. Keep the current recovery record
-outside the database backup. The [storage and connections plan](STORAGE-AND-CONNECTIONS.md)
+for Platform account continuity first. Keep the recovery record
+outside both database backups. The [storage and connections plan](STORAGE-AND-CONNECTIONS.md)
 records the host trial, release checks and later user-selected file
 pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
 **Current development pairing.** The 0.35.0 test receipt pins
-[Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
-[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52884576711)
-passed 112 authentication, 22 PostgreSQL, 7 gateway recovery and 43 identity
+[Platform e587f9f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e587f9f680734a76247a3c4dec55d625aafcdce1).
+[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52890965080)
+passed 112 authentication, 28 PostgreSQL, 8 gateway recovery and 43 identity
 and gateway checks. The [hosted storage trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
 confirmed that an old backup cannot undo sign-out while the checkpoint
 is current. The [hosted HTTP test](ACCOUNT-QUALIFICATION.md#hosted-http-restart-trial)
@@ -58,9 +58,14 @@ process restarts. Both trials used synthetic identities.
 The [hosted credential rotation](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement)
 preserved a pending sign-out and the unaffected profile across deployments.
 The runner then retired the original storage and passed the HTTP restart
-test under a fresh key. Keep the interactive service suspended while
-verifying independent custody and the recovery procedure. Check the
-closed build before opening a separately authorized provider trial.
+test under a fresh key.
+
+The new [coordinated restore test](ACCOUNT-QUALIFICATION.md#coordinated-database-recovery)
+caught two matching backups that predated a sign-out. The candidate now
+rejects the pair using a separately held record. This passed locally and
+in CI. Keep interactive staging suspended until the host can retain that
+record independently and the recovery procedure has passed there. Check
+the closed build before a separately authorized provider trial.
 The test package is unchanged. No installation is requested.
 
 **Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher used temporary storage in that revision. The current candidate requires PostgreSQL when enabled.

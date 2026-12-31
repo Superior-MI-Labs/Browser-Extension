@@ -15,6 +15,7 @@ another copy will remain.
 | Guest workspace, layout, themes and app files | Desktop, local to this browser profile and partitioned by verified account or guest | Keep local by default. A guest never becomes an account automatically. Warn before destructive removes. |
 | Identity verification | WorkOS and the trusted Platform broker | Verify the provider and canonical subject. Never link by email or display name. |
 | Session authority, one-use handoffs, revocation and cleanup | Platform, encrypted records in a dedicated PostgreSQL database | Keep grants bounded. Recover only with proof of current state. Uncertain provider outcomes remain visible to operators. |
+| Recovery evidence | Platform, separate PostgreSQL checkpoint and an independently retained record of two marker digests | Keep the record outside both restores. Never rebuild it from a recovered database. |
 | Installation proof | Desktop, isolated per installation | Keep keys on the device. A reinstall or missing key requires fresh verification. |
 | Optional settings sync and app records | Later, versioned per-account and per-app data | Explicit enrollment, per-record revisions, conflict handling and deletion propagation. No credentials in backups. |
 | Large files and published assets | Later, user-selected provider or private object storage | Distinguish a reference from a copy. Make publishing and sharing separate decisions. |
@@ -44,17 +45,21 @@ grant even when a connection already exists.
    stayed suspended throughout. The [hosted rotation trial](ACCOUNT-QUALIFICATION.md#hosted-rotation-and-retirement)
    passed across deployments with two new database passwords, followed
    by planned retirement and a fresh key.
-3. **Verify independent recovery before inviting users.** Keep the current
-   checkpoint outside the database restore boundary. The trial protected
-   against a rollback of the ledger alone. The projects share a provider,
-   region and administration. A common outage or coordinated rollback
-   remains a risk. Rehearse recovery when neither project can establish
-   the latest state. Keep access closed until an independent record and
-   provider review establish what can be recovered. If the latest state
-   cannot be verified, reconcile outstanding provider sessions, retire
-   the old generation and require fresh verification.
+3. **Verify independent recovery on the host.** The two database projects
+   share a provider, region and administration. Both can agree on an
+   older state. The [local rehearsal](ACCOUNT-QUALIFICATION.md#coordinated-database-recovery)
+   showed that retaining a small record separately lets the gateway reject
+   that pair. The record cannot recover missing accounts or sign-outs.
+   Follow the [recovery procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#recovering-both-postgresql-databases).
+   Verify a private durable volume, a single writer and independent restore
+   controls on the actual host. Check loss of both database connections,
+   stale and mixed backups, loss of the record and resumption from verified
+   current copies. If all three can roll back together, the test fails.
+   If continuity cannot be verified, keep access closed, reconcile provider
+   sessions, retire the old storage and require fresh verification.
+   The interactive staging service had no persistent disk at review.
    Measure latency, compute, backup retention and
-   cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
+   cold starts. Follow the [rotation procedure](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#credential-rotation-and-retirement)
    with synthetic data and traffic off. A password change preserves the
    original key, seed digest, deadline and ledger. Retiring an encryption
    key requires reconciling outstanding provider activity first, then a
@@ -62,7 +67,7 @@ grant even when a connection already exists.
    Verify that revoked access stays retired, unfinished provider work is
    accounted for and only one writer can reopen. Keep failure injection
    in disposable fixtures. Before opening the interactive service, verify
-   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce/experiments/desktop-auth/README.md#closed-interactive-gateway)
+   its [closed build](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/README.md#closed-interactive-gateway)
    with both dependency lockfiles and no provider or database connection.
 4. **Qualify the assembled desktop.** Automate Chrome and Vivaldi coverage
    wherever possible. Reserve real provider consent for a separately opened,

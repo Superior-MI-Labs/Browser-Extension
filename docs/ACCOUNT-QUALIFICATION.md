@@ -1337,7 +1337,7 @@ trial. No new installation or live browser login was tested here.
 
 #### Gateway credential rotation
 
-December 30, 2026 Eastern. The 0.35.0 receipt pins
+December 30, 2026 Eastern. The 0.35.0 receipt at the time pinned
 [Platform ffd02f3](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/ffd02f3a110dd5c8a8e29ac8c825d1b0974bebce).
 [Platform CI 52884576711](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52884576711)
 passed 112 authentication, 22 PostgreSQL, 7 gateway recovery and 43
@@ -1404,9 +1404,63 @@ disabled and both temporary branches deleted. Each project retained its
 original qualification branch.
 
 This was a controlled retirement with a known checkpoint and a simulated
-provider. Loss of both projects, separate administrative custody, real
+provider. Hosted loss of both projects, separate administrative custody, real
 provider reconciliation and interactive browser acceptance remain open.
 The interactive service stayed suspended on its previous revision.
+
+#### Coordinated database recovery
+
+December 30, 2026 Eastern. The 0.35.0 test receipt now pins
+[Platform e587f9f](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/e587f9f680734a76247a3c4dec55d625aafcdce1).
+[Platform CI 52890965080](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52890965080)
+passed 112 authentication, 28 PostgreSQL, 8 gateway recovery and 43
+identity and gateway checks.
+
+With disposable PostgreSQL and a simulated provider, the previous gateway
+accepted two matching snapshots from before a sign-out. Their agreement
+could not establish when the last write occurred. The interactive candidate
+now checks an [independent recovery record](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e587f9f680734a76247a3c4dec55d625aafcdce1/experiments/desktop-auth/postgres/README.md#recovering-both-postgresql-databases) containing only
+the initial and latest marker digests. The record advances before the
+database commits. A crash between those writes can leave sign-in unavailable
+until an operator resolves the discrepancy.
+
+| Exercise | Result in isolation |
+| --- | --- |
+| Both database connections ended during a pending sign-out | Gateway stopped serving account requests. |
+| Older matching copies, either mixed pair or missing record | Startup refused before contacting the provider. |
+| Current copies restored with the original record | Pending cleanup completed once. The signed-out profile could not renew and the other could. |
+| Both profiles signed out | Previously current backups were refused. The latest copies denied both renewals. |
+| Lost the record while serving | Requests stayed closed even after the file returned. A verified restart was required. |
+
+All 1,091 [paired executions](#0350-postgresql-pairing) passed locally
+with the packaged client and seven earlier archives. The counts were
+353 with SQLite, 377 with retained SQLite and 361 with PostgreSQL.
+Both extension ZIPs were byte-identical to the previous builds. These
+client tests check the broker and existing storage layouts. The Platform
+process suite separately exercises the new recovery record.
+
+Three additional local checks stopped a disposable PostgreSQL server
+immediately, with both databases on that server and the file kept outside
+it. After a committed sign-out, recovery retained pending cleanup, denied
+the retired session and renewed the other profile. Two more runs stopped
+the server during sign-out, first just after the file update and then,
+in a fresh test, after the database checkpoint update. In both cases the
+gateway did not acknowledge sign-out or contact the provider for cleanup.
+After database recovery, two consecutive attempts to reopen each
+inconsistent set failed. An operator still needs to resolve those outcomes.
+
+In a separate local rehearsal with all recovery evidence unavailable, the
+operator reconciled the two known simulated provider sessions, retired the
+old storage and provisioned a new pair, key and record. Both old handles and
+the old key failed. Fresh verification worked. The actual launcher also ran
+locally with missing, disabled and expired activation. Health returned 200
+and all seven operations returned 503 each time. Incomplete activation
+stopped before listening. These checks are outside the CI count.
+
+This revision has not run on interactive staging. Both databases and the
+independent record could still agree on stale data if restored together.
+The service remains suspended pending independent durable storage, a hosted
+rehearsal, the closed build and real provider qualification.
 
 #### Phase 1 regression evidence on December 30, 2026
 
