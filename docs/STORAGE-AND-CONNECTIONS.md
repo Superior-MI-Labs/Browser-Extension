@@ -32,18 +32,17 @@ grant even when a connection already exists.
    with disposable PostgreSQL and both SQLite layouts, synthetic identities
    and the packaged client. Include browser rollback, dropped replies,
    changed account, logout, pending revocation, upgrades and storage loss.
-2. **Qualify the host with synthetic data first.** Prefer a fresh, isolated
-   Neon Free PostgreSQL project for the next trial. Compare with Render
-   Postgres if a private network or simpler operations justify the cost.
-   Use a direct TLS connection, least-privilege runtime role separate from
-   migrations, timeouts, a single writer and independent key custody. Log
-   only finite event names. Keep the existing Hub, website, production
-   accounts and unrelated staging data out of this trial.
-3. **Prove recovery before inviting users.** Keep an independent trusted
-   record of the current database generation outside its restore boundary.
-   Test whether a second, separately permissioned project can meet that
-   requirement for a staging restore. A common administrator or common
-   outage remains a risk. Measure latency, compute, backup retention and
+2. **Hosted synthetic trial passed.** The [account qualification record](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
+   covers a separate Render probe and two isolated Neon projects, one for
+   the ledger and one for the checkpoint. Use direct TLS, separate migration
+   and runtime roles, timeouts, a single writer and independent key custody.
+   Verify effective role privileges on each restore. Keep the original Hub,
+   website, production users and unrelated staging databases separate.
+3. **Qualify interactive recovery before inviting users.** Keep the current
+   checkpoint outside the database restore boundary. The trial protected
+   against a rollback of the ledger alone. The projects share a provider,
+   region and administration. A common outage or coordinated rollback
+   remains a risk. Measure latency, compute, backup retention and
    cold starts. Do failure injection only in disposable fixtures. On the
    host, use clean restarts and an isolated restore into a fresh target
    with synthetic data and traffic off. Verify that a revoked grant stays

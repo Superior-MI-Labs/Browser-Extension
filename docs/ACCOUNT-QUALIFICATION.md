@@ -1230,7 +1230,7 @@ alone is insufficient. Never change the operator's browser from CI.
 
 #### 0.35.0 PostgreSQL pairing
 
-The same test package now pairs with [Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
+The initial PostgreSQL test paired the same package with [Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
 [Run 52874927185](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52874927185)
 passed 109 desktop authentication checks, 13 PostgreSQL cases and 43
 gateway and identity checks. The runtime ZIPs remained byte-identical.
@@ -1255,10 +1255,50 @@ transaction could commit. After database restart the revoked session was
 absent, the second session and cleanup remained and a repeated proof was
 refused. This separate drill is outside the CI counts.
 
-All provider responses in these exercises were simulated. No database
-or recovery record was provisioned on the host. The [remaining gates](STORAGE-AND-CONNECTIONS.md)
-include independent checkpoint custody, hosted restart, current provider
-behavior and final browser qualification.
+All provider responses in these local exercises were simulated.
+The initial pairing preceded the hosted trial below.
+
+#### Hosted PostgreSQL trial
+
+December 30, 2026. The 0.35.0 receipt now pins
+[Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
+[Platform CI 52878929423](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52878929423)
+passed 109 authentication, 22 PostgreSQL and 43 gateway and identity
+checks. Both extension ZIPs were byte-identical to the prior candidate.
+The [local matrices](#0350-postgresql-pairing) were repeated on this
+pairing with the same counts and no failures or skips.
+
+- Two Neon PostgreSQL 17 staging projects separated encrypted records
+  from a recovery marker. A local broker produced synthetic encrypted
+  states. Restores to the recorded WAL positions on either side of a
+  sign-out returned the expected data. After reloading those rows the
+  broker refused the stale copy, denied the revoked profile on the current
+  copy, renewed the second profile and resolved pending cleanup.
+- Two extra trial branches created at times before the application
+  schemas existed contained unexpected administrator privileges on roles
+  with the intended names. Neither was used by the runner. Both were
+  removed. The sources, data restores and replacement branches had the
+  intended restrictions. The [runtime guard](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/590ece82a9cbf3627177229f7a07f9af05494450/experiments/desktop-auth/postgres/role-check.mjs)
+  now checks membership, effective privileges, role attributes, expiry
+  and database identity. A provider-wide cause has not been established.
+- In a separate direct trial the exact reviewed Platform revision ran on
+  an isolated Render service using restricted, time-limited logins, TLS
+  and two disposable branches. It reconnected after an unconfirmed
+  upstream sign-out, denied renewal to that profile, renewed the other,
+  retried the first cleanup and retired both. A further reconnect denied
+  both. The success event was corroborated by matching advanced markers
+  and zero remaining cleanup tasks, authorization flows or handoffs.
+- The temporary runner was suspended. Its trial settings were cleared
+  without another deployment and both logins were disabled. All six
+  trial branches were removed. Only the two primary synthetic staging
+  databases remain. Keep them separate from all real accounts.
+
+This is evidence for a single writer and a simulated provider. The
+interactive gateway still uses temporary storage and remains suspended.
+No real browser profile was changed. The [next gate](STORAGE-AND-CONNECTIONS.md)
+requires the full gateway HTTP path, host restart with unresolved sign-out,
+role and key rotation, independent custody and real provider acceptance.
+Do not install the trial package or enable sign-in on this evidence.
 
 #### Phase 1 regression evidence on December 30, 2026
 

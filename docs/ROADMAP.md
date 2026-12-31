@@ -35,25 +35,28 @@ The goal is for an independent creator to ship a useful application, update it a
 | Milestone | Status | Evidence still needed |
 | --- | --- | --- |
 | 1, 2, 4–8 | Local checkpoints passed | Repeat on the assembled release candidate. |
-| 3. Accounts | Implemented in the isolated candidate | Qualify storage and recovery on the chosen host, repeat restart privacy checks on the final package and verify the current client with the real provider. |
+| 3. Accounts | Implemented in the isolated candidate | Hosted synthetic storage checks passed. Connect the gateway with sign-in disabled, verify restart recovery and verify the exact client with the real provider. |
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
 **Storage decision.** Keep the desktop local by default. Qualify PostgreSQL
 for Platform account continuity first. Keep the current recovery record
 outside the database backup. The [storage and connections plan](STORAGE-AND-CONNECTIONS.md)
-defines the next host trial, release checks and later user-selected file
+records the host trial, release checks and later user-selected file
 pilot. Connecting a service will require separate consent. Nothing in this
 plan enables automatic uploads or changes the website.
 
 **Current development pairing.** The 0.35.0 test receipt pins
-[Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
-[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52874927185)
-passed 109 authentication, 13 PostgreSQL and 43 identity and gateway checks.
-[PostgreSQL recovery](PERSONAL-DESKTOP-LIVE-TEST.md#postgresql-recovery)
-uses a temporary server and a separate local checkpoint. The next gate
-is proving recovery with independently retained state on the selected host.
-No hosted storage, rollout or manual installation is enabled by this pairing.
+[Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
+[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52878929423)
+passed 109 authentication, 22 PostgreSQL and 43 identity and gateway checks.
+The [hosted trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
+verified separate recovery storage, stale restore rejection, restricted
+roles and direct broker reconnects with a simulated provider. Keep the
+interactive service suspended. The next gate is to connect the actual
+staging gateway to isolated storage with sign-in disabled by default. Then
+exercise a host restart through the full HTTP path.
+The test package is unchanged. No installation is requested.
 
 **Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher still uses temporary storage. Durable hosted recovery and live provider acceptance remain open.
 

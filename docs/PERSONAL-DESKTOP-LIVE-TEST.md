@@ -70,7 +70,7 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
 ### PostgreSQL recovery
 
 Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
-user. Check out [Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
+user. Check out [Platform 590ece8](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/590ece82a9cbf3627177229f7a07f9af05494450).
 Build the candidate above. From the extension checkout, run the following
 with the actual Platform path. To include the seven upgrade builds, append
 the same seven ZIP paths as in the preceding command.
@@ -92,10 +92,11 @@ after sign-out, switch, pending revocation and lost replies, with both
 Remember choices. The simultaneous rollback of both SQLite files and the
 offline stop record are specific to the retained SQLite matrix.
 
-The independent checkpoint is local test infrastructure. A hosted service
-must verify independent custody and establish a safe recovery procedure
-before accepting a real account. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
-and the [Platform experiment limits](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/11f0323c7beb121623ec47877f21d24673fca5a5/experiments/desktop-auth/README.md#postgresql-recovery-experiment).
+This command uses a local checkpoint. The separate
+[hosted trial](ACCOUNT-QUALIFICATION.md#hosted-postgresql-trial)
+used two projects and a synthetic broker. Verify independent custody and
+safe recovery for the interactive gateway before accepting real accounts. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
+and the [Platform experiment limits](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/590ece82a9cbf3627177229f7a07f9af05494450/experiments/desktop-auth/README.md#postgresql-recovery-experiment).
 
 ### Shared recovery coverage
 
