@@ -1,5 +1,5 @@
 // Standalone qualification only. Run after building the staging archive:
-// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip]
+// node tests/paired-recovery.mjs /path/to/Superior-MI-Platform [--retained | --postgres] [--release-check] [0.28.0.zip] [0.29.0.zip] [0.30.0.zip] [0.31.0.zip] [0.32.0.zip] [0.33.0.zip] [0.34.0.zip]
 // Use Node 24 and Python 3. No hosted services, credentials or runtime imports
 // from a sibling checkout. Copy only reviewed gateway bytes into a disposable root.
 import {test,after} from 'node:test';
@@ -16,16 +16,21 @@ import {execFileSync} from 'node:child_process';
 const platform=process.argv[2];
 const args=process.argv.slice(3);
 const retained=args.includes('--retained'),release=args.includes('--release-check');
-const archives=args.filter(v=>!['--retained','--release-check'].includes(v));
+const postgres=args.includes('--postgres');
+assert.ok(!(postgres&&retained),'Choose one storage backend');
+const archives=args.filter(v=>!['--retained','--postgres','--release-check'].includes(v));
 assert.ok(platform,'Pass the reviewed Platform checkout as the first argument');
 const root=mkdtempSync(join(tmpdir(),'desktop-pair-'));
 after(()=>rmSync(root,{recursive:true,force:true}));
 const sha256=b=>createHash('sha256').update(b).digest('hex');
+if(postgres)mkdirSync(join(root,'postgres'));
 const files={
+ 'ledger-codec':'8c5a68b816618a5708fd475f360dc26330f58bbc156d89af6ee095fc945b0633',
+ ...postgres?{'postgres/ledger':'bdb5928ad2e7ef59a80c1cce5308675ab0daf1522a15ee04fd543d191e00b461','postgres/test-cluster':'f6eeca53500505e46301909332ace5f87fa7e1fe5a69aa2e35078d69b99cfef7'}:{},
  contract:'664a6ff3bd69975517504d46f4a2e144b1b0a301a81910568081f616384a455f',
  diagnostic:'1312b56cf5316d07cca953a92bb3a045dc644125970a0d352daf4b76c4fb6bdd',
- broker:'2a7724766521ec50c20e8a902e2f0435a15f0c6ad0eab1c9716c37dedbb9b428',
- ledger:'70bc12782adef515142c507c0e041f250237355711fb66bfefc75186185667a4',
+ broker:'b2b17f855f90e44a32c9168ac16e0b92b1d2031d5ead1973906c659b89538236',
+ ledger:'4414819ea2326a0346f2873ae236a245dca1195a8213ebc19ae5d2561d3ce25f',
  http:'1828659953b610779a68641c620156b7a4c28922efda667e5be74806fa9d2a08'
 };
 for(const [name,hash] of Object.entries(files)){
@@ -33,10 +38,19 @@ for(const [name,hash] of Object.entries(files)){
  assert.equal(sha256(bytes),hash,'Review Platform source before updating the pin for '+name);
  writeFileSync(join(root,name+'.mjs'),bytes);
 }
+let Client;
+if(postgres){
+ const pgDir=join(platform,'experiments','desktop-auth','postgres');
+ for(const [name,hash] of Object.entries({'package.json':'b021e4b5269a22b23bf4dbcce84936ff6206ebc5c4b78fb8866d5b2a3219d18a','package-lock.json':'2566d64aa73f7bf972314a53388ac6a069d6f462cacd4b2075679d236e30506e'})){
+  assert.equal(sha256(readFileSync(join(pgDir,name))),hash,'Review the PostgreSQL test dependency lock');
+ }
+ // Only the npm ci test dependency runs outside the reviewed copy.
+ ({Client}=await import(pathToFileURL(join(pgDir,'node_modules/pg/esm/index.mjs')).href));
+}
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const receipt=JSON.parse(readFileSync(join(dist,'first-party-test-receipt.json')));
-assert.equal(receipt.gatewayCommit,'101cf41587163eae7f9df4f3af4b94b9c3f0b2c3');
-assert.equal(receipt.gatewayCI,52862184791);
+assert.equal(receipt.gatewayCommit,'11f0323c7beb121623ec47877f21d24673fca5a5');
+assert.equal(receipt.gatewayCI,52874927185);
 const binding=JSON.parse(readFileSync(new URL('../qualification/first-party-desktop-binding.json',import.meta.url)));
 assert.equal(receipt.gatewayCommit,binding.gatewayCommit);
 assert.equal(receipt.gatewayCI,binding.gatewayCI);
@@ -47,6 +61,7 @@ assert.equal(sha256(readFileSync(zip)),receipt.sha256);
 writeFileSync(join(root,'package.json'),'{"type":"module"}');
 execFileSync('python3',['-m','zipfile','-e',zip,join(root,'package')]);
 const load=name=>import(pathToFileURL(join(root,name)).href);
+const {createTestCluster}=postgres?await load('postgres/test-cluster.mjs'):{};
 const {createBroker}=await load('broker.mjs');
 const {createLedger,provisionRetainedLedger,openRetainedLedger}=await load('ledger.mjs');
 const {createDesktopAuthHttp}=await load('http.mjs');
@@ -103,7 +118,7 @@ async function fixture(t,build=currentBuild){
  let time=Date.now(),now=()=>time,expiresAt=time+1800000,subject='user_A';
  const local=join(dir,'local'),separate=join(dir,'separate');
  mkdirSync(local);mkdirSync(separate);
- let ledger,server,db=join(local,'original.db'),checkpointPath=join(separate,'original.db'),scheduled=[],visits=0;
+ let ledger,pgCluster,server,db=join(local,'original.db'),checkpointPath=join(separate,'original.db'),scheduled=[],visits=0;
  const sessions=new Map(),revoked=[],operations=[];
  const diagnostics=[];
  const reviews=()=>diagnostics.filter(e=>e==='provider-review-required').length;
@@ -128,7 +143,7 @@ async function fixture(t,build=currentBuild){
    server=null;
   }
   if(planned)stopRecord=ledger.stopForRestore();
-  else ledger?.close();
+  else await ledger?.close();
   ledger=null;
  }
  t.after(()=>close());
@@ -138,10 +153,13 @@ async function fixture(t,build=currentBuild){
   // No ordinary restart or failed open is allowed to provision missing files.
   if(loss){db=join(local,'replacement.db');checkpointPath=join(separate,'replacement.db');secret=randomBytes(32)}
   const opts={path:db,checkpointPath,secret,now};
-  if(!retained)ledger=createLedger({path:db,secret,now});
+  if(postgres){
+   if(first||loss)pgCluster=createTestCluster(t,Client);
+   ledger=await pgCluster.open({secret,now,provision:first||loss});
+  }else if(!retained)ledger=createLedger({path:db,secret,now});
   else if(first||loss)ledger=provisionRetainedLedger(opts);
   else ledger=openRetainedLedger(opts,evidence);
-  const broker=createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
+  const broker=await createBroker({ledger,provider,subjects:['user_A','user_B'],now,expiresAt,
    report:event=>diagnostics.push(event),schedule:(fn,delay)=>scheduled.push({fn,due:time+delay})});
   server=createDesktopAuthHttp({broker,now,expectedHost:'localhost'});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -242,6 +260,7 @@ async function fixture(t,build=currentBuild){
   // The controller holds only the most recent stop record. It is never
   // copied into either backup, the extension or a provider response.
   async snapshot(whole=false){
+   if(postgres){await close();await pgCluster.snapshot();return restart()}
    await close(whole);copyFileSync(db,db+'.old');
    if(retained)copyFileSync(checkpointPath,db+'.old.checkpoint');
    if(whole)await restart(false,false,stopRecord);
@@ -249,6 +268,7 @@ async function fixture(t,build=currentBuild){
    stopRecord=undefined;
   },
   async restoreOlder(whole=false){
+   if(postgres){await close();await pgCluster.restoreOlder();return restart()}
    await close(whole);copyFileSync(db,db+'.latest');copyFileSync(db+'.old',db);
    if(retained)copyFileSync(db+'.old.checkpoint',db+'.checkpoint');
    if(whole){
@@ -258,6 +278,7 @@ async function fixture(t,build=currentBuild){
    }else await restart();
   },
   async restoreLatest(whole=false){
+   if(postgres){await close();await pgCluster.restoreLatest();return restart()}
    await close();copyFileSync(db+'.latest',db);
    if(whole){
     copyFileSync(db+'.latest.checkpoint',checkpointPath);
@@ -699,7 +720,7 @@ for(const remember of [false,true]){
 // The profile and the application backup can both be stale. Keep the
 // retained checkpoint outside both, then restore both server files with
 // only the current stop record kept separate. Never listen on mismatch.
-if(retained)for(const whole of [false,true])for(const remember of [false,true])for(const action of ['signOut','switch','pending','lost-reply']){
+if(retained||postgres)for(const whole of (postgres?[false]:[false,true]))for(const remember of [false,true])for(const action of ['signOut','switch','pending','lost-reply']){
  test('old browser and '+(whole?'two restored server files':'application backup')+' after '+action+', Remember '+remember,async t=>{
   const f=await fixture(t);
   assert.ok((await f.run('signIn',{remember})).ok);

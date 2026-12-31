@@ -67,7 +67,39 @@ node tests/paired-recovery.mjs /path/to/Superior-MI-Platform --retained \
   /path/to/0.34.0/dist/superior-mi-desktop-first-party-test.zip
 ```
 
-The paired runner checks the gateway and CI pins, five module digests
+### PostgreSQL recovery
+
+Use Node 24, Python 3 and local PostgreSQL server binaries as a non-root
+user. Check out [Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
+Build the candidate above. From the extension checkout, run the following
+with the actual Platform path. To include the seven upgrade builds, append
+the same seven ZIP paths as in the preceding command.
+
+```sh
+platform=/path/to/Superior-MI-Platform
+pg="$platform/experiments/desktop-auth/postgres"
+npm ci --prefix "$pg" --ignore-scripts --no-audit --no-fund
+bash "$pg/disposable.sh" node tests/paired-recovery.mjs "$platform" --postgres --release-check
+```
+
+The wrapper starts and removes a private loopback cluster with temporary
+credentials. Do not supply a database URL. Each case uses a fresh schema
+and a checkpoint in a separate temporary directory. The runner checks
+both extra module digests and the dependency manifests before importing
+the test driver. Use exactly one backend per invocation. The PostgreSQL
+matrix adds eight cases pairing a stale browser and an older database
+after sign-out, switch, pending revocation and lost replies, with both
+Remember choices. The simultaneous rollback of both SQLite files and the
+offline stop record are specific to the retained SQLite matrix.
+
+The independent checkpoint is local test infrastructure. A hosted service
+must verify independent custody and establish a safe recovery procedure
+before accepting a real account. Read the [storage plan](STORAGE-AND-CONNECTIONS.md)
+and the [Platform experiment limits](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/11f0323c7beb121623ec47877f21d24673fca5a5/experiments/desktop-auth/README.md#postgresql-recovery-experiment).
+
+### Shared recovery coverage
+
+The paired runner checks the gateway and CI pins, six shared module digests
 and the ZIP receipt. Its 157 base scenarios cover stale browser and database
 copies, dropped replies, restart during provider outages, retry timing,
 consent, sign-out, themes, clock changes, delayed wakeups and simultaneous

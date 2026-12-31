@@ -1228,6 +1228,38 @@ profile and requires the replacement worker to respond both immediately
 after Reload and on the following cold start. A visible Reload button
 alone is insufficient. Never change the operator's browser from CI.
 
+#### 0.35.0 PostgreSQL pairing
+
+The same test package now pairs with [Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
+[Run 52874927185](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52874927185)
+passed 109 desktop authentication checks, 13 PostgreSQL cases and 43
+gateway and identity checks. The runtime ZIPs remained byte-identical.
+The receipt pins a new gateway revision and run. The installed 0.26.0
+test client is still on the earlier protocol.
+
+Reproduce the [paired tests](PERSONAL-DESKTOP-LIVE-TEST.md#postgresql-recovery)
+with the seven previous V8 archives and `--release-check`. The same tests
+run against multiple backends. Counts below are executions per backend.
+
+| Local backend | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| SQLite, adjacent checkpoint | 353 | 0 | 0 |
+| SQLite, retained checkpoint | 377 | 0 | 0 |
+| PostgreSQL 17, separate local checkpoint | 361 | 0 | 0 |
+
+In an additional local crash drill, a disposable PostgreSQL cluster
+committed a revocation, a pending cleanup and a one-use proof. The next
+transaction tried to reverse the revocation and remove the other session
+and cleanup. The controller stopped that cluster immediately before the
+transaction could commit. After database restart the revoked session was
+absent, the second session and cleanup remained and a repeated proof was
+refused. This separate drill is outside the CI counts.
+
+All provider responses in these exercises were simulated. No database
+or recovery record was provisioned on the host. The [remaining gates](STORAGE-AND-CONNECTIONS.md)
+include independent checkpoint custody, hosted restart, current provider
+behavior and final browser qualification.
+
 #### Phase 1 regression evidence on December 30, 2026
 
 [The first run](https://github.com/Superior-MI-Labs/Browser-Extension/actions/runs/52815848666) stopped in an existing switch check. It read the outgoing signed-in page while Chromium was replacing it. The test now waits for main-frame navigation and checks a new action revision, the expected worker identity and the visible label after each completed switch. No account runtime or permission changes.

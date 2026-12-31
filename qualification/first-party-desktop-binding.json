@@ -9,6 +9,6 @@
   "clientId": "client_01MAW4ZCZMYD1D23ZV2Q90CJ4Z",
   "providerCallback": "https://superior-mi-desktop-account-staging.onrender.com/desktop-auth/callback",
   "protocol": "smi.desktop-auth.v8",
-  "gatewayCommit": "101cf41587163eae7f9df4f3af4b94b9c3f0b2c3",
-  "gatewayCI": 52862184791
+  "gatewayCommit": "11f0323c7beb121623ec47877f21d24673fca5a5",
+  "gatewayCI": 52874927185
 }

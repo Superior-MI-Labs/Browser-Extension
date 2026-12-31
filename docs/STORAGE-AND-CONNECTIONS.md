@@ -1,0 +1,113 @@
+# Desktop storage and connections
+
+December 30, 2026 · [Desktop Engine roadmap](ROADMAP.md#phase-1-status)
+
+The immediate job is to keep a remembered desktop private across a restart
+and keep a signed-out desktop signed out after a restore. People should be
+able to use a local desktop without connecting a cloud drive. When a person
+chooses to move a file, show where it will go, who can access it and whether
+another copy will remain.
+
+## What belongs where
+
+| Data | Owner and location | Recovery rule |
+| --- | --- | --- |
+| Guest workspace, layout, themes and app files | Desktop, local to this browser profile and partitioned by verified account or guest | Keep local by default. A guest never becomes an account automatically. Warn before destructive removes. |
+| Identity verification | WorkOS and the trusted Platform broker | Verify the provider and canonical subject. Never link by email or display name. |
+| Session authority, one-use handoffs, revocation and cleanup | Platform, encrypted records in a dedicated PostgreSQL database | Keep grants bounded. Recover only with proof of current state. Uncertain provider outcomes remain visible to operators. |
+| Installation proof | Desktop, isolated per installation | Keep keys on the device. A reinstall or missing key requires fresh verification. |
+| Optional settings sync and app records | Later, versioned per-account and per-app data | Explicit enrollment, per-record revisions, conflict handling and deletion propagation. No credentials in backups. |
+| Large files and published assets | Later, user-selected provider or private object storage | Distinguish a reference from a copy. Make publishing and sharing separate decisions. |
+| Connected accounts and grants | Later, Platform with provider-specific adapters | Credentials stay server-side. Check the user, app, workspace, operation, resource and current grant at every use. |
+
+A successful login grants no file, email, repository, publishing or device
+permissions. A connected account can differ from the login account. The
+provider's own access check is still required. A second app needs its own
+grant even when a connection already exists.
+
+## Phase 1 · complete the account and release checks
+
+1. **Prove the storage contract locally.** Keep one broker and one encrypted
+   record format. Run the [paired recovery matrix](PERSONAL-DESKTOP-LIVE-TEST.md#postgresql-recovery)
+   with disposable PostgreSQL and both SQLite layouts, synthetic identities
+   and the packaged client. Include browser rollback, dropped replies,
+   changed account, logout, pending revocation, upgrades and storage loss.
+2. **Qualify the host with synthetic data first.** Prefer a fresh, isolated
+   Neon Free PostgreSQL project for the next trial. Compare with Render
+   Postgres if a private network or simpler operations justify the cost.
+   Use a direct TLS connection, least-privilege runtime role separate from
+   migrations, timeouts, a single writer and independent key custody. Log
+   only finite event names. Keep the existing Hub, website, production
+   accounts and unrelated staging data out of this trial.
+3. **Prove recovery before inviting users.** Keep an independent trusted
+   record of the current database generation outside its restore boundary.
+   Test whether a second, separately permissioned project can meet that
+   requirement for a staging restore. A common administrator or common
+   outage remains a risk. Measure latency, compute, backup retention and
+   cold starts. Do failure injection only in disposable fixtures. On the
+   host, use clean restarts and an isolated restore into a fresh target
+   with synthetic data and traffic off. Verify that a revoked grant stays
+   revoked, cleanup resumes and no second writer can take over silently.
+   If freshness cannot be established, stop, reconcile outstanding provider
+   sessions, retire the old generation and require fresh verification.
+4. **Qualify the assembled desktop.** Automate Chrome and Vivaldi coverage
+   wherever possible. Reserve real provider consent for a separately opened,
+   bounded trial with the exact reviewed build. Verify both views, guest and
+   account isolation, Remember on and off, cancellation, lock, same and
+   alternate account unlock, restart, lost responses and provider sign-out.
+   Record provider evidence separately from browser observations.
+5. **Finish milestones 9 and 10.** Check keyboard and focus behavior,
+   screen reader feedback, contrast, security, clean installation, upgrade,
+   rollback and reproducibility. Use the final distribution identity and
+   provide recovery instructions. Keep release acceptance explicit.
+
+Start with zero added recurring cost. The existing Render service and its
+plan are independent from Desktop staging. A compute upgrade alone does
+not establish persistence. Recheck quotas and forecast compute, egress,
+backups and recovery storage before provisioning. No paid fallback or
+automatic plan upgrade. Defer storage for user files until there is a real
+workload. Recheck the [Neon limits](https://neon.com/pricing) and
+[Render storage behavior](https://render.com/docs/disks) when choosing a host.
+
+## After Phase 1 · connect services without giving apps the keys
+
+These items extend the existing phases and remain proposals. They do not
+add browser permissions or start other repositories.
+
+- **Phase 2, Framework.** Specify a resource reference, provider account,
+  revision, allowed actions, user-visible destination, expiry and a way to
+  revoke access. Define separate operations for open, create, update, share,
+  publish and delete. Use the same concepts across independent hosts.
+- **Phase 3, SDK and Registry.** Provide a simulated provider and conformance
+  tests. Require apps to declare each operation. Display permission changes
+  before updates take effect. A manifest explains a request. The resource
+  owner makes the authorization decision.
+- **Phase 4, first file pilot.** Start with a local export and import of an
+  appearance preset. Then allow a user to save one copy in Google Drive and
+  pick a file to import. Prefer the narrow
+  [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+  Validate the schema and size, preview differences and allow cancellation.
+  Reject executable content. Never export keys, login handles, browser
+  history or unrelated workspace data.
+- **Phases 4–5, connections.** Put account status in one place. Give people
+  a separate Connections view listing the service, selected account, apps
+  with access, approved actions, last use and Disconnect. On disconnect,
+  deny new operations immediately, stop scheduled work, revoke provider
+  access when supported and track unresolved revocation. Explain which
+  exported copies remain. Test multiple accounts and cross-account
+  switching before adding OneDrive, Dropbox or a self-hosted provider.
+- **Later service pilots.** GitHub can start with read access to selected
+  repositories. Gmail needs an independent use case, consent and review.
+  Treat reading mail, drafting and sending as separate permissions. Evaluate
+  managed token handling against direct provider adapters on scope,
+  revocation, cost and portability. Keep a single grant policy either way.
+- **Phase 6, hosting.** Add managed object storage only when a hosting or
+  publishing pilot needs it. Separate private drafts from published versions,
+  meter storage and transfer, and test export, deletion and rollback. Keep
+  account recovery independent of any user's drive or hosted website.
+
+**Sync comes after file export.** Saving a copy is a one-time transfer.
+Sync is ongoing permission. Show the last successful revision, preserve
+both edits on a conflict, handle offline changes and stop on revoked access.
+A synchronized deletion can propagate everywhere, so keep backup retention
+and recovery separate from sync.

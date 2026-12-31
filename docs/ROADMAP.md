@@ -39,7 +39,23 @@ The goal is for an independent creator to ship a useful application, update it a
 | 9. Qualification | Automated coverage and earlier operator observations | Run the final integrated account, security, accessibility, upgrade and browser checks on the exact package. |
 | 10. Release | Pending | Verify release identity, reproducible package, installation and rollback, notes and explicit acceptance. |
 
-**Latest development pairing.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher still uses temporary storage. Durable hosted recovery and live provider acceptance remain open.
+**Storage decision.** Keep the desktop local by default. Qualify PostgreSQL
+for Platform account continuity first. Keep the current recovery record
+outside the database backup. The [storage and connections plan](STORAGE-AND-CONNECTIONS.md)
+defines the next host trial, release checks and later user-selected file
+pilot. Connecting a service will require separate consent. Nothing in this
+plan enables automatic uploads or changes the website.
+
+**Current development pairing.** The 0.35.0 test receipt pins
+[Platform 11f0323](https://github.com/Superior-MI-Labs/Superior-MI-Platform/commit/11f0323c7beb121623ec47877f21d24673fca5a5).
+[Platform CI](https://github.com/Superior-MI-Labs/Superior-MI-Platform/actions/runs/52874927185)
+passed 109 authentication, 13 PostgreSQL and 43 identity and gateway checks.
+[PostgreSQL recovery](PERSONAL-DESKTOP-LIVE-TEST.md#postgresql-recovery)
+uses a temporary server and a separate local checkpoint. The next gate
+is proving recovery with independently retained state on the selected host.
+No hosted storage, rollout or manual installation is enabled by this pairing.
+
+**Earlier recovery evidence.** The [0.34.0 protective lock](ACCOUNT-QUALIFICATION.md#v8-protective-lock-0340) saves a protective lock before opening the account. All 24 [restart checks](PERSONAL-DESKTOP-LIVE-TEST.md#restart-privacy-release-check) passed in each layout, including the six failures from 0.33.0. An uncertain close can require another verification. The [gateway shutdown tests](ACCOUNT-QUALIFICATION.md#v8-gateway-shutdown-with-0340) passed with both storage layouts. The staging launcher still uses temporary storage. Durable hosted recovery and live provider acceptance remain open.
 
 **0.35.0 upgrade check.** The [cold-start run](ACCOUNT-QUALIFICATION.md#0350-cold-start-evidence) passed in a disposable profile. The [qualification checklist](RELEASE-QUALIFICATION.md#upgrade-and-recovery-checks) separates the 0.26.0 to 0.35.0 account transition from local-only rollback. Verify the running worker before opening either surface. Require a new login when crossing the account protocol boundary. Keep the original workspace available only to the same verified subject. Automated checks use disposable profiles and a simulated provider.
 
