@@ -53,6 +53,52 @@ store covering all outstanding work, provider checks, reconciliation after
 lost replies and their own multi-account tests. No provider access, automatic
 sync, data backup or production changes are enabled by this work.
 
+## Paired connection rehearsal
+
+The [paired runner](../tests/paired-connections.mjs) now exercises the
+Desktop theme format against the pinned Platform delegation model and its
+encrypted transaction code. It runs on disposable data with simulated
+identity and provider responses. This leaves Desktop 0.41.0, the Platform
+package, the development gateway and their permissions unchanged.
+
+| Situation | Observed behavior in the rehearsal |
+| --- | --- |
+| Approve a transfer | Bind one account, consent, session, workspace, app, file, revision, action and deadline. Record the approved upload digest without saving its contents. |
+| Two requests race | Commit a single claim before provider contact. A crash can leave the outcome unknown. Check the destination before considering another create. |
+| Disconnect | Commit local denial and a pending revocation together across the selected connection’s workspaces. Other accounts stay independent. Discard late reads. |
+| Provider or receipt fails | Keep denying access through restart. Retry the same revocation only with a provider that supports exact idempotent revocation. Never retry the file transfer automatically. |
+| Restore an old database | A separately retained checkpoint rejects the old state. A coordinated rollback of all evidence needs independent reconciliation. |
+
+Run with Node 24 and a separate, verified checkout of
+[Platform e12768e](https://github.com/Superior-MI-Labs/Superior-MI-Platform/tree/e12768e83373328a73a3c8d9436ae5ab5d85df04).
+The runner checks source and dependency pins. From the extension root, run
+the SQLite command on its own or the PostgreSQL steps on a disposable host
+with local server binaries and Bash.
+
+```sh
+P=../Superior-MI-Platform
+node tests/paired-connections.mjs "$P"
+npm ci --ignore-scripts --prefix "$P/experiments/desktop-auth/postgres"
+bash "$P/experiments/desktop-auth/postgres/disposable.sh" node tests/paired-connections.mjs "$P" --postgres
+```
+
+The paired suites are separate from normal extension CI. The initial run
+passed 19 retained SQLite and 17 PostgreSQL cases. The two additional SQLite
+cases stop a child process during a create and a disconnect. Ordinary
+writer restarts and stale restores run on both stores.
+
+**Limits.** The [test journal](../tests/fixtures/file-connection.mjs)
+uses one encrypted fixture record, twelve approvals, a single writer and a
+single reconciliation worker. It relies on independent checkpoint retention.
+It has no runtime route, real user data, reusable token, deployment migration
+or final grant schema. It cannot make an external write atomic with a local
+disconnect. A real adapter must establish provider account ownership,
+consent binding, actual revocation scope, in-flight behavior, retry rules
+and recovery with two accounts. Apply the
+[Platform qualification gates](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e12768e83373328a73a3c8d9436ae5ab5d85df04/docs/DELEGATED-AUTHORIZATION.md#qualification-gates)
+before considering a live service. Keep the account ledger and user files
+separate.
+
 ## What belongs where
 
 | Data | Owner and location | Recovery rule |
