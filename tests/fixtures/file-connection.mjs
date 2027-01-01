@@ -135,7 +135,8 @@ export function fileTrial({ledger,policy,now,current,adapter}){
       const link=linkFor(j,request);
       requireThat(link);
       if(link.status!=='connected')return link.status;
-      link.status='pending';link.disconnectedAt=time;
+      link.status=adapter.revocationMode==='exact-idempotent'?'pending':'review-required';
+      link.disconnectedAt=time;
       for(const job of j.jobs){
         if(linkFor(j,job.target)!==link)continue;
         job.grant.revoked=true;job.grant.version++;
@@ -150,9 +151,11 @@ export function fileTrial({ledger,policy,now,current,adapter}){
   // A failed or lost response stays pending. No data operation is retried.
   let draining;
   async function drain(){
+    if(adapter.revocationMode!=='exact-idempotent')return;
     const pending=await transaction(j=>j.links.filter(l=>l.status==='pending')
       .map(({provider,account,consent})=>({provider,account,consent})));
     for(const request of pending){
+      if(adapter.revocationMode!=='exact-idempotent')return;
       let done=false;
       try{done=await adapter.revoke({...request})===true}catch{}
       if(!done)continue;

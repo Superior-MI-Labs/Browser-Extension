@@ -55,6 +55,9 @@ export function selectedFile(selection,{current,now,adapter}){
     disconnected=true;
     if(state!=='sent')state='ended';
     if(revocation==='revoked'||revocation==='revoking')return;
+    if(revocation==='review-required'||adapter.revocationMode!=='exact-idempotent'){
+      revocation='review-required';return;
+    }
     revocation='revoking';
     try{
       const ok=await adapter.revoke({provider:grant.provider,account:grant.account});

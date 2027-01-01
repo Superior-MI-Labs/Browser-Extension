@@ -15,6 +15,7 @@ function fixture(fields={},adapter={}){
     return name==='revoke'?true:{status:'ok',revision:'r1',file,internal:'private'};
   };
   const mock=Object.fromEntries(['open','create','revoke'].map(k=>[k,(...args)=>send(k,args)]));
+  mock.revocationMode='exact-idempotent';
   const transfer=selectedFile(selection,{current:()=>context,now:()=>clock.time,adapter:mock});
   return {...transfer,calls,clock,context,selection};
 }
@@ -80,4 +81,17 @@ test('disconnect during a write reports uncertainty and never promises to remove
   const f=fixture(create),reply=f.queue()();
   await f.disconnect();assert.deepEqual(await reply,{ok:false,status:'check-destination'});
   assert.deepEqual(f.calls.map(([op])=>op),['create','revoke']);
+});
+
+test('a provider with a broader or unknown revocation scope is never called on disconnect',async()=>{
+  for(const revocationMode of ['project-wide',undefined]){
+    let calls=0;
+    const adapter={revocationMode,revoke:async()=>{calls++;return true}};
+    const t=selectedFile(chosen,{current:()=>({...chosen,active:true}),now:()=>101,adapter});
+    const run=t.queue();await t.disconnect();
+    adapter.revocationMode='exact-idempotent';await t.disconnect();
+    assert.equal(t.inspect().revocation,'review-required');
+    assert.equal((await run()).status,'stopped');
+    assert.equal(calls,0);
+  }
 });

@@ -11,6 +11,7 @@ const policy=await load('model'),{openRetainedLedger}=await load('ledger');
 const now=()=>101;
 const ledger=openRetainedLedger({path,checkpointPath,secret:Buffer.from(secret,'hex'),now},'independent-checkpoint');
 const trial=fileTrial({ledger,policy,now,current:()=>current,adapter:{
+  revocationMode:'exact-idempotent',
   create(){process.exit(71)},
   revoke(){process.exit(72)}
 }});

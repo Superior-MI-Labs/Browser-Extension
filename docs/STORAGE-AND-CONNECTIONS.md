@@ -82,8 +82,8 @@ npm ci --ignore-scripts --prefix "$P/experiments/desktop-auth/postgres"
 bash "$P/experiments/desktop-auth/postgres/disposable.sh" node tests/paired-connections.mjs "$P" --postgres
 ```
 
-The paired suites are separate from normal extension CI. The initial run
-passed 19 retained SQLite and 17 PostgreSQL cases. The two additional SQLite
+The paired suites are separate from normal extension CI. The expanded run
+passed 21 retained SQLite and 19 PostgreSQL cases. The two additional SQLite
 cases stop a child process during a create and a disconnect. Ordinary
 writer restarts and stale restores run on both stores.
 
@@ -98,6 +98,29 @@ and recovery with two accounts. Apply the
 [Platform qualification gates](https://github.com/Superior-MI-Labs/Superior-MI-Platform/blob/e12768e83373328a73a3c8d9436ae5ab5d85df04/docs/DELEGATED-AUTHORIZATION.md#qualification-gates)
 before considering a live service. Keep the account ledger and user files
 separate.
+
+### Drive-specific limits
+
+Google describes [OAuth revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)
+as affecting a user's authorization across clients in the same Cloud project.
+In the rehearsal, a provider with project-wide or unknown revocation effects
+enters `review-required` on disconnect. Local access stops immediately after
+the commit. No broad upstream action is sent. The provider may still have
+an active authorization. Keep the future Drive project separate from
+sign-in and unrelated products, and explain the affected apps before
+requesting any broader revocation.
+
+The proposed pilot uses [per-file access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+and an explicit user decision for each operation. For JSON uploads reserve
+[one Drive file ID](https://developers.google.com/workspace/drive/api/guides/create-file)
+before sending. A lost reply or HTTP 409 leaves the outcome unresolved.
+The [offline comparison](../tests/fixtures/drive-evidence.mjs) accepts
+separately approved, simulated [file metadata](https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
+It checks the account, destination, owner, sharing, size and checksum.
+A match establishes that the expected bytes are present at that observation.
+It grants no permission to fetch the body or try another upload. Missing
+evidence leaves the result unconfirmed. No Google credentials or API access
+were used in these checks.
 
 ## What belongs where
 

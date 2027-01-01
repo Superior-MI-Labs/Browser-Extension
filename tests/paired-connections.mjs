@@ -84,6 +84,7 @@ async function setup(t,options={}){
   const source={time:100,observed:context(options),fault:false,offline:false};
   const clock=()=>source.time;
   const adapter={
+    revocationMode:'exact-idempotent',
     open:async ref=>{calls.push(['open',ref]);return {status:'ok',file:sample,revision:'r1'}},
     create:async (ref,body)=>{calls.push(['create',ref]);assert.equal(body,sample);return {status:'ok',revision:'r2'}},
     revoke:async ref=>{calls.push(['revoke',ref]);return true}
@@ -366,6 +367,28 @@ test('a provider success followed by a lost local receipt stays denied until rec
   f.adapter.revoke=async()=>true;
   await f.trial.reconcile();
   assert.equal((await f.trial.status()).connection,'revoked');
+});
+
+test('unknown or project-wide revocation blocks locally without calling a broader provider operation',async t=>{
+  for(const mode of [undefined,'project-wide']){
+    const f=await setup(t);f.adapter.revocationMode=mode;
+    const id=await f.trial.approve();
+    assert.equal(await f.trial.disconnect(true),'review-required');
+    await f.restart();await f.trial.reconcile();
+    assert.equal((await f.trial.status()).connection,'review-required');
+    assert.deepEqual(await f.trial.send(id),stopped);
+    f.set({consent:'new',decision:'new'});
+    await denied(()=>f.trial.approve());
+    assert.deepEqual(f.calls,[]);
+  }
+});
+
+test('provider capabilities are rechecked when draining an earlier pending disconnect',async t=>{
+  const f=await setup(t);await f.trial.approve();
+  await f.trial.disconnect(true);
+  f.adapter.revocationMode='project-wide';await f.restart();await f.trial.reconcile();
+  assert.equal((await f.trial.status()).connection,'pending');
+  assert.deepEqual(f.calls,[]);
 });
 
 test('capacity rejects additional selections without preventing revocation',async t=>{
