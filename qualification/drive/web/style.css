@@ -1,0 +1,45 @@
+*{box-sizing:border-box}
+:root{color-scheme:light;font:16px/1.55 "Segoe UI",Arial,sans-serif;color:#163546;background:#f1f6f6}
+body,h1,h2,p{margin:0}
+[hidden]{display:none!important}
+header{background:#102f43;color:white;border-top:4px solid #51d2bb}
+.bar,main{max-width:920px;margin:auto;padding:0 26px}
+.bar,.heading,.account,.actions,.copyline,.receipt{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.bar{height:70px}.mark{color:#73e3d1;margin-right:8px;font-size:22px}.brand{font-weight:400;color:#bee1e7}
+.badge,#state{font-size:13px;font-weight:600;border-radius:22px;background:#225065;color:#e1f7fa;padding:4px 12px}
+#state{background:#d7ede8;color:#155d53}
+main{padding-top:40px;padding-bottom:30px}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.17;letter-spacing:-.045em}
+h2{font-size:21px;letter-spacing:-.025em;line-height:1.25}
+.eyebrow,small{letter-spacing:.12em;font-size:12px;font-weight:700;text-transform:uppercase;color:#14655f;margin-bottom:6px}
+.subtitle{margin:9px 0 27px;font-size:17px}
+section,.account{background:white;border:1px solid #d0dedd;padding:25px;border-radius:14px;margin-top:17px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+p,li{color:#415f6b;overflow-wrap:anywhere}section p{margin:10px 0 18px;max-width:74ch}
+section p:last-child{margin-bottom:0}
+ol{padding-left:25px;margin:18px 0 22px}li{padding-left:6px;margin-bottom:14px}li::marker{font-weight:bold;color:#12756a}
+code{font:14px/1.55 Consolas,monospace;color:#173d56;background:#eef5f7;border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+.copyline{background:#eef5f7;border-radius:8px;margin-top:12px;padding:9px 12px}
+a{color:#006b63;font-weight:600;text-underline-offset:3px}
+input,button{font:inherit}
+button,input::file-selector-button{cursor:pointer;border-radius:8px;border:1px solid #aec5ca;padding:9px 14px;background:white;color:#15384c;font-weight:600;font-size:14px}
+button:hover,input::file-selector-button:hover{background:#edf7f6;border-color:#3b7e83}
+.primary{background:#08695e;border-color:#08695e;color:white}.primary:hover{background:#07544d}
+:focus-visible{outline:3px solid #ba7700;outline-offset:3px}
+input{width:100%;min-width:0;color:#355568;font-size:15px}
+input[type=text]{border:1px solid #abc5ce;border-radius:7px;padding:10px;margin-bottom:13px}
+label{display:block;margin-bottom:8px;font-size:14px;font-weight:600}
+input::file-selector-button{margin-right:10px}
+:disabled{opacity:.55;cursor:wait}
+#message{background:#dcf0eb;color:#16544e;border-left:4px solid #117861;padding:12px 16px;border-radius:3px;margin:18px 0}
+#message.problem,#pending{border-color:#b07c2d;background:#fff7e9;color:#6a470c}
+.account{padding:15px 21px;background:#e4f1f1}.account span{min-width:0;overflow-wrap:anywhere}.account strong,small{display:block}.account small{margin-bottom:2px}
+.icon{display:inline-grid;place-content:center;font-weight:700;font-size:25px;background:#e0f3ef;color:#116554;border-radius:12px;width:41px;height:41px;margin-bottom:15px}
+.grid section{min-width:0}.actions{justify-content:flex-start;margin-top:18px}
+canvas{width:100%;height:auto;max-width:490px;border-radius:9px;border:1px solid #b9cbcc}
+.fine,footer{font-size:14px;line-height:1.5;color:#516e79;margin-top:17px}
+footer{padding:15px 0;border-top:1px solid #ccdbdc;margin-top:30px}
+.receipt{border-top:1px solid #dfe8e8;padding:15px 0;overflow-wrap:anywhere}
+.receipt span{flex:1;min-width:160px;font-size:14px}
+.receipt code{display:block;width:fit-content;margin-top:4px}
+@media(max-width:670px){.grid{display:block}.bar,main{padding-left:16px;padding-right:16px}.bar{height:auto;padding-block:15px}main{padding-top:24px}section{padding:18px}.copyline{display:block}.copyline button{display:block;margin-top:11px}.badge{font-size:11px}.heading{align-items:flex-start}ol{padding-left:17px}}

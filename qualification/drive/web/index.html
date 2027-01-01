@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive transfers · Superior MI Desktop</title>
+<link rel="stylesheet" href="/style.css"><script src="/page.js" defer></script></head>
+<body>
+<header><div class="bar"><b><span class="mark" aria-hidden="true">✦</span> Superior MI <span class="brand">Desktop</span></b><span class="badge">Development</span></div></header>
+<main>
+<div class="heading"><div><p class="eyebrow">My files &nbsp; / &nbsp; Appearance</p><h1>Drive transfers</h1></div><span id="state">Checking setup…</span></div>
+<p class="subtitle">Move one theme between browsers. Your other settings and sign-in stay on this device.</p>
+<p id="message" role="status" aria-live="polite" hidden></p>
+<section id="setup" hidden>
+<h2>Connect a development project</h2>
+<p>This local page is waiting for a dedicated Google Web application client. Keep sign-in and unrelated apps in their existing projects.</p>
+<ol>
+<li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Create a Google Cloud project</a> for Superior MI Drive Dev. Select it and <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">enable the Google Drive API</a>.</li>
+<li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">Google Auth Platform</a>, choose External and stay in Testing. Set your support and developer email. Add only your authorized test users. Under Data Access, select only <code>https://www.googleapis.com/auth/drive.file</code>.</li>
+<li>Create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Web application client</a>. Leave JavaScript origins empty and use this single authorized redirect.
+<div class="copyline"><code id="redirect">http://127.0.0.1:48763/oauth/google/callback</code><button id="copy" type="button">Copy</button></div></li>
+<li>Download the JSON and rename it <code>Superior-MI-Drive-Dev.json</code> in Downloads. Keep it private. Never paste its contents into chat.</li>
+</ol>
+<button class="primary" id="check">Check setup</button>
+</section>
+<section id="connect" hidden>
+<p class="eyebrow" id="project"></p><h2>Choose your Drive account</h2>
+<p>Google will ask for access to files used with this app. This pilot works only with private theme copies in My Drive. Your Drive account may differ from your Desktop account.</p>
+<button class="primary" id="authorize">Connect Google Drive</button>
+<p class="fine">The local service keeps the access token in memory. You’ll reconnect after it expires or the service restarts.</p>
+</section>
+<div id="connected" hidden>
+<div class="account"><span><small>Google Drive</small><strong id="account"></strong></span><button id="end">End local session</button></div>
+<section id="pending" hidden><h2>Check your last upload</h2>
+<p>A copy may already be in Drive. Check its metadata to avoid a duplicate.</p><code id="pendingid"></code>
+<div class="actions"><button class="primary" id="verify">Check destination</button><button id="ack">I checked it myself</button></div>
+<div id="accept" hidden><p>This closes the review. The previous copy might exist. No file will be uploaded or removed.</p><button id="ackconfirm">Close review</button> <button id="ackcancel">Keep reviewing</button></div></section>
+<div id="start" class="grid">
+<section><span class="icon" aria-hidden="true">↑</span><h2>Save a copy</h2>
+<p>Open Desktop → Appearance → My themes → Export theme. Choose that JSON file here to preview it.</p>
+<label for="input">Theme file · Up to 4 KB</label><input id="input" type="file" accept=".json,application/json">
+</section>
+<section><span class="icon" aria-hidden="true">↓</span><h2>Open from Drive</h2>
+<p>Paste the ID or link of a private theme this app can access. You can also choose a recent copy below.</p>
+<form id="select"><label for="resource">File ID or link</label><input id="resource" type="text" maxlength="320" required autocomplete="off" placeholder="Paste an ID or Drive link"><button type="submit">Check file</button></form>
+</section>
+</div>
+<section id="review" hidden><p class="eyebrow" id="reviewkind"></p><h2 id="title" tabindex="-1"></h2><p id="details"></p>
+<canvas id="swatch" hidden width="760" height="172" aria-label="Preview of the theme colors"></canvas>
+<p id="values"></p><div class="actions"><button id="confirm" class="primary"></button><button id="cancel">Cancel</button></div></section>
+<section id="recent" hidden><h2>Recent copies</h2><p class="fine">Local transfer receipts for this Drive account. No folder scan.</p><div id="history"></div></section>
+<p class="fine">Ending this session clears local authorization. Existing files and Google permission remain. Review access in <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">your Google account</a>.</p>
+</div>
+<footer>Local development service &nbsp; · &nbsp; One file at a time &nbsp; · &nbsp; No automatic sync</footer>
+</main></body></html>

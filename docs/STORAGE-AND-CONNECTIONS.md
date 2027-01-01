@@ -101,6 +101,13 @@ separate.
 
 ### Drive-specific limits
 
+The [local development pilot](../qualification/drive/README.md) implements
+the one-file flow as a separate loopback Web application. The extension
+still exports and imports local JSON with no Google credentials or new
+browser permissions. Synthetic tests cover the UI and provider responses.
+Real consent, two-account isolation and provider behavior still require
+Google Cloud setup and live testing.
+
 Google describes [OAuth revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)
 as affecting a user's authorization across clients in the same Cloud project.
 In the rehearsal, a provider with project-wide or unknown revocation effects
@@ -220,7 +227,7 @@ remain proposals. This work adds no browser permissions or other repositories.
   before updates take effect. A manifest explains a request. The resource
   owner makes the authorization decision.
 - **Phase 4, first file pilot.** Build on local theme export and import.
-  Next, allow a user to save one copy in Google Drive and
+  Qualify the local development flow to save one copy in Google Drive and
   pick a file to import. Prefer the narrow
   [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
   Validate the schema and size, preview differences and allow cancellation.
